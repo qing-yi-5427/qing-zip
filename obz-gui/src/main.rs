@@ -82,6 +82,18 @@ async fn plan_compression_outputs(paths: Vec<String>, format: String, volume_byt
 }
 
 #[tauri::command]
+async fn preview_extract_conflicts(path: String, dest: String, smart: bool, options: EngineOptions) -> Result<engine::operation_preview::ConflictPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || engine::operation_preview::conflicts(&path, &dest, smart, &options))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn preview_sync_deletions(path: String, dest: String, inputs: Vec<String>, options: EngineOptions) -> Result<engine::operation_preview::SyncPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || engine::operation_preview::sync(&path, &dest, &inputs, &options))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn local_streams(path: String) -> Result<engine::file_workspace::StreamInventory, String> {
     tauri::async_runtime::spawn_blocking(move || engine::file_workspace::list_streams(&path))
         .await.map_err(|e|e.to_string())?
@@ -142,7 +154,10 @@ fn window_maximized(window: tauri::WebviewWindow) -> Result<bool,String> {
 #[tauri::command]
 async fn recycle_paths(paths:Vec<String>)->Result<usize,String>{
     verification::revoke();
-    desktop::recycle_paths(paths).await
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::spawn(move || nested::manual_recycle(paths, |paths| desktop::perform_recycle(paths, || Ok(()))))
+            .join().map_err(|_| "回收站操作线程异常".to_string())?
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -313,6 +328,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![browse_local, probe_local_directory, plan_compression_outputs, local_streams,
+            preview_extract_conflicts, preview_sync_deletions,
             password_book::password_book_list, password_book::password_book_get, password_book::password_book_save, password_book::password_book_delete,
             open_archive,
             extract_archive,
@@ -321,8 +337,8 @@ fn main() {
             pick_folder,
             pick_save, pick_copy_save,
             pick_files_for_zip, start_operation, startup_listing::start_queued_archive_listing,
-            dropped, open_tools, pick_combined_save, app_version, checksum_algorithms, current_executable, startup_path, pick_archive_save, appearance::set_appearance, window_snap::set_snap_button_bounds, window_action, window_maximized, cancel_and_close, batch_resume::set_batch_resume_running, batch_resume::begin_batch_resume_run, batch_resume::admit_batch_archive, batch_resume::load_batch_resume, batch_resume::backup_damaged_batch_resume, batch_resume::save_batch_resume, batch_resume::take_batch_resume, nested::nested_sessions, nested::close_nested, nested::external_edits, nested::finish_external_edit, editor_process::pick_editor, edit_copies::retained_edits, edit_copies::save_retained_edit, verification::revoke_archive_verification, jobs::operation_status, jobs::wait_operation, jobs::take_archive_listing, jobs::cancel_operation, jobs::forget_operation,
-            drag::start_drag_preparation, drag::cancel_drag_preparation, drag::finish_drag, drag::discard_drag, desktop::known_folders, desktop::reveal_path, desktop::copy_archive, desktop::clipboard_paths, desktop::clipboard_directory, desktop::discard_clipboard_export, desktop::publish_clipboard_export, recycle_paths, desktop::list_directory,
+            dropped, open_tools, pick_combined_save, app_version, checksum_algorithms, current_executable, startup_path, pick_archive_save, appearance::set_appearance, window_snap::set_snap_button_bounds, window_action, window_maximized, cancel_and_close, batch_resume::set_batch_resume_running, batch_resume::begin_batch_resume_run, batch_resume::admit_batch_archive, batch_resume::load_batch_resume, batch_resume::backup_damaged_batch_resume, batch_resume::save_batch_resume, batch_resume::take_batch_resume, nested::nested_sessions, nested::close_nested, nested::external_edits, nested::inspect_external_edit, nested::finish_external_edit, editor_process::pick_editor, edit_copies::retained_edits, edit_copies::save_retained_edit, verification::revoke_archive_verification, jobs::operation_status, jobs::wait_operation, jobs::take_archive_listing, jobs::cancel_operation, jobs::forget_operation,
+            drag::start_drag_preparation, drag::cancel_drag_preparation, drag::finish_drag, drag::discard_drag, desktop::known_folders, desktop::reveal_path, desktop::copy_archive, desktop::save_archive_as, desktop::clipboard_paths, desktop::clipboard_directory, desktop::discard_clipboard_export, desktop::publish_clipboard_export, recycle_paths, desktop::list_directory,
             associations::folder_menu_enabled, associations::set_folder_menu, associations::file_menu::file_compression_menu_enabled, associations::file_menu::set_file_compression_menu, instance::take_pending_folders, instance::take_pending_compression_files, associations::association_status, associations::set_file_associations, associations::open_default_apps,
             preview::preview_policy_token, preview::preview_entry, preview::preview_thumbnails, preview::open_archive_image, preview::clear_preview_cache, instance::take_pending_archives, instance::canonical_archive_path, instance::take_pending_shell_extractions
         ])

@@ -4,6 +4,13 @@ use obz_core::{
     util::crc32,
 };
 use std::{fs, path::PathBuf, process::Command};
+
+fn bandizip_cli() -> PathBuf {
+    std::env::var_os("BANDIZIP_CLI").map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extracted/bz.x64.exe")
+    })
+}
+
 fn local(name: &str, raw: &[u8], deflate: bool, zip64: bool, descriptor: Option<bool>) -> Vec<u8> {
     let data = if deflate {
         miniz_oxide::deflate::compress_to_vec(raw, 6)
@@ -97,8 +104,7 @@ fn zip64_and_all_descriptor_layouts_crosscheck_original() {
                 )
                 .unwrap();
                 assert_eq!(fs::read(dest.join("中文.txt")).unwrap(), raw);
-                let original =
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extracted/bz.x64.exe");
+                let original = bandizip_cli();
                 let result = Command::new(original).arg("t").arg(&out).output().unwrap();
                 assert!(
                     result.status.success(),
@@ -180,7 +186,7 @@ b=s.getvalue();open(sys.argv[1],'wb').write(b[:b.index(b'PK\x01\x02')])"#;
 #[test]
 fn original_bandizip_zipcrypto_repair_preserves_encryption() {
     let t = tempfile::tempdir().unwrap();
-    let original = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extracted/bz.x64.exe");
+    let original = bandizip_cli();
     let raw = b"private synthetic test content\n".repeat(100);
     fs::write(t.path().join("secret.txt"), &raw).unwrap();
     for level in [0, 5] {
@@ -399,8 +405,7 @@ fn aes_repair_authenticates_and_preserves_ciphertext() {
             opts.password = Some(":synthetic-only".into());
             engine::test(out.to_str().unwrap(), &opts).unwrap();
             assert!(engine::list(out.to_str().unwrap(), &opts).unwrap()[0].encrypted);
-            let original =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extracted/bz.x64.exe");
+            let original = bandizip_cli();
             let r = Command::new(&original)
                 .args(["t", "-p::synthetic-only"])
                 .arg(&out)
@@ -492,7 +497,7 @@ fn legacy_filename(mut record: Vec<u8>, raw: &[u8]) -> Vec<u8> {
 #[test]
 fn legacy_names_normalize_to_utf8_in_plain_zipcrypto_and_aes() {
     let t = tempfile::tempdir().unwrap();
-    let original = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extracted/bz.x64.exe");
+    let original = bandizip_cli();
     let seven = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runtime/7zip/7z.exe");
     fs::write(t.path().join("source.txt"), b"legacy filename test").unwrap();
     let aes = t.path().join("aes.zip");

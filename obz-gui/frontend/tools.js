@@ -21,11 +21,12 @@ const archiveScope=fixedOperation&&params.get('scope')==='archive'&&!!params.get
 const passwordBook=window.QingPasswordBook({invoke,storage:localStorage});
 const shellManager=fixedOperation&&['shell-enable','shell-disable'].includes(initialOperation);
 const automaticQueries=new Set(['capabilities']);
-const cancellableOperations=new Set(['list','extract','create','test','add','delete','rename','preview','recover','checksum','benchmark','file-split','file-combine']);
+const cancellableOperations=new Set(['list','extract','create','test','add','delete','rename','preview','recover','checksum','checksum-manifest','benchmark','file-split','file-combine']);
 const actions={
  list:'查看文件列表',extract:'解压文件',create:'创建压缩包',test:'检查完整性',add:'添加或更新文件',
  delete:'删除包内条目',rename:'重命名包内条目',preview:'预览图片',repair:'修复并另存为',recover:'开始尝试密码',
  'file-split':'分割文件','file-combine':'合并文件',benchmark:'开始基准测试',checksum:'计算校验值',
+ 'checksum-manifest':'核验清单',
  'shell-enable':'启用右键入口','shell-disable':'移除右键入口'
 };
 let archivePreviewImages=null;
@@ -73,6 +74,12 @@ function updateOperation(){
  $('tool-back').textContent=op==='shell-enable'?'移除右键入口…':'启用右键入口…';
  $('path').required=!archiveScope&&(fileOps.includes(op)&&op!=='checksum'||['create','file-split','file-combine'].includes(op));
  $('dest').required=['extract','repair','file-split','file-combine'].includes(op);
+ if(op==='checksum-manifest'){
+  show('path-group',true);show('dest-group',true);show('password-group',false);
+  $('path-label').textContent='SHA-256 清单文件';$('dest-label').textContent='文件所在的根目录';
+  $('path').required=true;$('dest').required=true;
+  $('hint').textContent='使用 UTF-8 清单。文件名相对于所选根目录，支持 sha256sum 和 SHA256 (文件名) = 摘要。';
+ }
  const scopedImages=op==='preview'&&archivePreviewImages!==null;
  show('name',!scopedImages);
  show('archive-image',scopedImages&&archivePreviewImages.length>0);
@@ -103,13 +110,38 @@ $('tool-back').onclick=()=>{
  const op=$('operation').value;
  return selectOperation(op==='shell-enable'?'shell-disable':'shell-enable');
 };
-$('browse').onclick=async()=>{if($('operation').value==='create'){$('path').value=await invoke('pick_archive_save',{format:$('format').value})||$('path').value;}else{const f=await invoke(['file-split','file-combine'].includes($('operation').value)?'pick_files_for_zip':'pick_files');if(f.length)$('path').value=f[0];}};
-$('browse-dest').onclick=async()=>{const op=$('operation').value;$('dest').value=await invoke(op==='file-combine'?'pick_combined_save':op==='repair'?'pick_save':'pick_folder',op==='file-combine'?{path:$('path').value}:undefined)||$('dest').value;};
+let manifestRootChosen=false;
+function suggestManifestRoot(){
+ if(!manifestRootChosen){
+  const name=$('path').value;
+  const end=Math.max(name.lastIndexOf('\\'),name.lastIndexOf('/'));
+  $('dest').value=end<0?'':name.slice(0,end+1);
+ }
+}
+$('browse').onclick=async()=>{
+ const op=$('operation').value;
+ if(op==='create'){$('path').value=await invoke('pick_archive_save',{format:$('format').value})||$('path').value;return;}
+ const files=await invoke(['file-split','file-combine','checksum-manifest'].includes(op)?'pick_files_for_zip':'pick_files');
+ if(!files.length)return;
+ $('path').value=files[0];
+ if(op==='checksum-manifest'){
+  suggestManifestRoot();
+  invalidateChecksum();
+ }
+};
+$('browse-dest').onclick=async()=>{
+ const op=$('operation').value;
+ const dest=await invoke(op==='file-combine'?'pick_combined_save':op==='repair'?'pick_save':'pick_folder',op==='file-combine'?{path:$('path').value}:undefined);
+ if(!dest)return;
+ $('dest').value=dest;
+ if(op==='checksum-manifest'){manifestRootChosen=true;invalidateChecksum();}
+};
 $('files').onclick=async()=>{const f=await invoke('pick_files_for_zip');if(f.length)$('inputs').value=[$('inputs').value,...f].filter(Boolean).join('\n');};
 $('folder').onclick=async()=>{const p=await invoke('pick_folder');if(p)$('inputs').value=[$('inputs').value,p].filter(Boolean).join('\n');};
 function text(content,tag='div'){const el=document.createElement(tag);el.textContent=content;$('result').append(el);return el;}
 function render(op,result){
  $('result').replaceChildren();
+ if(op==='checksum-manifest'){window.QingChecksumView.renderManifest($('result'),result.manifest_entries);return;}
  if(op==='benchmark'){
  text(`LZMA · 请求参数：${result.parameters.threads} 线程 · ${(2**result.parameters.dictionary_log/1048576).toLocaleString()} MiB 字典 · ${result.parameters.iterations} 轮`);
  const table=document.createElement('table'),head=document.createElement('tr');
@@ -150,6 +182,7 @@ $('form').onsubmit=event=>{
 async function runOperation(op=$('operation').value,name=$('name').value){
  if(window.obzBusy)return;
  const options={};if(!$('password-group').classList.contains('hidden')&&$('password').value)options.password=$('password').value;if(!$('advanced').classList.contains('hidden')){for(const id of ['level','threads','codepage'])if($(id).value)options[id]=Number($(id).value);if(!$('volume').disabled&&$('volume').value)options.volume_bytes=Math.floor(Number($('volume').value)*1048576);}if(op==='extract'){options.selected=lines('selected');options.overwrite=$('overwrite').value;}const request={operation:op,path:$('path').value,dest:['extract','repair','file-split','file-combine'].includes(op)?$('dest').value:'',format:$('format').value,inputs:['create','add','delete','rename'].includes(op)?lines('inputs'):[],options,name:op==='preview'?name:'',smart:op==='extract'&&$('smart').checked,candidates:op==='recover'?lines('candidates'):[],max_attempts:Number($('max-attempts').value)||1000};
+if(op==='checksum-manifest')request.dest=$('dest').value;
 if(op==='benchmark'){
  request.path='';request.dest='';request.inputs=[];request.benchmark={threads:Number($('bench-threads').value),dictionary_log:Number($('bench-dictionary').value),iterations:Number($('bench-iterations').value)};
 }
@@ -245,13 +278,19 @@ if(params.has('path')){$('path').value=params.get('path');$('checksum-paths').va
 if(window.parent!==window){document.querySelector('h1').hidden=true;document.querySelector('body>p').hidden=true;document.body.style.padding='12px';}
 
 function invalidateChecksum(){
- if($('operation').value!=='checksum'||window.obzBusy||!$('result').hasChildNodes())return;
+ if(!['checksum','checksum-manifest'].includes($('operation').value)||window.obzBusy||!$('result').hasChildNodes())return;
  $('result').replaceChildren();
  $('status').textContent='';
  $('status').className='';
  show('progress',false);
 }
 $('checksum-paths').addEventListener('input',invalidateChecksum);
+for(const id of ['path','dest'])$(id).addEventListener('input',()=>{
+ if($('operation').value!=='checksum-manifest')return;
+ if(id==='dest')manifestRootChosen=!!$('dest').value;
+ else suggestManifestRoot();
+ invalidateChecksum();
+});
 $('hash-choices').addEventListener('change',invalidateChecksum);
 $('checksum-browse').onclick=async()=>{
  const picked=await invoke('pick_files_for_zip');

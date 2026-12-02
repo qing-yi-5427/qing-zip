@@ -100,7 +100,52 @@
     }
   }
 
-  const view = {compare, report, render};
+  function renderManifest(host, rows) {
+    const labels = {match:'一致', different:'不一致', missing:'缺失', unreadable:'无法读取', invalid:'清单行无效'};
+    const counts = Object.fromEntries(Object.keys(labels).map(key => [key, 0]));
+    for (const row of rows) counts[row.status]++;
+    const make = (tag, text) => {
+      const element = host.ownerDocument.createElement(tag);
+      element.textContent = text;
+      return element;
+    };
+    const problems = rows.filter(row => row.status !== 'match');
+    const summary = make('h3', Object.keys(labels).filter(key => counts[key])
+      .map(key => labels[key] + ' ' + counts[key]).join(' · '));
+    const filter = make('input', '');
+    filter.type = 'checkbox';
+    filter.checked = problems.length > 0;
+    const label = make('label', '');
+    label.append(filter, '只看需要处理的条目');
+    const previous = make('button', '上一页'), next = make('button', '下一页');
+    for (const button of [previous, next]) { button.type = 'button'; button.className = 'qa-button'; }
+    const position = make('span', ''), output = make('pre', '');
+    output.className = 'checksum-results';
+    const navigation = make('div', '');
+    navigation.className = 'row';
+    navigation.append(previous, position, next);
+    host.append(summary, label, output, navigation);
+    const pageSize = 100;
+    let page = 0;
+    function display() {
+      const filtered = filter.checked ? problems : rows;
+      const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      page = Math.max(0, Math.min(page, pages - 1));
+      output.textContent = filtered.slice(page * pageSize, (page + 1) * pageSize).map(row => {
+        const description = ['第 ' + row.line + ' 行', labels[row.status], row.name, row.message].filter(Boolean).join(' · ');
+        return row.actual ? description + '\n  预期 ' + row.expected + '\n  实际 ' + row.actual : description;
+      }).join('\n');
+      navigation.hidden = pages <= 1;
+      previous.disabled = page === 0;
+      next.disabled = page === pages - 1;
+      position.textContent = (page + 1) + ' / ' + pages;
+    }
+    filter.onchange = () => { page = 0; display(); };
+    previous.onclick = () => { page--; display(); };
+    next.onclick = () => { page++; display(); };
+    display();
+  }
+  const view = {compare, report, render, renderManifest};
   if (typeof module !== 'undefined') module.exports = view;
   else window.QingChecksumView = view;
 })();

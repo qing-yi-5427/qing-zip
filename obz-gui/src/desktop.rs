@@ -119,6 +119,9 @@ pub fn reveal_path(path: String) -> Result<(), String> {
     Ok(())
 }
 pub(crate) fn copy_inner(path: &str, dest: &str) -> Result<String, String> {
+    copy_to_new_file(path, dest, obz_core::engine::copy_archive_file)
+}
+fn copy_to_new_file(path: &str, dest: &str, copy: impl FnOnce(&Path, &Path) -> Result<(), String>) -> Result<String, String> {
     let src = existing(path)?;
     if !src.is_file() {
         return Err("只能复制归档文件".into());
@@ -136,8 +139,14 @@ pub(crate) fn copy_inner(path: &str, dest: &str) -> Result<String, String> {
         return Err("目标目录不存在".into());
     }
     no_links(parent)?;
-    obz_core::engine::copy_archive_file(&src, &dst)?;
+    copy(&src, &dst)?;
     Ok(dst.to_string_lossy().into_owned())
+}
+#[tauri::command]
+pub async fn save_archive_as(path: String, dest: String, password: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_to_new_file(&path, &dest, |src, dst| {
+        obz_core::engine::save_archive_as(src, dst, password)
+    })).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn copy_archive(path: String, dest: String) -> Result<String, String> {
@@ -405,7 +414,7 @@ fn clipboard_inner(owner: HWND, paths: Option<Vec<String>>) -> Result<Vec<String
         }
     }
 }
-fn recycle_candidates(paths: Vec<String>) -> Result<Vec<String>, String> {
+pub(crate) fn recycle_candidates(paths: Vec<String>) -> Result<Vec<String>, String> {
     if paths.is_empty() || paths.len() > MAX_RECYCLE_PATHS {
         return Err("请选择 1 至 512 个要移到回收站的文件或文件夹".into());
     }
@@ -423,11 +432,11 @@ fn recycle_candidates(paths: Vec<String>) -> Result<Vec<String>, String> {
     }
     Ok(paths)
 }
-fn recycle_inner(paths: Vec<String>) -> Result<usize, String> {
-    recycle_inner_with(paths, || Ok(()))
-}
 fn recycle_inner_with(paths: Vec<String>, before_perform: impl FnOnce() -> Result<(), String>) -> Result<usize, String> {
     let paths = recycle_candidates(paths)?;
+    perform_recycle(&paths, before_perform)
+}
+pub(crate) fn perform_recycle(paths: &[String], before_perform: impl FnOnce() -> Result<(), String>) -> Result<usize, String> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
             .ok()
@@ -456,7 +465,7 @@ fn recycle_inner_with(paths: Vec<String>, before_perform: impl FnOnce() -> Resul
                 | FOF_NO_CONNECTED_ELEMENTS,
         )
         .map_err(|e| e.to_string())?;
-        for path in &paths {
+        for path in paths {
             no_links(Path::new(path))?;
             let p = wide(path)?;
             let item: IShellItem =
@@ -474,15 +483,6 @@ fn recycle_inner_with(paths: Vec<String>, before_perform: impl FnOnce() -> Resul
         }
         Ok(paths.len())
     }
-}
-pub async fn recycle_paths(paths: Vec<String>) -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        std::thread::spawn(move || recycle_inner(paths))
-            .join()
-            .map_err(|_| "回收站操作线程异常".to_string())?
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -737,6 +737,40 @@ mod tests {
             t.0.join("other.zip").to_str().unwrap()
         )
         .is_err());
+    }
+    #[test]
+    fn save_as_refuses_split_volumes_and_keeps_plain_archives_and_documents_usable() {
+        let temp = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../obz-rs/tests/fixtures");
+        let save = |src: &Path| {
+            let dst = temp.path().join("saved-file");
+            let result = tauri::async_runtime::block_on(save_archive_as(
+                src.display().to_string(), dst.display().to_string(), None,
+            ));
+            (result, dst)
+        };
+        for src in [fixtures.join("original-bandizip/split.zip"), fixtures.join("original-bandizip/split.z01"),
+            fixtures.join("deep/rar15/split-store.rar"), fixtures.join("deep/rar15/split-store.r01")] {
+            let (result, dst) = save(&src);
+            assert!(result.unwrap_err().contains("分卷"), "{}", src.display());
+            assert!(!dst.exists());
+        }
+        let orphan = temp.path().join("orphan.zip");
+        fs::copy(fixtures.join("original-bandizip/split.zip"), &orphan).unwrap();
+        assert!(save(&orphan).0.is_err());
+        for name in ["archive.part01.rar", "archive.7z.001"] {
+            let path = temp.path().join(name);
+            fs::write(&path, b"single working document").unwrap();
+            assert!(save(&path).0.is_err());
+            let dst = temp.path().join(format!("{name}.txt"));
+            copy_inner(path.to_str().unwrap(), dst.to_str().unwrap()).unwrap();
+        }
+        for src in [fixtures.join("original-bandizip/created.zipx"), fixtures.join("deep/rar5-m3.rar")] {
+            let (result, dst) = save(&src);
+            result.unwrap();
+            assert_eq!(fs::read(&dst).unwrap(), fs::read(src).unwrap());
+            fs::remove_file(dst).unwrap();
+        }
     }
     #[test]
     fn archive_copy_preserves_internet_zone_and_refuses_malformed_marker() {

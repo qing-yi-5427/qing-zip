@@ -71,3 +71,28 @@ test('a partial nested save refreshes dirty badges and preserves the outer write
     context.syncNestedSessions = async () => { throw Error('session refresh failed'); };
     await assert.rejects(context.saveNested(inner), error => error === writeError);
 });
+
+test('manual recycle opens the matching external session before submitting any shell operation', async () => {
+    const path = 'C:/docs/archive.zip';
+    const calls = [];
+    const edits = [{id: 11, parent: path}];
+    const ctx = {
+        s: {archive: path}, archiveTabs: [{archive: path}], archiveKey: value => value,
+        invoke: async command => { calls.push(command); return edits; },
+        showExternalEdits: async (id, summaries) => {
+            assert.equal(id, 11);
+            assert.equal(summaries, edits);
+            calls.push('show');
+        },
+        close: () => calls.push('close'), action: async a => calls.push(a)
+    };
+    vm.createContext(ctx);
+    vm.runInContext('async function confirm(){switch("recycle-confirm"){' +
+        source.slice(source.indexOf("case'recycle-confirm':"),source.indexOf("case'copy-path':", source.indexOf("case'recycle-confirm':"))) + '}}',ctx);
+    await ctx.confirm();
+    assert.deepEqual(calls, ['external_edits','show']);
+    edits.length = 0;
+    calls.length = 0;
+    await ctx.confirm();
+    assert.deepEqual(calls, ['external_edits','recycle_paths','close','close-archive']);
+});

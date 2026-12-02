@@ -693,7 +693,8 @@ fn repair_filename(
     }
 }
 fn repair_single_zip(
-    local: &[u8],
+    local_prefix: &[u8],
+    payload: &[u8],
     h: &[u8],
     name: &[u8],
     extra: &[u8],
@@ -701,11 +702,17 @@ fn repair_single_zip(
     size: u64,
     crc: u32,
 ) -> Result<Vec<u8>, String> {
-    if local.len() >= u32::MAX as usize || packed >= u32::MAX as u64 || size >= u32::MAX as u64 {
+    let local_len = local_prefix.len().checked_add(payload.len()).ok_or("repair candidate too large")?;
+    if local_len >= u32::MAX as usize || packed >= u32::MAX as u64 || size >= u32::MAX as u64 {
         return Err("repair candidate exceeds classic output bound".into());
     }
-    let mut output = local.to_vec();
-    let offset = output.len() as u32;
+    let length = 46 + name.len() + extra.len();
+    let capacity = local_len.checked_add(length + 22).ok_or("repair candidate too large")?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(capacity).map_err(|e| e.to_string())?;
+    output.extend_from_slice(local_prefix);
+    output.extend_from_slice(payload);
+    let offset = local_len as u32;
     let mut c = vec![0u8; 46];
     c[..4].copy_from_slice(b"PK\x01\x02");
     c[4..6].copy_from_slice(&20u16.to_le_bytes());
@@ -717,12 +724,11 @@ fn repair_single_zip(
     output.extend_from_slice(&c);
     output.extend_from_slice(name);
     output.extend_from_slice(extra);
-    let length = output.len() as u32 - offset;
     output.extend_from_slice(b"PK\x05\x06");
     output.extend_from_slice(&[0; 4]);
     output.extend_from_slice(&1u16.to_le_bytes());
     output.extend_from_slice(&1u16.to_le_bytes());
-    output.extend_from_slice(&length.to_le_bytes());
+    output.extend_from_slice(&(length as u32).to_le_bytes());
     output.extend_from_slice(&offset.to_le_bytes());
     output.extend_from_slice(&[0; 2]);
     Ok(output)
@@ -820,9 +826,7 @@ fn repair_aes(
             let data = payload
                 .get(..length + descriptor_len)
                 .ok_or("truncated AES payload")?;
-            let mut local = local_prefix.to_vec();
-            local.extend_from_slice(data);
-            let candidate = repair_single_zip(&local, h, name, extra, length as u64, size, crc)?;
+            let candidate = repair_single_zip(local_prefix, data, h, name, extra, length as u64, size, crc)?;
             repair_verify_aes(candidate, password, size, crc, version, work)
         };
     if !descriptor {
@@ -946,7 +950,8 @@ pub fn repair_zip_with_options(
         return Err("repair byte limit must be positive".into());
     }
     let source = fs::File::open(input).map_err(|e| e.to_string())?;
-    if source.metadata().map_err(|e| e.to_string())?.len() > max_bytes {
+    let source_size = source.metadata().map_err(|e| e.to_string())?.len();
+    if source_size > max_bytes {
         return Err("repair input exceeds byte limit".into());
     }
     if Path::new(output).exists() {
@@ -956,6 +961,8 @@ pub fn repair_zip_with_options(
     }
     safe_ancestors(Path::new(output))?;
     let mut bytes = Vec::new();
+    bytes.try_reserve_exact(usize::try_from(source_size).map_err(|_| "repair input too large")?)
+        .map_err(|e| e.to_string())?;
     source
         .take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -963,7 +970,13 @@ pub fn repair_zip_with_options(
     if bytes.len() as u64 > max_bytes {
         return Err("repair input exceeds byte limit".into());
     }
-    let mut locals = Vec::new();
+    let parent = Path::new(output)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut writer = std::io::BufWriter::new(temp.as_file_mut());
+    let mut local_size = 0usize;
     let mut central = Vec::new();
     let mut recovered = Vec::new();
     let mut skipped = Vec::new();
@@ -984,7 +997,7 @@ pub fn repair_zip_with_options(
             return Err("repair local record candidate limit exceeded".into());
         }
         let record = pos;
-        let attempt = (|| -> Result<usize, String> {
+        let attempt = (|| -> Result<_, String> {
             let h = bytes.get(pos..pos + 30).ok_or("truncated local header")?;
             let u16at = |i| u16::from_le_bytes([h[i], h[i + 1]]);
             let u32at = |i| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
@@ -1157,19 +1170,17 @@ pub fn repair_zip_with_options(
             let end = start
                 .checked_add(length + descriptor)
                 .ok_or("record overflow")?;
-            let comp = &bytes[start..start + length];
             if recovered.len() >= 65534
                 || size >= u32::MAX as u64
                 || length >= u32::MAX as usize
-                || locals
-                    .len()
+                || local_size
                     .checked_add(30 + name.len() + retained_extra.len() + length + descriptor)
                     .filter(|n| *n < u32::MAX as usize)
                     .is_none()
             {
                 return Err("repaired ZIP exceeds classic ZIP output limit".into());
             }
-            let offset = locals.len() as u32;
+            let offset = local_size as u32;
             let mut header = h.to_vec();
             header[4..6].copy_from_slice(&20u16.to_le_bytes());
             header[6..8].copy_from_slice(&0x0800u16.to_le_bytes());
@@ -1178,23 +1189,6 @@ pub fn repair_zip_with_options(
             header[22..26].copy_from_slice(&(size as u32).to_le_bytes());
             header[26..28].copy_from_slice(&output_name_len.to_le_bytes());
             header[28..30].copy_from_slice(&0u16.to_le_bytes());
-            if encrypted {
-                // Keep flag 3 and descriptor: ZipCrypto uses modification time for
-                // its header check when this flag is set. Clearing it breaks keys.
-                let mut encrypted_header = h.to_vec();
-                encrypted_header[6..8].copy_from_slice(&(flags | 0x800).to_le_bytes());
-                encrypted_header[26..28].copy_from_slice(&output_name_len.to_le_bytes());
-                encrypted_header[28..30]
-                    .copy_from_slice(&(retained_extra.len() as u16).to_le_bytes());
-                locals.extend_from_slice(&encrypted_header);
-                locals.extend_from_slice(name.as_bytes());
-                locals.extend_from_slice(&retained_extra);
-                locals.extend_from_slice(&bytes[start..end]);
-            } else {
-                locals.extend_from_slice(&header);
-                locals.extend_from_slice(name.as_bytes());
-                locals.extend_from_slice(comp);
-            }
             let mut c = vec![0u8; 46];
             c[..4].copy_from_slice(b"PK\x01\x02");
             c[4..6].copy_from_slice(&20u16.to_le_bytes());
@@ -1219,12 +1213,31 @@ pub fn repair_zip_with_options(
                 parents.insert(normalized[..i].to_owned());
             }
             names.insert(normalized);
-            recovered.push(name.to_owned());
             unpacked += size;
-            Ok(end)
+            let payload = if encrypted {
+                // The original flag 3 and descriptor are needed for ZipCrypto's time check.
+                header.copy_from_slice(h);
+                header[6..8].copy_from_slice(&(flags | 0x800).to_le_bytes());
+                header[26..28].copy_from_slice(&output_name_len.to_le_bytes());
+                header[28..30].copy_from_slice(&(retained_extra.len() as u16).to_le_bytes());
+                &bytes[start..end]
+            } else {
+                retained_extra.clear();
+                &bytes[start..start + length]
+            };
+            Ok((end, header, name, retained_extra, payload))
         })();
         match attempt {
-            Ok(end) => pos = end,
+            Ok((end, header, name, extra, payload)) => {
+                // A write failure aborts the entire unpublished output. It cannot be
+                // skipped like an invalid input record because its destination may be partial.
+                for part in [header.as_slice(), name.as_bytes(), &extra, payload] {
+                    writer.write_all(part).map_err(|e| e.to_string())?;
+                    local_size += part.len();
+                }
+                recovered.push(name);
+                pos = end;
+            }
             Err(why) => {
                 if skipped.len() < 1000 {
                     skipped.push(format!("offset {record}: {why}"));
@@ -1243,22 +1256,18 @@ pub fn repair_zip_with_options(
         ));
     }
     let count = recovered.len() as u16;
-    let cd_offset = locals.len() as u32;
+    let cd_offset = local_size as u32;
     let cd_size = u32::try_from(central.len()).map_err(|_| "central directory too large")?;
-    locals.extend_from_slice(&central);
-    locals.extend_from_slice(b"PK\x05\x06");
-    locals.extend_from_slice(&[0; 4]);
-    locals.extend_from_slice(&count.to_le_bytes());
-    locals.extend_from_slice(&count.to_le_bytes());
-    locals.extend_from_slice(&cd_size.to_le_bytes());
-    locals.extend_from_slice(&cd_offset.to_le_bytes());
-    locals.extend_from_slice(&[0; 2]);
-    let parent = Path::new(output)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    temp.write_all(&locals).map_err(|e| e.to_string())?;
+    central.extend_from_slice(b"PK\x05\x06");
+    central.extend_from_slice(&[0; 4]);
+    central.extend_from_slice(&count.to_le_bytes());
+    central.extend_from_slice(&count.to_le_bytes());
+    central.extend_from_slice(&cd_size.to_le_bytes());
+    central.extend_from_slice(&cd_offset.to_le_bytes());
+    central.extend_from_slice(&[0; 2]);
+    writer.write_all(&central).map_err(|e| e.to_string())?;
+    writer.flush().map_err(|e| e.to_string())?;
+    drop(writer);
     temp.as_file().sync_all().map_err(|e| e.to_string())?;
     safe_ancestors(Path::new(output))?;
     temp.persist_noclobber(output)

@@ -116,6 +116,8 @@ fn choose_algorithms(names: &[String], opts: &EngineOptions) -> Result<Vec<Algor
 }
 
 mod batch;
+mod manifest;
+pub use manifest::verify_manifest;
 mod tree;
 #[cfg(windows)]
 mod pin_batch;

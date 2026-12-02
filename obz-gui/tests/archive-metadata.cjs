@@ -205,6 +205,37 @@ test('switching folder, query, sort and refreshed listings invalidates displayed
  s.entries=[{name:'other/new.txt',size:9}];assert.equal(get()[0].leaf,'new.txt');
 });
 
+test('extending a query or backspacing to a cached prefix preserves sorted matches without sorting again',()=>{
+ const f=fixture(),get=f.api.visibleEntries;
+ f.s.sort='name';f.s.searchScope='archive';
+ f.s.entries=['file-b.txt','file-a.txt','film.txt','skip.txt'].map(name=>({name}));
+ let comparisons=0;
+ const compare=f.compareEntries;
+ f.compareEntries=(a,b)=>{comparisons++;return compare(a,b);};
+ f.s.search='f';const broad=get();assert.ok(comparisons>0);comparisons=0;
+ f.s.search='fi';assert.equal(get(),broad);
+ f.s.search='file';assert.deepEqual(Array.from(get(),e=>e.name),['file-a.txt','file-b.txt']);
+ f.s.search='fil';assert.equal(get(),broad);assert.equal(comparisons,0);
+ f.s.reverse=true;assert.deepEqual(Array.from(get(),e=>e.name),['film.txt','file-b.txt','file-a.txt']);
+ f.s.entries=[{name:'file-new.txt'}];assert.deepEqual(Array.from(get(),e=>e.name),['file-new.txt']);
+});
+
+test('ZIPX and TAR gallery thumbnails use the existing bounded batch reader',async()=>{
+ const enqueue=source.slice(source.indexOf('function enqueueThumbnail('),source.indexOf('function paintMatchingThumbnails('));
+ for(const archive of ['gallery.zipx','gallery.tar']){
+  const calls=[],painted=[];
+  const context={s:{archive},thumbnailQueue:new Map(),thumbnailInflight:new Set(),thumbnailActive:0,thumbnailPumpPending:false,
+   thumbnailPolicyRevision:1,previewGeneration:1,thumbnailPolicyToken:'test',queueMicrotask,
+   previewArgs:()=>({path:archive}),thumbnailRecord:()=>null,rememberThumbnail:()=>{},paintMatchingThumbnails:name=>painted.push(name),
+   invoke:async(cmd,args)=>{assert.equal(cmd,'preview_thumbnails');calls.push(args.names.length);
+    return args.names.map(name=>({name,data_url:'data:image/png;base64,AA==',format_policy:'test'}));}};
+  vm.runInNewContext(thumbnailPump+enqueue,context);
+  for(let i=0;i<64;i++)context.enqueueThumbnail({dataset:{thumbnail:i+'.png'},setAttribute(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,new Array(8).fill(8));assert.equal(painted.length,64);
+ }
+});
+
 test('type and modification date sorts keep directories first and missing times last',()=>{
  const f=fixture(),s=f.s;
  s.entries=[{name:'folder/item',modified:'2030-01-01 00:00:00Z'},{name:'folder/',is_dir:true,modified:'2023-10-01 00:00:00Z'},

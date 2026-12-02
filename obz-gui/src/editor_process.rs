@@ -52,6 +52,11 @@ fn system_editor() -> Result<PathBuf, String> {
     Ok(PathBuf::from(String::from_utf16_lossy(&buf[..n])).join("notepad.exe"))
 }
 impl EditorProcess {
+    #[cfg(test)]
+    pub(crate) fn idle_for_test() -> Self {
+        let job = unsafe { CreateJobObjectW(None, None).unwrap() };
+        Self { job: Handle(job.0 as usize) }
+    }
     pub fn launch(editor: &str, document: &Path) -> Result<Self, String> {
         let editor = if editor.is_empty() {
             system_editor()?

@@ -1,7 +1,7 @@
 //! Owns private nested archive workspaces for the lifetime of their tabs.
 use obz_core::{
     engine::{
-        nested::{ordinary_recovery_zip, ArchiveRevision, EditReceipt, NestedArchive},
+        nested::{ordinary_recovery_zip, ArchiveRevision, EditReceipt, NestedArchive, WorkingCopyCheck},
         EngineOptions, JobControl,
     },
     operations::{OperationResponse, Request},
@@ -80,6 +80,9 @@ pub struct View {
     conflict: bool,
 }
 static SESSIONS: OnceLock<Mutex<BTreeMap<u64, Session>>> = OnceLock::new();
+// Exclude new registrations while a manual recycle is committing. Session
+// queries and long-running archive preparation do not take this gate.
+static RECYCLE_ADMISSION: Mutex<()> = Mutex::new(());
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DIRTY: AtomicBool = AtomicBool::new(false);
@@ -206,6 +209,7 @@ fn open_impl(
         NestedArchive::open_with_recovery(&parent, &member, &options)?
     };
     let path_key = key(&crate::desktop::canonical_spelling(archive.path(), false)?);
+    let _admission = RECYCLE_ADMISSION.lock().map_err(|_| "会话登记暂不可用")?;
     let mut sessions = registry().lock().map_err(|_| "内层归档会话不可用")?;
     if GENERATION.load(Ordering::Relaxed) != generation {
         return Err("内层归档会话已关闭".into());
@@ -348,6 +352,23 @@ pub fn validate_request(request: &Request, recycle: bool) -> Result<(), String> 
         return Err("请先保存并关闭内层标签，再回收压缩包".into());
     }
     Ok(())
+}
+
+pub(crate) fn manual_recycle<T>(
+    paths: Vec<String>, perform: impl FnOnce(&[String]) -> Result<T, String>,
+) -> Result<T, String> {
+    let paths = crate::desktop::recycle_candidates(paths)?;
+    let _admission = RECYCLE_ADMISSION.lock().map_err(|_| "会话登记暂不可用")?;
+    {
+        let sessions = registry().lock().map_err(|_| "内层归档会话不可用")?;
+        if sessions.values().any(|s| paths.iter().any(|path| {
+            let target = std::path::Path::new(path);
+            std::path::Path::new(&s.parent).starts_with(target) || std::path::Path::new(&s.path_key).starts_with(target)
+        })) {
+            return Err("请先完成外部编辑或保存并关闭内层标签，再将压缩包移到回收站。".into());
+        }
+    }
+    perform(&paths)
 }
 fn acknowledge(
     sessions: &mut BTreeMap<u64, Session>,
@@ -594,8 +615,6 @@ pub struct ExternalView {
     parent: String,
     member: String,
     state: String,
-    changed: Option<bool>,
-    error: Option<String>,
 }
 #[tauri::command]
 pub async fn external_edits() -> Result<Vec<ExternalView>, String> {
@@ -606,15 +625,12 @@ pub async fn external_edits() -> Result<Vec<ExternalView>, String> {
             .filter_map(|(&id, s)| {
                 s.editor.as_ref().map(|editor| {
                     let state = editor.state().unwrap_or("handoff").to_owned();
-                    let changed = s.archive.has_changes(&s.options);
                     ExternalView {
                         id,
                         path: s.archive.path().to_string_lossy().into_owned(),
                         parent: s.parent.clone(),
                         member: s.member.clone(),
                         state,
-                        changed: changed.as_ref().ok().copied(),
-                        error: changed.err(),
                     }
                 })
             })
@@ -623,17 +639,32 @@ pub async fn external_edits() -> Result<Vec<ExternalView>, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+fn external_check(id: u64) -> Result<WorkingCopyCheck, String> {
+    let sessions = registry().lock().map_err(|_| "编辑会话不可用")?;
+    let session = sessions.get(&id).filter(|s| s.editor.is_some()).ok_or("编辑会话已结束")?;
+    Ok(session.archive.working_copy_check())
+}
+#[tauri::command]
+pub async fn inspect_external_edit(id: u64) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || external_check(id)?.changed(&JobControl::new()))
+        .await.map_err(|e| e.to_string())?
+}
 pub fn external_save_job(path: &str, control: &JobControl) -> Result<OperationResponse, String> {
     let path_key = request_key(path);
+    let (id, check) = {
+        let sessions = registry().lock().map_err(|_| "编辑会话不可用")?;
+        let (&id, s) = sessions.iter().find(|(_, s)| s.path_key == path_key && s.editor.is_some())
+            .ok_or("编辑会话已结束")?;
+        (id, s.archive.working_copy_check())
+    };
+    let changed = check.changed(control)?;
     {
         let mut sessions = registry().lock().map_err(|_| "编辑会话不可用")?;
-        let session = sessions
-            .values_mut()
-            .find(|s| s.path_key == path_key && s.editor.is_some())
-            .ok_or("编辑会话已结束")?;
+        let session = sessions.get_mut(&id).ok_or("编辑会话已结束")?;
+        if session.archive.working_copy_check() != check { return Err("编辑会话已变化，请重新检查".into()); }
         // The explicit save command is the only operation that authorizes these bytes.
         // save() pins the working file again for the complete transactional write-back.
-        session.dirty = session.archive.has_changes(&session.options)?;
+        session.dirty = changed;
         if !session.dirty {
             return Ok(OperationResponse::Json(
                 serde_json::json!({"saved":false,"unchanged":true}),
@@ -649,25 +680,35 @@ pub async fn finish_external_edit(id: u64, discard: bool) -> Result<Option<Strin
         if crate::jobs::running() {
             return Err("请等待当前任务完成".into());
         }
-        let mut sessions = registry().lock().map_err(|_| "编辑会话不可用")?;
-        let session = sessions.get(&id).ok_or("编辑会话已结束")?;
-        if session.editor.is_none() {
-            return Err("不是外部编辑会话".into());
-        }
-        if !discard && session.archive.has_changes(&session.options)? {
-            return Err("文件仍有未写回的更改，请重新确认或选择不写回".into());
-        }
-        // Even a terminated launcher can have handed this document to an
-        // already-running host outside our job. Never delete external copies
-        // on the strength of process timing or executable name.
-        session.archive.retain_working_copy(true);
-        let retained = Some(session.archive.path().to_string_lossy().into_owned());
-        sessions.remove(&id);
-        update_dirty(&sessions);
-        Ok(retained)
+        if discard { return release_external_edit(id, None); }
+        let check = external_check(id)?;
+        check.while_checked(&JobControl::new(), |changed| {
+            if changed {
+                return Err("文件仍有未写回的更改，请重新确认或选择不写回".into());
+            }
+            release_external_edit(id, Some(&check))
+        })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+fn release_external_edit(id: u64, check: Option<&WorkingCopyCheck>) -> Result<Option<String>, String> {
+    let mut sessions = registry().lock().map_err(|_| "编辑会话不可用")?;
+    let session = sessions.get(&id).ok_or("编辑会话已结束")?;
+    if session.editor.is_none() {
+        return Err("不是外部编辑会话".into());
+    }
+    if check.is_some_and(|check| check != &session.archive.working_copy_check()) {
+        return Err("编辑会话已变化，请重新检查".into());
+    }
+    // Even a terminated launcher can have handed this document to an
+    // already-running host outside our job. Never delete external copies
+    // on the strength of process timing or executable name.
+    session.archive.retain_working_copy(true);
+    let retained = Some(session.archive.path().to_string_lossy().into_owned());
+    sessions.remove(&id);
+    update_dirty(&sessions);
+    Ok(retained)
 }
 
 #[cfg(test)]
@@ -706,6 +747,38 @@ mod tests {
             .into_iter()
             .map(|e| e.name)
             .collect()
+    }
+    #[test]
+    fn manual_recycle_waits_for_edits_and_summary_skips_working_file_reads() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _serial = crate::jobs::test_registry_guard();
+        cleanup();
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("notes.txt");
+        let archive = temp.path().join("archive.zip");
+        std::fs::write(&source, b"original").unwrap();
+        engine::create(archive.to_str().unwrap(), &[source.display().to_string()], "zip", &Default::default()).unwrap();
+        let session = open(archive.to_str().unwrap(), "notes.txt");
+        registry().lock().unwrap().get_mut(&session.id).unwrap().editor = Some(crate::editor_process::EditorProcess::idle_for_test());
+        for path in [archive.as_path(), temp.path()] {
+            let refused = manual_recycle(vec![path.display().to_string()], |_| -> Result<(), String> {
+                panic!("recycle operation started while the source was in use")
+            }).unwrap_err();
+            assert!(refused.contains("外部编辑"), "{refused}");
+        }
+        let held = std::fs::File::options().read(true).write(true).share_mode(0).open(&session.path).unwrap();
+        let summaries = tauri::async_runtime::block_on(external_edits()).unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].id, session.id);
+        assert!(tauri::async_runtime::block_on(inspect_external_edit(session.id)).is_err());
+        drop(held);
+        assert!(!tauri::async_runtime::block_on(inspect_external_edit(session.id)).unwrap());
+        std::fs::write(&session.path, b"editor changes").unwrap();
+        assert!(tauri::async_runtime::block_on(inspect_external_edit(session.id)).unwrap());
+        assert!(tauri::async_runtime::block_on(finish_external_edit(session.id, false)).is_err());
+        assert_eq!(manual_recycle(vec![source.display().to_string()], |paths| Ok(paths.len())).unwrap(), 1);
+        cleanup();
+        assert_eq!(manual_recycle(vec![archive.display().to_string()], |paths| Ok(paths.len())).unwrap(), 1);
     }
 
     #[test]

@@ -291,6 +291,22 @@ fn zip_member_digest(
     matching_hash.map(Some).ok_or_else(|| "expected exactly one nested archive member".into())
 }
 
+#[derive(PartialEq, Eq)]
+pub struct WorkingCopyCheck {
+    path: PathBuf,
+    original_hash: [u8; 32],
+}
+impl WorkingCopyCheck {
+    pub fn changed(&self, control: &JobControl) -> Result<bool, String> {
+        self.while_checked(control, Ok)
+    }
+    pub fn while_checked<T>(&self, control: &JobControl, consume: impl FnOnce(bool) -> Result<T, String>) -> Result<T, String> {
+        let mut working = engine_stream::pin(&self.path)?;
+        let changed = RecoveryDigest::Blake3.digest(&mut *working, control)? != self.original_hash;
+        consume(changed)
+    }
+}
+
 impl NestedArchive {
     pub fn open(parent: &str, member: &str, options: &EngineOptions) -> Result<Self, String> {
         Self::open_in(parent, member, options, None, false)
@@ -380,9 +396,8 @@ impl NestedArchive {
             self.directory.shell_read_finished();
         }
     }
-    pub fn has_changes(&self, options: &EngineOptions) -> Result<bool, String> {
-        let mut working = engine_stream::pin(&self.path)?;
-        Ok(RecoveryDigest::Blake3.digest(&mut *working, &control(options))? != self.original_hash)
+    pub fn working_copy_check(&self) -> WorkingCopyCheck {
+        WorkingCopyCheck { path: self.path.clone(), original_hash: self.original_hash }
     }
     pub fn path(&self) -> &Path {
         &self.path

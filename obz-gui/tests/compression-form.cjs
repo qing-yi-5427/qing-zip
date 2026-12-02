@@ -90,6 +90,25 @@ test('presets migrate legacy maximum levels and retain explicitly selected curre
   assert.equal(options.profileLevel('tar', 9), undefined);
 });
 
+test('editing a full preset from the basic page retains its advanced settings', () => {
+  const {context} = fixture();
+  const fields = {'qa-profile-name':{value:'work'}, 'qa-profile-format':{value:'7z'}, 'qa-profile-level':{value:'9'}};
+  context.$ = id => fields[id];
+  const parameters = {method:'LZMA2','qa-volume':'4','oa-dictionary':'16','oa-test-after':false};
+  context.s = {profiles:[{name:'work',format:'7z',level:5,levelVersion:2,parameters}]};
+  let saved;
+  context.localStorage = {setItem(key, value) { saved = JSON.parse(value); }};
+  context.render = () => {};
+  context.window.confirm = () => false;
+  vm.runInContext(app.slice(app.indexOf('function saveBasicProfile('), app.indexOf('function bindCreateProfiles(')),context);
+  context.saveBasicProfile();
+  assert.equal(saved[0].level,9);
+  assert.deepEqual(saved[0].parameters,parameters);
+  fields['qa-profile-format'].value='zip';
+  context.saveBasicProfile();
+  assert.equal(context.s.profiles[0].format,'7z');
+});
+
 test('single-file formats validate combined sources before creating jobs and allow separate file outputs', () => {
   const {context, fields} = fixture();
   let focused;

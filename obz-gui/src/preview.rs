@@ -959,6 +959,36 @@ mod tests {
         });
     }
     #[test]
+    fn tar_and_zipx_gallery_batches_preserve_individual_image_results() {
+        let _scenario = CACHE_SCENARIO.lock().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut image = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(4, 3).write_to(&mut image, image::ImageFormat::Png).unwrap();
+        let names: Vec<_> = (0..8).map(|index| format!("photo{index}.png")).collect();
+        let inputs: Vec<_> = names.iter().enumerate().map(|(index, name)| {
+            let path = temp.path().join(name);
+            let data: &[u8] = if index == 2 { b"corrupt" } else { image.get_ref() };
+            fs::write(&path, data).unwrap();
+            path.display().to_string()
+        }).collect();
+        for format in ["zipx", "tar"] {
+            let path = temp.path().join(format!("album.{format}")).display().to_string();
+            obz_core::engine::create(&path, &inputs, format, &Default::default()).unwrap();
+            tauri::async_runtime::block_on(async {
+                let results = preview_thumbnails(path.clone(), names.clone(), None, None).await.unwrap();
+                assert_eq!(results.len(), names.len());
+                for (index, row) in results.iter().enumerate() {
+                    if index == 2 {
+                        assert!(matches!(row, ThumbnailResult::Failed { name, .. } if name == &names[index]));
+                    } else {
+                        assert!(matches!(row, ThumbnailResult::Ready(p) if p.name == names[index] && p.width == Some(4) && p.height == Some(3)));
+                    }
+                }
+                clear_preview_cache().await.unwrap();
+            });
+        }
+    }
+    #[test]
     fn text_decoding_preserves_unicode_and_refuses_binary() {
         assert_eq!(
             decode_text("中文 😀".as_bytes(), None).unwrap().0,

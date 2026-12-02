@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const view = require('../frontend/checksum-view.js');
 
-function render(result) {
+function render(result, operation='checksum') {
   const nodes = [];
   const doc = {createElement(tag) {
     const node = {tag, ownerDocument:doc, dataset:{}, children:[],
@@ -19,11 +19,23 @@ function render(result) {
   const source = fs.readFileSync(require.resolve('../frontend/tools.js'), 'utf8');
   const start = source.indexOf('function render(');
   const handlers = source.slice(start, source.indexOf("$('cancel').onclick", start));
-  vm.runInNewContext(handlers + "; render('checksum', result);", {
-    $: () => host, window:{QingChecksumView:view}, result
+  vm.runInNewContext(handlers + "; render(operation, result);", {
+    $: () => host, window:{QingChecksumView:view}, result, operation
   });
   return nodes;
 }
+
+test('manifest results initially show problems and paginate the full list in input order', () => {
+  const rows = Array.from({length:101}, (_, i) => ({line:i+1,name:'row-'+i,status:i===100?'missing':'match'}));
+  const nodes = render({manifest_entries:rows},'checksum-manifest');
+  assert.equal(nodes.find(n=>n.tag==='h3').textContent,'一致 100 · 缺失 1');
+  const output=nodes.find(n=>n.tag==='pre'),filter=nodes.find(n=>n.tag==='input');
+  assert.match(output.textContent,/第 101 行 · 缺失/);
+  filter.checked=false;filter.onchange();
+  assert.equal(output.textContent.split('\n').length,100);
+  nodes.find(n=>n.textContent==='下一页').onclick();
+  assert.equal(output.textContent,'第 101 行 · 缺失 · row-100');
+});
 
 test('single explicit and legacy digests keep the path, algorithm labels and individual copy actions', () => {
   const explicit = render({path:'资料/中文.txt', hashes:{MD5:'aa', SHA256:'bb'}});

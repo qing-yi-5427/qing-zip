@@ -8,8 +8,6 @@
   }
   function describe(entries, selected, archive) {
     const names = [...selected].map(normalize);
-    const matches = name => names.some(key => name === key || name.startsWith(key.endsWith('/') ? key : key + '/'));
-    const included = names.length ? entries.filter(e => matches(normalize(e.name))) : entries;
     const one = names.length === 1 ? entries.find(e => normalize(e.name) === names[0]) : null;
     const rows = [['压缩包路径', archive]];
     if (one && !one.is_dir) {
@@ -23,16 +21,28 @@
     }
     if (names.length === 1) rows.push(['包内路径', names[0]]);
     if (one) rows.push(['修改时间', one.modified || missing], ['创建时间', one.created || missing], ['访问时间', one.accessed || missing]);
-    const files = included.filter(e => !e.is_dir);
-    let total = 0n, unknown = 0;
-    for (const file of files) {
-      if (file.size_known === false || !Number.isSafeInteger(file.size) || file.size < 0) unknown++;
-      else total += BigInt(file.size);
+    const exact = new Set(names);
+    const prefixes = new Set(names.map(name => name.endsWith('/') ? name : name + '/'));
+    function includesMember(name) {
+      if (exact.has(name)) return true;
+      for (let slash = name.indexOf('/'); slash >= 0; slash = name.indexOf('/', slash + 1)) {
+        if (prefixes.has(name.slice(0, slash + 1))) return true;
+      }
+      return false;
     }
-    rows.push(['文件数', String(files.length)], ['目录条目', String(included.length - files.length)],
+    let total = 0n, unknown = 0, files = 0, directories = 0, encrypted = 0;
+    for (const entry of entries) {
+      if (exact.size && !includesMember(normalize(entry.name))) continue;
+      if (entry.is_dir) { directories++; continue; }
+      files++;
+      if (entry.encrypted) encrypted++;
+      if (entry.size_known === false || !Number.isSafeInteger(entry.size) || entry.size < 0) unknown++;
+      else total += BigInt(entry.size);
+    }
+    rows.push(['文件数', String(files)], ['目录条目', String(directories)],
       [unknown ? '已知文件大小' : '文件总大小', `${total.toLocaleString('zh-CN')} 字节`]);
     if (unknown) rows.push(['大小未知的文件', String(unknown)]);
-    rows.push(['加密文件', String(files.filter(e => e.encrypted).length)]);
+    rows.push(['加密文件', String(encrypted)]);
     return { title: names.length ? '所选项目属性' : '压缩包内容属性', rows };
   }
   function technical(properties) {

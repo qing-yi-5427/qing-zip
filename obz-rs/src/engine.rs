@@ -49,6 +49,8 @@ mod update_list;
 mod edit_verify;
 mod update_encryption;
 mod compression_outputs;
+#[cfg(windows)]
+pub mod operation_preview;
 pub use compression_outputs::plan_compression_outputs;
 pub use zip_preview::ZipPreviewBatch;
 #[cfg(windows)]
@@ -190,6 +192,12 @@ pub struct EngineOptions {
     #[serde(skip)]
     pub input_atime_report: Option<Arc<Mutex<crate::source_access::Report>>>,
     pub update_mode: UpdateMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_sync: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_conflicts: Option<String>,
+    #[serde(skip)]
+    pub publication_conflicts: Option<String>,
     pub password: Option<String>,
     pub codepage: Option<u32>,
     pub threads: Option<u32>,
@@ -230,6 +238,9 @@ impl Default for EngineOptions {
             #[cfg(windows)]
             input_atime_report: None,
             update_mode: UpdateMode::Add,
+            reviewed_sync: None,
+            reviewed_conflicts: None,
+            publication_conflicts: None,
             password: None,
             codepage: None,
             threads: None,
@@ -3605,6 +3616,15 @@ fn extract_raw_to(
     let publication=(|| -> Result<usize,String> {
     ctl.set("preparing-publication", None, "");
     policy.validate_output()?;
+    #[cfg(windows)]
+    if let Some(expected) = &opts.publication_conflicts {
+        #[cfg(test)]
+        operation_preview::BEFORE_REVIEWED_PUBLICATION.with(|hook| {
+            if let Some(change) = hook.borrow_mut().take() { change(); }
+        });
+        let actual = operation_preview::conflict_inventory(&dest, &all_entries, opts)?;
+        if &actual.destination_revision != expected { return Err(operation_preview::STALE_CONFLICTS.into()); }
+    }
     if claim_destination {
         ctl.check()?;
         output_guards.check(&dest)?;
@@ -4860,7 +4880,54 @@ impl std::io::Write for OutputTemp {
 /// an existing file cannot be overwritten or substituted at publication.
 #[cfg(windows)]
 pub fn copy_archive_file(source: &Path, destination: &Path) -> Result<(), String> {
+    copy_pinned_file(source, destination, |_| Ok(()))
+}
+
+/// Save As must produce an independently usable archive. Plain file exports
+/// (including an externally edited document) use copy_archive_file instead.
+#[cfg(windows)]
+pub fn save_archive_as(source: &Path, destination: &Path, password: Option<String>) -> Result<(), String> {
+    let volume_error = "分卷或无法确认完整的压缩包不能单独另存。请复制整套分卷，或解压后重新压缩。";
+    copy_pinned_file(source, destination, |file| {
+        let name = source.file_name().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let extension = source.extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if (extension.len() >= 3 && extension.bytes().all(|b| b.is_ascii_digit()))
+            || !matches!(crate::deep_volume_plan::classify(&name, &[]), crate::deep_volume_plan::Member::Ordinary)
+            || (extension.len() == 3 && matches!(extension.as_bytes()[0], b'r'..=b'z')
+                && extension.as_bytes()[1..].iter().all(u8::is_ascii_digit))
+        {
+            return Err(volume_error.into());
+        }
+        let mut prefix = [0; 8];
+        let size = file.metadata().map_err(|e| e.to_string())?.len().min(8) as usize;
+        let signature = &mut prefix[..size];
+        file.read_exact(signature).map_err(|e| e.to_string())?;
+        if matches!(extension.as_str(), "zip" | "zipx")
+            || signature.starts_with(b"PK\x03\x04") || signature.starts_with(b"PK\x05\x06") || signature.starts_with(b"PK\x07\x08")
+        {
+            if zip_volume_view::single_disk_record(file)?.is_none() {
+                return Err(volume_error.into());
+            }
+        } else if extension == "rar" || signature.starts_with(b"Rar!\x1a\x07") {
+            let options = EngineOptions { password, ..Default::default() };
+            let properties = archive_properties::read(&source.to_string_lossy(), &options)
+                .map_err(|e| format!("{volume_error}（{e}）"))?;
+            let single = !properties.partial && properties.layers.iter().any(|layer| {
+                let fields = &layer.fields;
+                fields.get("Type").is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "rar" | "rar5"))
+                    && fields.get("Multivolume").is_some_and(|v| v == "-")
+                    && fields.get("Volumes").is_some_and(|v| v == "1")
+            });
+            if !single { return Err(volume_error.into()); }
+        }
+        file.rewind().map_err(|e| e.to_string())
+    })
+}
+
+#[cfg(windows)]
+fn copy_pinned_file(source: &Path, destination: &Path, validate: impl FnOnce(&mut File) -> Result<(), String>) -> Result<(), String> {
     let mut input = crate::engine_stream::pin(source)?;
+    validate(&mut input)?;
     let before = crate::private_stage::checked_metadata(&input)?;
     let zone = crate::motw::archive_context(source)?;
     let parent = destination.parent().ok_or("missing output directory")?;
@@ -5939,6 +6006,12 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     }
     let locked_path = absolute(path)?;
     no_links(&locked_path)?;
+    #[cfg(windows)]
+    let sync_sources = if opts.reviewed_sync.is_some() {
+        if action != "add" || opts.update_mode != UpdateMode::Sync { return Err("删除预览只适用于同步".into()); }
+        let folder = workspace.as_ref().map_or("", |w| w.folder);
+        Some(operation_preview::SyncSources::read(folder, inputs, opts)?)
+    } else { None };
     let _archive_lock = update_lock(&locked_path, &control(opts))?;
     #[cfg(windows)]
     let source = edit_source::EditSource::open_controlled(&locked_path,&control(opts))?;
@@ -5993,6 +6066,14 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         None
     };
     #[cfg(windows)]
+    let mut sync_review = if let (Some(revision), Some(sources)) = (&opts.reviewed_sync, sync_sources) {
+        let before = &protection.as_ref().ok_or("缺少同步记录")?.1;
+        let folder = workspace.as_ref().map_or("", |w| w.folder);
+        let plan = operation_preview::sync_inventory(&path, &sources, opts, before)?;
+        if &plan.revision != revision { return Err(operation_preview::STALE_SYNC.into()); }
+        Some((folder.to_owned(), sources.revision, plan, Vec::new()))
+    } else { None };
+    #[cfg(windows)]
     let prepared = workspace.map(|workspace| {
         let (_, entries) = protection.as_ref().ok_or("archive import requires an add inventory")?;
         match workspace.export {
@@ -6014,7 +6095,11 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
                     || matches!(entry.method.as_str(), "Store" | "Deflate")))))
             .map(|layout| layout.entries)
     } else { None };
-    let protection = protection.map(|(protection, _)| protection);
+    let protection = protection.map(|(protection, _entries)| {
+        #[cfg(windows)]
+        if let Some((_, _, _, before)) = &mut sync_review { *before = _entries; }
+        protection
+    });
     #[cfg(windows)]
     if let Some(report)=move_report.as_deref_mut(){report.plan(prepared.as_ref().and_then(|p|p.proof.as_ref()).ok_or("missing archive move plan")?);}
     #[cfg(windows)]
@@ -6136,6 +6221,12 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     }
     if let Some(protection) = &protection {
         protection.verify(&staged, opts)?;
+    }
+    #[cfg(windows)]
+    if let Some((folder, source_revision, approved, before)) = &sync_review {
+        operation_preview::verify_candidate(before, &staged, approved, opts)?;
+        let now = operation_preview::SyncSources::read(folder, inputs, opts)?;
+        if &now.revision != source_revision { return Err(operation_preview::STALE_SYNC.into()); }
     }
     ctl.check()?;
     no_links(&path)?;

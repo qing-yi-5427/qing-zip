@@ -253,3 +253,6 @@
 #qing-archive .oa-batch-outcome p { margin-block: 4px; }
 #qing-archive .oa-batch-outcome details { margin-block: 7px; }
 #qing-archive .oa-batch-outcome .qa-actions { flex-wrap: wrap; }
+.oa-preview-members{max-height:13rem;overflow:auto;overflow-wrap:anywhere;padding-inline-start:1.5rem;margin:.5rem 0}
+.oa-preview-members li{margin:.35rem 0}
+.oa-preview-members li span{display:block;font-size:.9em}

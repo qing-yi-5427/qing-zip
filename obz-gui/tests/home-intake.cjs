@@ -67,7 +67,8 @@ test('ZIP repair moves from home to a labeled toolbox group while recent files r
  assert.doesNotMatch(home,/repair-tool|修复/);
  assert.equal(toolbox.match(/class="oa-toolgrid"/g).length,3);
  const cards=[...toolbox.matchAll(/class="oa-toolcard"[^>]+>[\s\S]*?<svg[^>]*>(.*?)<\/svg>[\s\S]*?<\/button>/g)];
- assert.equal(cards.length,13);
+ assert.equal(cards.length,14);
+ assert.match(toolbox,/data-launch-tool="checksum-manifest"/);
  assert.equal(new Set(cards.map(card=>card[1])).size,cards.length);
  assert.match(toolbox,/data-action="repair-tool"[\s\S]*?修复 ZIP 压缩包/);
  assert.match(toolbox,/data-launch-tool="file-split"/);

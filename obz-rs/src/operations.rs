@@ -272,7 +272,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
     Ok(OperationResponse::Json(result))
 }
 
-fn execute_json(r: Request, restricted: bool) -> Result<Value, String> {
+fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
     match r.operation.as_str() {
         "benchmark" => serde_json::to_value(engine::benchmark::execute(r.benchmark.unwrap_or_default(), &r.options)?).map_err(|e|e.to_string()),
         "archive-properties" => Ok(json!(engine::archive_properties::read(&r.path, &r.options)?)),
@@ -329,6 +329,12 @@ fn execute_json(r: Request, restricted: bool) -> Result<Value, String> {
         },
         "test" => { test_archive(&r.path, &r.options)?; Ok(json!({"valid":true})) },
         "extract" => {
+            #[cfg(windows)]
+            if let Some(reviewed) = &r.options.reviewed_conflicts {
+                let current = engine::operation_preview::conflicts(&r.path, &r.dest, r.smart, &r.options)?;
+                if &current.revision != reviewed { return Err(engine::operation_preview::STALE_CONFLICTS.into()); }
+                r.options.publication_conflicts = Some(current.destination_revision);
+            }
             if r.dest.is_empty() { return Err("extraction destination required".into()); }
             let projection = r.allow_unencrypted_projection && r.options.password.is_none();
             if r.smart {
@@ -417,6 +423,7 @@ fn execute_json(r: Request, restricted: bool) -> Result<Value, String> {
         "file-combine" => engine::file_parts::combine(&r.path, &r.dest, r.max_bytes, &r.options),
         "repair" => Ok(json!(services::repair_zip_with_options(&r.path, &r.dest, r.max_bytes.unwrap_or(512 * 1024 * 1024), r.options.password.as_deref(), r.options.codepage)?)),
         "checksum-files" => crate::checksum::checksum_files(&r.inputs, &r.hashes, &r.options),
+        "checksum-manifest" => crate::checksum::verify_manifest(&r.path, &r.dest, &r.options),
         "checksum" => crate::checksum::checksum_selected(&r.path, &r.hashes, &r.options),
         "checksum-algorithms" => Ok(json!({"algorithms": crate::checksum::algorithms(&r.options)?})),
         "comment-get" => Ok(json!({"comment":crate::archive_comment::get_with_codepage(&r.path, r.options.codepage)?})),
