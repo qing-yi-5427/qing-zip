@@ -94,3 +94,6 @@ opt-level = 3
 
 [profile.release.package."serde_core"]
 opt-level = 3
+
+[profile.release.package."base64:0.23.1"]
+opt-level = 3

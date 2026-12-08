@@ -1,5 +1,6 @@
 //! Bounded archive previews. Text is returned as data, never rendered/executed here.
 //! Original images are decoded for validation and exported with their original bytes.
+mod thumbnail;
 use obz_core::{
     engine::EngineOptions,
     operations,
@@ -503,28 +504,6 @@ fn decoded_wic(bytes: &[u8], label: &str) -> Result<image::DynamicImage, String>
         ))
     }
 }
-fn base64(bytes: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for c in bytes.chunks(3) {
-        let n = (u32::from(c[0]) << 16)
-            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*c.get(2).unwrap_or(&0));
-        out.push(A[(n >> 18) as usize] as char);
-        out.push(A[((n >> 12) & 63) as usize] as char);
-        out.push(if c.len() > 1 {
-            A[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if c.len() > 2 {
-            A[(n & 63) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
 #[derive(Serialize)]
 pub struct Preview {
     format_policy: String,
@@ -586,12 +565,17 @@ fn render_preview(
             let image = decoded_image(name, &bytes)?;
             result.width = Some(image.width());
             result.height = Some(image.height());
+            use base64::{engine::general_purpose::STANDARD, Engine as _};
             let mut png = Cursor::new(Vec::new());
-            image
-                .thumbnail(320, 320)
+            thumbnail::make(&image)
                 .write_to(&mut png, image::ImageFormat::Png)
                 .map_err(|e| e.to_string())?;
-            result.data_url = Some(format!("data:image/png;base64,{}", base64(png.get_ref())));
+            let data = png.into_inner();
+            const PREFIX: &str = "data:image/png;base64,";
+            let mut url = String::with_capacity(PREFIX.len() + data.len().div_ceil(3) * 4);
+            url.push_str(PREFIX);
+            STANDARD.encode_string(data, &mut url);
+            result.data_url = Some(url);
         }
         _ => return Err("不支持的预览方式".into()),
     }
