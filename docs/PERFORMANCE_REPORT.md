@@ -33,7 +33,7 @@ python scripts/benchmark-extract-pairs.py --base .\base\obz.exe --candidate .\ca
 | `large-blocks.7z`、`large-deflate64.zip` | 与 `large` 相同的 32 × 8 MiB 数据，分别使用 16 个固实块和 Deflate64 |
 | `tree.zip`、`tree.7z`、`tree.rar` | 1,536 个模拟组件包，共 4,608 个文件、3,074 个目录，覆盖重复访问父目录的情况 |
 | `numeric.zip`、`numeric.7z`、`numeric.rar` | 16 个 16 MiB 的模拟 12 位数值平面，以小端 16 位整数保存，侧重熵解码 |
-| `planes.zip`、`planes.7z`、`planes.rar` | 同样的数值分布扩大到 64 个文件，共 1 GiB，观察固定启动开销占比降低后的吞吐 |
+| `planes.zip`、`planes.7z`、`planes.rar`、`planes-blocks.7z` | 同样的数值分布扩大到 64 个文件，共 1 GiB，同时比较非固实 7z 和 32 个固实块的 7z |
 
 ### 并行适用范围
 

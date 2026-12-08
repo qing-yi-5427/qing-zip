@@ -32,7 +32,8 @@ CASES = ("small.zip", "small.7z", "small.rar", "mixed.zip", "mixed.7z",
 PROJECT_CASES = ("project.zip", "project.7z", "project.rar")
 EXTRA_CASES = ("large-blocks.7z", "large-deflate64.zip", "tree.zip", "tree.7z", "tree.rar",
                "numeric.zip", "numeric.7z", "numeric.rar",
-               "planes.zip", "planes.7z", "planes.rar", "medium.zip", "medium.7z", "medium.rar")
+               "planes.zip", "planes.7z", "planes.rar", "planes-blocks.7z",
+               "medium.zip", "medium.7z", "medium.rar")
 ALL_CASES = CASES + PROJECT_CASES + EXTRA_CASES
 PROJECT_COMMIT = "997f2c57f1109f87be671ded722e34452bd3aa05"
 PROJECT_PATHS = ("obz-rs/src", "obz-rs/vendor", "obz-gui/src", "obz-gui/frontend",
@@ -150,7 +151,7 @@ def prepare(args, cases, corpus, scratch):
                 elif name.endswith(".7z"):
                     independent = ("mixed.7z", "large.7z", "numeric.7z", "planes.7z", "medium.7z")
                     solid = "-ms=off" if name in independent else "-ms=on"
-                    if name == "large-blocks.7z":
+                    if name in ("large-blocks.7z", "planes-blocks.7z"):
                         solid = "-ms=2f"
                     level = "-mx=5" if group == "project" else "-mx=3"
                     run([args.sevenzip, "a", "-t7z", level, "-mmt=2", solid,
