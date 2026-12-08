@@ -81,6 +81,11 @@ fn stage_cancellation_helpers(root: &Path) {
     } else {
         fs::copy(env!("CARGO_BIN_EXE_obz"), root.join("obz.exe")).unwrap();
         fs::copy(env!("CARGO_BIN_EXE_obz-worker"), root.join("obz-worker.exe")).unwrap();
+        #[cfg(feature = "shared-app")]
+        fs::copy(
+            Path::new(env!("CARGO_BIN_EXE_obz")).with_file_name("qing_zip_app.dll"),
+            root.join("qing_zip_app.dll"),
+        ).unwrap();
         let runtime = root.join("runtime/nanazip");
         fs::create_dir_all(&runtime).unwrap();
         let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/nanazip");
