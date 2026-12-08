@@ -1,4 +1,4 @@
-"""Compare two obz.exe builds on ordinary files, including process startup and exit.
+"""Compare two or three obz.exe builds on ordinary files, including startup and exit.
 
 Generate a reusable, disposable corpus with --prepare-only --corpus DIR --sevenzip
 7z.exe [--rar Rar.exe]. To reuse it pass --corpus DIR --base OLD --candidate NEW
@@ -6,6 +6,8 @@ Generate a reusable, disposable corpus with --prepare-only --corpus DIR --sevenz
 Use --smart to include layout planning. Requires Python 3.11 or newer.
 Opt into --cases project.zip,project.7z,project.rar to test the public source
 snapshot (requires the Git object below, including in a shallow checkout).
+Use --previous PREV to rotate all three builds through each timing position.
+Extra cases include large-blocks.7z, large-deflate64.zip and tree.zip/.7z/.rar.
 """
 
 import argparse
@@ -28,6 +30,10 @@ CASES = ("small.zip", "small.7z", "small.rar", "mixed.zip", "mixed.7z",
          "mixed-solid.7z", "mixed.rar", "single.zip", "single.7z", "single.rar",
          "large.zip", "large.7z", "large.rar")
 PROJECT_CASES = ("project.zip", "project.7z", "project.rar")
+EXTRA_CASES = ("large-blocks.7z", "large-deflate64.zip", "tree.zip", "tree.7z", "tree.rar",
+               "numeric.zip", "numeric.7z", "numeric.rar",
+               "planes.zip", "planes.7z", "planes.rar", "medium.zip", "medium.7z", "medium.rar")
+ALL_CASES = CASES + PROJECT_CASES + EXTRA_CASES
 PROJECT_COMMIT = "997f2c57f1109f87be671ded722e34452bd3aa05"
 PROJECT_PATHS = ("obz-rs/src", "obz-rs/vendor", "obz-gui/src", "obz-gui/frontend",
                  "docs", "assets", "runtime/nanazip")
@@ -52,6 +58,20 @@ def payloads(group):
             for member in archive.infolist():
                 if not member.is_dir():
                     yield "payload/" + member.filename, archive.read(member)
+    elif group in ("numeric", "planes"):
+        # 16 or 64 independent 4096 x 2048 little-endian uint16 arrays of
+        # simulated 12-bit measurements, stressing entropy decoding and I/O.
+        for i in range(16 if group == "numeric" else 64):
+            data = bytearray(rng.randbytes(16 * 1024 * 1024))
+            data[1::2] = data[1::2].translate(bytes(j & 15 for j in range(256)))
+            yield f"payload/plane-{i:02}.raw", data
+    elif group == "tree":
+        # Generated component packages, revisiting each parent for each
+        # extension. Both implicit ZIP folders and explicit directory records.
+        for ext in ("js", "d.ts", "css"):
+            for i in range(1536):
+                yield f"payload/packages/component-{i:04}/dist/index.{ext}", (
+                    f"/* component-{i:04} */\n".encode() * 35)
     elif group == "small":
         for i in range(1500):
             line = f"item={i:04} action=extract result=ok value=ordinary-text\n".encode()
@@ -59,7 +79,8 @@ def payloads(group):
             yield f"payload/d{i % 48:02}/item-{i:04}.txt", (line * (n // len(line) + 1))[:n]
         yield "payload/empty.txt", b""
     else:
-        count, blocks = {"mixed": (16, 64), "single": (1, 512), "large": (32, 128)}[group]
+        count, blocks = {"mixed": (16, 64), "single": (1, 512), "large": (32, 128),
+                         "medium": (256, 4)}[group]
         for i in range(count):
             data = bytearray()
             for j in range(blocks):
@@ -119,14 +140,18 @@ def prepare(args, cases, corpus, scratch):
                 if family(name) != group:
                     continue
                 archive = scratch / name
-                if name == "project.zip":
-                    run([args.sevenzip, "a", "-tzip", "-mx=5", "-mmt=2", archive, "payload"], source)
+                if name in ("project.zip", "large-deflate64.zip"):
+                    method = ["-mm=Deflate64"] if name == "large-deflate64.zip" else []
+                    run([args.sevenzip, "a", "-tzip", "-mx=5", "-mmt=2", *method, archive, "payload"], source)
                 elif name.endswith(".zip"):
                     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
                         for relative in trees[group]:
                             z.write(source / relative, relative)
                 elif name.endswith(".7z"):
-                    solid = "-ms=off" if name in ("mixed.7z", "large.7z") else "-ms=on"
+                    independent = ("mixed.7z", "large.7z", "numeric.7z", "planes.7z", "medium.7z")
+                    solid = "-ms=off" if name in independent else "-ms=on"
+                    if name == "large-blocks.7z":
+                        solid = "-ms=2f"
                     level = "-mx=5" if group == "project" else "-mx=3"
                     run([args.sevenzip, "a", "-t7z", level, "-mmt=2", solid,
                          archive, "payload"], source)
@@ -145,7 +170,7 @@ def prepare(args, cases, corpus, scratch):
 def load_corpus(corpus):
     manifest = json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))
     archives, trees = manifest["archives"], manifest["trees"]
-    if (manifest["version"] != 1 or not archives or not set(archives) <= set(CASES + PROJECT_CASES)
+    if (manifest["version"] != 1 or not archives or not set(archives) <= set(ALL_CASES)
             or set(trees) != set(map(family, archives))
             or {p.name for p in corpus.iterdir()} != set(archives) | {"manifest.json"}):
         raise ValueError("Invalid corpus manifest or unexpected directory contents")
@@ -164,7 +189,9 @@ def measure(name, corpus, scratch, binaries, rounds, metadata, expected, smart):
     pairs = []
     for i in range(rounds + 1):
         pair = {}
-        for role in (("base", "candidate") if i % 2 == 0 else ("candidate", "base")):
+        order = list(binaries)
+        offset = i % len(order)
+        for role in order[offset:] + order[:offset]:
             with tempfile.TemporaryDirectory(dir=scratch) as folder:
                 root = Path(folder)
                 output = root / "out"
@@ -189,17 +216,19 @@ def measure(name, corpus, scratch, binaries, rounds, metadata, expected, smart):
     warmup = pairs.pop(0)
     medians = {role: statistics.median(pair[role] for pair in pairs) for role in binaries}
     speedup = medians["base"] / medians["candidate"]
-    print(f"{name}: {medians['base']:.3f} -> {medians['candidate']:.3f} ms ({speedup:.3f}x)",
-          flush=True)
+    times = " -> ".join(f"{value:.3f}" for value in medians.values())
+    print(f"{name}: {times} ms ({speedup:.3f}x)", flush=True)
+    delta = ({"speedup_vs_previous": medians["previous"] / medians["candidate"]}
+             if "previous" in medians else {})
     return {**metadata, "files": len(expected), "directories": len(directories),
             "output_bytes": sum(item[0] for item in expected.values()),
             "tree_sha256": hashlib.sha256(json.dumps(expected, sort_keys=True).encode()).hexdigest(),
-            "warmup_ms": warmup, "pairs_ms": pairs, "medians_ms": medians, "speedup": speedup}
+            "warmup_ms": warmup, "pairs_ms": pairs, "medians_ms": medians, "speedup": speedup, **delta}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("base", "candidate", "sevenzip", "rar", "work-dir"):
+    for option in ("base", "previous", "candidate", "sevenzip", "rar", "work-dir"):
         parser.add_argument("--" + option, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--rounds", type=int, default=5)
@@ -214,15 +243,15 @@ def main():
         parser.error("--base, --candidate and --receipt are required for measurement")
     if args.rounds < 1 or (args.receipt and args.receipt.exists()):
         parser.error("Use positive --rounds and a new --receipt path")
-    if args.cases and (not set(args.cases) <= set(CASES + PROJECT_CASES) or len(set(args.cases)) != len(args.cases)):
-        parser.error("Select distinct cases from " + ", ".join(CASES + PROJECT_CASES))
+    if args.cases and (not set(args.cases) <= set(ALL_CASES) or len(set(args.cases)) != len(args.cases)):
+        parser.error("Select distinct cases from " + ", ".join(ALL_CASES))
     with tempfile.TemporaryDirectory(prefix="qz-pairs-", dir=args.work_dir) as folder:
         scratch = Path(folder).resolve()
         corpus = args.corpus or scratch / "corpus"
         if args.prepare_only or not args.corpus:
             cases = args.cases or [n for n in CASES if args.rar or not n.endswith(".rar")]
-            if "project.zip" in cases and not args.sevenzip:
-                parser.error("Missing --sevenzip for project.zip")
+            if set(cases).intersection(("project.zip", "large-deflate64.zip")) and not args.sevenzip:
+                parser.error("Missing --sevenzip for ZIP made with 7-Zip")
             for ext, tool in ((".7z", args.sevenzip), (".rar", args.rar)):
                 if not tool and any(n.endswith(ext) for n in cases):
                     parser.error(f"Missing archiver for {ext}")
@@ -230,16 +259,19 @@ def main():
         archives, trees = load_corpus(corpus)
         if args.prepare_only:
             return
-        cases = args.cases or [n for n in CASES + PROJECT_CASES if n in archives]
+        cases = args.cases or [n for n in ALL_CASES if n in archives]
         if not set(cases) <= set(archives):
             parser.error("Requested cases missing from corpus")
-        binaries = {"base": args.base, "candidate": args.candidate}
+        binaries = {"base": args.base}
+        if args.previous:
+            binaries["previous"] = args.previous
+        binaries["candidate"] = args.candidate
         report = {"platform": platform.platform(), "rounds": args.rounds, "smart": args.smart,
                   "binaries": {role: sha(path) for role, path in binaries.items()},
                   "workers": {role: sha(path.with_name("obz-worker.exe"))
                               for role, path in binaries.items() if path.with_name("obz-worker.exe").is_file()},
                   "timing": "CLI launch to exit, new output directory, SHA-256 checks outside timer",
-                  "order": "base first for warmup, then alternate first role after each pair",
+                  "order": "warmup in listed binary order, then rotate left by one per round",
                   "cases": {}}
         for name in cases:
             report["cases"][name] = measure(name, corpus, scratch, binaries, args.rounds,

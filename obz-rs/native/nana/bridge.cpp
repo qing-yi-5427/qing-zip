@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <psapi.h>
 #include <objidl.h>
 #include <propidl.h>
 #include <propvarutil.h>
@@ -139,7 +140,7 @@ struct Shared {
   std::mutex ledger;
   std::atomic<uint64_t> decoded{0}, selected_bytes{0}, total{0};
   std::atomic<uint32_t> item_errors{0}, block_errors{0}, streams_open{0};
-  bool reuse = false, direct = false;
+  bool reuse = false, direct = false, solid = false;
   explicit Shared(std::shared_ptr<OperationStatus> s) : operation(std::move(s)), host(operation->host) {}
   HRESULT check() const { return operation->check(); }
   void record(HRESULT hr) noexcept { operation->finish(hr); }
@@ -636,7 +637,7 @@ static_assert(!verification_method(L"AES-256 Deflate Extra", true, true));
 static_assert(!verification_method(L"BCJ2 LZMA2:19 7zAES:19", false, false));
 void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t single_mode = 0,
               bool verification = false, const VolumeMap *rar = nullptr, bool direct = false,
-              const Shared *approved = nullptr, bool allow_bcj = false) {
+              const Shared *approved = nullptr, bool ordinary_full = false) {
   // Only the new single-archive fast path declines wrappers/tails. The original
   // listing and complete decoder retain authority over their compatibility;
   // no output handle has been requested. Split and post-decode health stay strict.
@@ -672,7 +673,8 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   { Variant v; exact(arc->GetArchiveProperty(kpidSolid, &v.v), "archive solid flag");
     solid = boolean(v.v, single_mode == 2 || rar); }
   UInt32 n = 0; exact(arc->GetNumberOfItems(&n), "manifest item count");
-  if (approved && (solid || n != approved->items.size())) fail("decoder layout changed");
+  if (approved && (solid != approved->solid || n != approved->items.size())) fail("decoder layout changed");
+  state.solid = solid;
   if (!n && single_mode && !verification) throw UnsupportedLayout{"empty single archive"};
   if (direct && n > QZ_RAR_LIST_MAX_ITEMS) throw UnsupportedLayout{"direct manifest size limit"};
   if ((!n && !verification) || (!direct && n > MAX_ITEMS)) fail("manifest size limit");
@@ -724,7 +726,9 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
           throw UnsupportedLayout{"unsupported verification coder chain"};
         if (direct && single_mode == 1) has_compressed = true;
       } else if (single_mode == 2) {
-        if (!method.empty() && method != L"Store" && method != L"Deflate")
+        // With no password, an encrypted item anywhere declines before ACK.
+        if (!method.empty() && method != L"Store" && method != L"Deflate" &&
+            !(ordinary_full && method == L"Deflate64"))
           throw UnsupportedLayout{"unsupported ZIP method"};
       } else if (encrypted) {
         auto pos = method.find(L" 7zAES:");
@@ -740,7 +744,7 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
       // handler reverse the x86 filter 7-Zip uses for application bundles.
       // Keep the split, selected, encrypted and multi-stream BCJ2 paths unchanged.
       else if (single_lzma_coder(method) ||
-               (allow_bcj && single_mode == 1 && method.starts_with(L"BCJ ") &&
+               (ordinary_full && single_mode == 1 && method.starts_with(L"BCJ ") &&
                 single_lzma_coder(std::wstring_view(method).substr(4)))) has_compressed = true;
       else if (item.value.size || !method.empty()) {
         if (single_mode) throw UnsupportedLayout{"unsupported 7z method"};
@@ -809,61 +813,124 @@ constexpr bool bounded_dictionary(std::wstring_view size) {
 static_assert(bounded_dictionary(L"24") && bounded_dictionary(L"64M") && bounded_dictionary(L"768k"));
 static_assert(!bounded_dictionary(L"27") && !bounded_dictionary(L"128m") && !bounded_dictionary(L"1G"));
 
-uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode) {
-  if (state.items.size() > 4096 || state.total.load() < 8 * mib) return 0;
-  uint32_t large = 0;
+struct DecodeGroup {
+  UInt32 first, end, block;
+  uint64_t size;
+  bool operator==(const DecodeGroup &) const = default;
+};
+
+// NanaZip's 7zIn.cpp FillLinks maps every item inside a folder (including
+// intervening empty files and directories) to that folder's kpidBlock. Extract
+// starts decoding at the first member of each requested folder. Never divide
+// that interval between handlers, even if its members have individual CRCs.
+bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vector<DecodeGroup> &groups) {
+  uint32_t blocks = 0, next_block = 0;
+  if (mode == 1) {
+    Variant count;
+    if (arc->GetArchiveProperty(kpidNumBlocks, &count.v) != S_OK || count.v.vt != VT_UI4) return false;
+    blocks = count.v.ulVal;
+    if (blocks < 2 || blocks > state.items.size()) return false;
+  } else if (mode >= 3) {
+    Variant solid;
+    if (arc->GetArchiveProperty(kpidSolid, &solid.v) != S_OK ||
+        solid.v.vt != VT_BOOL || solid.v.boolVal != VARIANT_FALSE) return false;
+  }
+  groups.reserve(state.items.size());
+  for (UInt32 i = 0; i < state.items.size(); ++i) {
+    exact(state.check(), "cancelled");
+    const auto &item = state.items[i].value;
+    UInt32 id = NONE;
+    if (mode == 1) {
+      Variant block;
+      if (arc->GetProperty(i, kpidBlock, &block.v) != S_OK) return false;
+      if (block.v.vt == VT_UI4 && block.v.ulVal < blocks) id = block.v.ulVal;
+      else if (block.v.vt != VT_EMPTY || item.size) return false;
+    }
+    if (id != NONE && !groups.empty() && groups.back().block == id) {
+      groups.back().end = i + 1;
+      groups.back().size += item.size; // Already overflow-checked by manifest.
+    } else {
+      if (id != NONE && id != next_block++) return false; // Gap, reorder or disjoint repeat.
+      groups.push_back({i, i + 1, id, item.size});
+    }
+    if (item.is_dir || mode == 2) continue;
+    if (mode >= 3) {
+      Variant dependent, copy;
+      if (arc->GetProperty(i, kpidSolid, &dependent.v) != S_OK ||
+          dependent.v.vt != VT_BOOL || dependent.v.boolVal != VARIANT_FALSE ||
+          arc->GetProperty(i, kpidCopyLink, &copy.v) != S_OK || copy.v.vt != VT_EMPTY) return false;
+    }
+    if (!item.size && id == NONE) continue;
+    Variant value;
+    if (arc->GetProperty(i, kpidMethod, &value.v) != S_OK || value.v.vt != VT_BSTR) return false;
+    auto method = text(value.v);
+    if (mode == 1 && method == L"Copy") continue;
+    // 7z: LZMA2:24, BCJ LZMA2:24 or LZMA:12m. RAR: m3:22 or v6:m3:2M.
+    auto colon = method.rfind(L':');
+    if (colon == method.npos || !bounded_dictionary(std::wstring_view(method).substr(colon + 1))) return false;
+  }
+  return next_block == blocks;
+}
+
+uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
+                       uint32_t version, std::vector<DecodeGroup> &groups) {
+  const auto total = state.total.load();
+  if (state.items.size() > 4096 || total < 8 * mib) return 0;
   size_t names = 0;
   for (size_t i = 0; i < state.items.size(); ++i) {
     const auto &item = state.items[i];
     names += item.name.size();
     if (!state.selected[i] || item.value.encrypted || names > mib) return 0;
-    if (item.value.size >= mib / 2) ++large;
   }
-  if (large < 3) return 0;
+  if (!decode_groups(arc, state, mode, groups)) return 0;
+  uint32_t medium = 0, large = 0, substantial = 0;
+  uint64_t largest = 0;
+  for (const auto &group : groups) {
+    if (group.size >= mib / 8) ++medium;
+    if (group.size >= mib / 2) ++large;
+    if (group.size >= 2 * mib) ++substantial;
+    largest = std::max(largest, group.size);
+  }
+  // A package of 128-512 KiB members can keep several decoders busy,
+  // but repeatedly opening a very long directory costs more than it saves.
+  // Require enough aggregate work and bound the replicas in that case.
+  if (version >= 2 && medium >= 32 && total >= 16 * mib && state.items.size() <= 1024)
+    large = std::max(large, 8u);
   MEMORYSTATUSEX memory{sizeof(MEMORYSTATUSEX)};
   if (!GlobalMemoryStatusEx(&memory)) return 0;
-  // Reserve room for codec scratch space and classic RAR's additional PPM
-  // model. Never schedule a parallel group against more than 1/8 of free RAM.
-  const uint64_t per_decoder = (mode == 2 ? 32 : mode == 4 ? 384 : 128) * mib;
+  // Charge each replica for the entire worker's private commit after Open
+  // (including archive metadata) plus dictionary and codec scratch space.
+  PROCESS_MEMORY_COUNTERS_EX counters{};
+  if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+                            sizeof(counters))) return 0;
+  const uint64_t per_decoder = (mode == 2 ? 32 : mode == 4 ? 384 : 128) * mib + counters.PrivateUsage;
+  const uint64_t available = std::min(memory.ullAvailPhys, memory.ullAvailPageFile);
   const auto lanes = static_cast<uint32_t>(std::min<uint64_t>({
-      large, QZ_MAX_DIRECT_LANES, std::thread::hardware_concurrency(), memory.ullAvailPhys / 8 / per_decoder}));
-  if (lanes < 3) return 0;
-  if (mode == 2) return lanes; // The direct ZIP manifest admits only Store and Deflate.
-  Variant solid;
-  if (arc->GetArchiveProperty(kpidSolid, &solid.v) != S_OK ||
-      solid.v.vt != VT_BOOL || solid.v.boolVal != VARIANT_FALSE) return 0;
-  std::vector<uint8_t> blocks(state.items.size());
-  for (UInt32 i = 0; i < state.items.size(); ++i) {
-    exact(state.check(), "cancelled");
-    const auto &item = state.items[i].value;
-    if (item.is_dir) continue;
-    if (mode == 1) {
-      Variant block;
-      if (arc->GetProperty(i, kpidBlock, &block.v) != S_OK) return 0;
-      if (block.v.vt == VT_EMPTY && item.size == 0) continue;
-      if (block.v.vt != VT_UI4 && block.v.vt != VT_UI8) return 0;
-      auto id = number(block.v);
-      if (id >= blocks.size() || blocks[size_t(id)]++) return 0;
-    } else {
-      Variant dependent, copy;
-      if (arc->GetProperty(i, kpidSolid, &dependent.v) != S_OK ||
-          dependent.v.vt != VT_BOOL || dependent.v.boolVal != VARIANT_FALSE ||
-          arc->GetProperty(i, kpidCopyLink, &copy.v) != S_OK || copy.v.vt != VT_EMPTY) return 0;
-    }
-    if (!item.size) continue;
-    Variant value;
-    if (arc->GetProperty(i, kpidMethod, &value.v) != S_OK || value.v.vt != VT_BSTR) return 0;
-    auto method = text(value.v);
-    if (mode == 1 && method == L"Copy") continue;
-    // 7z: LZMA2:24 or LZMA:12m. RAR: m3:22 or v6:m3:2M.
-    auto colon = method.rfind(L':');
-    if (colon == method.npos || !bounded_dictionary(std::wstring_view(method).substr(colon + 1))) return 0;
-  }
+      large, version == 1 ? 8u : uint32_t(QZ_MAX_DIRECT_LANES),
+      std::thread::hardware_concurrency(), available / 8 / per_decoder}));
+  // A pair of sizable 7z blocks is common with a separate BCJ folder. Keep
+  // the handler's own LZMA2 threading when there is little independent work.
+  if (lanes < 2 || (lanes == 2 && (version == 1 || mode != 1 || substantial < 2 ||
+                                  total - largest < total / 8))) return 0;
   return lanes;
 }
 
+bool single_thread_7z(IInArchive *archive) {
+  // Limit both LZMA2's block workers and the BCJ filter mixer. This is an
+  // internal budget for outer parallelism, never a user thread-limit ACK.
+  Ref<ISetProperties> properties;
+  if (archive->QueryInterface(IID_ISetProperties, reinterpret_cast<void **>(properties.put())) != S_OK)
+    return false;
+  const wchar_t *names[] = {L"mt", L"mtf"};
+  PROPVARIANT values[2]{};
+  values[0].vt = VT_UI4; values[0].ulVal = 1;
+  values[1].vt = VT_BOOL; values[1].boolVal = VARIANT_FALSE;
+  return properties->SetProperties(names, values, 2) == S_OK;
+}
+
 void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
-                      const std::shared_ptr<Shared> &state, uint32_t mode, uint32_t lanes) {
+                      const std::shared_ptr<Shared> &state, uint32_t mode, uint32_t lanes,
+                      std::vector<DecodeGroup> &groups) {
   const bool rar = mode >= 3;
   struct Decoder {
     Ref<IInStream> stream;
@@ -879,6 +946,7 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
     auto &d = decoders[i];
     exact(state->check(), "cancelled");
     runtime.single_handler(mode, d.archive.put());
+    if (mode == 1 && !single_thread_7z(d.archive.get())) fail("inconsistent 7z partition properties");
     *d.stream.put() = new VolumeStream(state->operation, 0, map.sizes[0]);
     *d.open.put() = new OpenCallback(map, rar, true, rar);
     const UInt64 start = 0;
@@ -886,22 +954,25 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
     Shared check(state->operation);
     try {
       manifest(d.archive.get(), check, map.total, mode, false, rar ? &map : nullptr, true, state.get(), true);
+      if (mode == 1) {
+        std::vector<DecodeGroup> observed;
+        if (!decode_groups(d.archive.get(), *state, mode, observed) || observed != groups)
+          fail("7z partition layout changed");
+      }
     } catch (const UnsupportedLayout &) {
       fail("decoder layout changed after manifest approval");
     }
   }
-  // Longest members first balances uneven sizes. The SDK requires the final
+  // Longest groups first balances uneven sizes. The SDK requires the final
   // index list for each Extract call in ascending order, including directories.
-  std::vector<UInt32> order;
-  for (UInt32 i = 0; i < state->items.size(); ++i) order.push_back(i);
-  std::sort(order.begin(), order.end(), [&](UInt32 a, UInt32 b) {
-    return state->items[a].value.size > state->items[b].value.size;
+  std::sort(groups.begin(), groups.end(), [](const DecodeGroup &a, const DecodeGroup &b) {
+    return a.size > b.size;
   });
-  for (auto index : order) {
+  for (const auto &group : groups) {
     auto &d = *std::min_element(decoders.begin(), decoders.begin() + lanes,
         [](const Decoder &a, const Decoder &b) { return a.size < b.size; });
-    d.indices.push_back(index);
-    d.size += state->items[index].value.size;
+    for (auto index = group.first; index < group.end; ++index) d.indices.push_back(index);
+    d.size += group.size;
   }
   exact(state->operation->observe(QZ_TRACE_DIRECT_LANES, NONE, 0, 0, lanes), "parallel decoder trace failed");
   auto run = [&](uint32_t lane) {
@@ -931,7 +1002,7 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
 void reason(QzSelectedReceipt &r, const char *s) { strncpy_s(r.reason, sizeof(r.reason), s, _TRUNCATE); }
 } // namespace
 
-static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelectedReceipt *receipt, const wchar_t *password, uint32_t units, uint32_t thread_limit, bool verification = false, uint32_t cp_present = 0, uint32_t codepage = 0, bool reuse = false, bool direct = false, bool parallel = false) {
+static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelectedReceipt *receipt, const wchar_t *password, uint32_t units, uint32_t thread_limit, bool verification = false, uint32_t cp_present = 0, uint32_t codepage = 0, bool reuse = false, bool direct = false, uint32_t parallel = 0) {
   if (!receipt) return E_POINTER;
   *receipt = {}; receipt->outcome = QZ_SELECTED_FAILED; receipt->result = E_FAIL;
   std::shared_ptr<OperationStatus> operation;
@@ -1008,11 +1079,12 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
              nullptr, direct && parallel && !units && map.sizes.size() == 1);
     exact(state->check(), "cancelled");
     exact(host.prepare_private_tree(host.context), "private selected directory preparation");
+    std::vector<DecodeGroup> groups;
     const auto lanes = parallel && direct && !thread_limit && !units && request->reserved && map.sizes.size() == 1
-        ? decoder_count(inner.get(), *state, request->reserved) : 0;
+        ? decoder_count(inner.get(), *state, request->reserved, parallel, groups) : 0;
     std::vector<UInt32> indices;
-    if (lanes) {
-      extract_parallel(runtime, inner.get(), map, state, request->reserved, lanes);
+    if (lanes && (request->reserved != 1 || single_thread_7z(inner.get()))) {
+      extract_parallel(runtime, inner.get(), map, state, request->reserved, lanes, groups);
     } else {
       Ref<ExtractCallback> callback(new ExtractCallback(state));
       if(reuse){for(UInt32 i=0;i<state->selected.size();++i)if(state->selected[i])indices.push_back(i);if(indices.empty())fail("empty reuse selection");}
@@ -1068,7 +1140,8 @@ extern "C" HRESULT __stdcall qz_extract_single_with_threads(const QzSelectedRequ
 
 extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *request,
     QzSelectedReceipt *receipt, uint32_t threads, const wchar_t *password, uint32_t units, uint32_t parallel) {
-  return extract_selected_impl(request, receipt, password, units, threads, false, 0, 0, false, true, parallel == 1);
+  if (parallel > 2) return E_INVALIDARG;
+  return extract_selected_impl(request, receipt, password, units, threads, false, 0, 0, false, true, parallel);
 }
 
 extern "C" HRESULT __stdcall qz_extract_selected(const QzSelectedRequest *request, QzSelectedReceipt *receipt) {

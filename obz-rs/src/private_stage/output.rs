@@ -762,7 +762,11 @@ impl PrivateOutputFile {
             if !same_file_permissions(expected.0, live.0)? {
                 return Err("destination permissions changed; output was not published".into());
             }
-            let committed_handle = if self.direct {self.as_file().try_clone().map_err(|e|e.to_string())?} else if self.directory {directory_metadata_handle(self.as_file())?}else{metadata_handle(self.as_file(), 7)?};
+            // Direct publication retains the original exclusive handle.
+            // The rollback receipt keeps its own independent duplicate.
+            let committed_handle = if self.direct { None } else if self.directory {
+                Some(directory_metadata_handle(self.as_file())?)
+            } else { Some(metadata_handle(self.as_file(), 7)?) };
             let reusable = local_proof.is_some_and(LocalOutputProof::ordinary_primary);
             // The same share-zero handle spans the full read, ACL change and rename.
             // Reads can affect last-access time, so exclude that field from the stamp.
@@ -820,8 +824,10 @@ impl PrivateOutputFile {
                 return Err(reason);
             }
             self.state = State::Committed;
-            self.path = target.to_owned();
-            self.file = Some(committed_handle);
+            if let Some(handle) = committed_handle {
+                self.path = target.to_owned();
+                self.file = Some(handle);
+            }
         } else {
             // Single-stream media have no persistent DACL to restore.
             step(Step::ApplyPermissions)?;

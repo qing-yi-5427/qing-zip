@@ -363,6 +363,156 @@ fn direct_large_zip_default_and_single_thread_restore_identical_members() {
     }
 }
 
+// A different call displacement per file exercises the optional x86 BCJ filter.
+fn partition_payload(index: u8) -> Vec<u8> {
+    [0xe8, index, 0, 0, 0, 0x90, index, 0x90].repeat(256 * 1024)
+}
+
+fn create_partition_fixture(source: &Path, switches: &[&str]) -> String {
+    let root = source.parent().unwrap();
+    let input = root.join("payload");
+    fs::create_dir_all(input.join("empty-dir")).unwrap();
+    fs::write(input.join("empty.txt"), []).unwrap();
+    for i in 0..6 {
+        fs::write(input.join(format!("{i}.bin")), partition_payload(i)).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let tool = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(obz_core::engine::BUNDLED_NANA_DIR)
+            .join("NanaZip.Universal.Console.exe");
+        let result = Command::new(tool)
+            .current_dir(root)
+            .env("TEMP", root)
+            .env("TMP", root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let name = source.file_name().unwrap().to_str().unwrap();
+    let mut args = vec!["a", "-sccUTF-8", "-mx=3", "-mmt=1"];
+    args.extend_from_slice(switches);
+    args.extend([name, "payload"]);
+    run(&args);
+    run(&["l", "-slt", "-sccUTF-8", name])
+}
+
+fn verify_partition_fixture(source: &Path, mode: u8, groups: usize, damage: Option<(usize, u8)>) {
+    let mut original = fs::read(source).unwrap();
+    let destination = source.with_extension("output");
+    let result = extract(source, &destination, &[]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        result.status.success() && stderr.contains(&format!("OA_DIRECT_EXTRACT files=7 mode={mode}")),
+        "{stderr}"
+    );
+    let lanes = |log: &str| {
+        let observed = log.lines().find_map(|line| {
+            line.strip_prefix("OA_DIRECT_LANES ")
+                .map(|n| n.parse::<usize>().unwrap())
+        });
+        if groups == 1 {
+            assert!(observed.is_none(), "{log}");
+        } else if std::env::var_os("QING_TEST_REQUIRE_DIRECT_LANES").is_some() {
+            assert_eq!(observed, Some(groups), "{log}");
+        } else if let Some(n) = observed {
+            // Low-memory and low-core machines can reduce lanes or stay serial.
+            let minimum = if mode == 1 { 2 } else { 3 };
+            assert!((minimum..=groups).contains(&n), "{log}");
+        }
+    };
+    lanes(&stderr);
+    assert_eq!(fs::read(source).unwrap(), original);
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+    let output = destination.join("payload");
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 8);
+    assert_eq!(fs::read_dir(output.join("empty-dir")).unwrap().count(), 0);
+    assert!(fs::read(output.join("empty.txt")).unwrap().is_empty());
+    for i in 0..6 {
+        assert_eq!(
+            fs::read(output.join(format!("{i}.bin"))).unwrap(),
+            partition_payload(i)
+        );
+    }
+
+    let Some((offset, invalid)) = damage else { return };
+    assert_ne!(original[offset], invalid);
+    original[offset] = invalid;
+    fs::write(source, &original).unwrap();
+    let existing = source.with_extension("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("prior.txt"), b"preserve").unwrap();
+    let result = extract(source, &existing, &[]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success()
+            && stderr.contains("OA_PHASE direct-decode-and-publish ")
+            && (stderr.contains("archive CRC verification failed")
+                || stderr.contains("direct extraction worker failed")),
+        "{stderr}"
+    );
+    lanes(&stderr);
+    assert_eq!(fs::read(source).unwrap(), original);
+    assert_eq!(fs::read(existing.join("prior.txt")).unwrap(), b"preserve");
+    assert_eq!(fs::read_dir(existing).unwrap().count(), 1);
+}
+
+#[test]
+fn direct_solid_sevenz_partitions_whole_blocks_and_preserves_single_block_decode() {
+    for (solid, blocks, bcj) in [("-ms=on", 1, false), ("-ms=2f", 3, false), ("-ms=3f", 2, true)] {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("solid.7z");
+        let mut switches = vec!["-t7z", "-mhc=off", solid];
+        if bcj {
+            switches.extend(["-m0=BCJ", "-m1=LZMA2:d=1m"]);
+        } else {
+            switches.push("-m0=LZMA2:d=1m");
+        }
+        let listing = create_partition_fixture(&source, &switches);
+        assert!(listing.lines().any(|s| s.trim() == "Solid = +"), "{listing}");
+        assert!(
+            listing.lines().any(|s| s.trim() == format!("Blocks = {blocks}")),
+            "{listing}"
+        );
+        if bcj {
+            assert!(listing.contains("Method = BCJ LZMA2:"), "{listing}");
+        }
+        let sizes: Vec<usize> = listing
+            .lines()
+            .filter_map(|line| line.strip_prefix("Packed Size = ")?.trim().parse().ok())
+            .filter(|&n| n > 0)
+            .collect();
+        assert_eq!(sizes.len(), blocks, "{listing}");
+        // The plain next header follows the packed folders. Damage the first
+        // LZMA2 control byte of the last folder without touching the manifest.
+        let damage = (blocks > 1).then(|| {
+            let bytes = fs::read(&source).unwrap();
+            let next = u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+            assert_eq!(next, sizes.iter().sum::<usize>());
+            (32 + next - sizes[blocks - 1], 0x7f)
+        });
+        verify_partition_fixture(&source, 1, blocks, damage);
+    }
+}
+
+#[test]
+fn direct_deflate64_zip_checks_every_member_and_rolls_back_damage() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("deflate64.zip");
+    let listing = create_partition_fixture(&source, &["-tzip", "-mm=Deflate64"]);
+    assert_eq!(listing.matches("Method = Deflate64").count(), 6, "{listing}");
+    let offset = {
+        let mut zip = zip::ZipArchive::new(fs::File::open(&source).unwrap()).unwrap();
+        let index = zip.index_for_name("payload/5.bin").unwrap();
+        let item = zip.by_index_raw(index).unwrap();
+        item.data_start().unwrap() as usize
+    };
+    // BTYPE 3 is reserved. Leave both ZIP headers and the CRC untouched.
+    verify_partition_fixture(&source, 2, 6, Some((offset, 0x07)));
+}
+
 #[test]
 fn direct_batch_cancellation_reaps_writers_before_rollback() {
     const CHILD: &str = "QING_TEST_BATCH_CANCEL_CHILD";

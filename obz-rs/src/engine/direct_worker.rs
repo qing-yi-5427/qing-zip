@@ -60,6 +60,7 @@ fn prepare_protocol(
     {
         return Ok(None);
     }
+    let mut bounded_directory = true;
     let (mode, volumes) =
         if let Some((format, volumes)) = rar_listing::direct_volumes(path, source, ctl)? {
             (if format == 5 { 3u32 } else { 4u32 }, volumes)
@@ -75,6 +76,9 @@ fn prepare_protocol(
                     if layout.first_local != 0 || layout.count == 0 || layout.count > 512_000 {
                         return Ok(None);
                     }
+                    // Each independent handler reopens the directory, including
+                    // comments and extra fields that are absent from the names.
+                    bounded_directory = layout.directory_size <= 8 * 1024 * 1024;
                     (2, Vec::new())
                 } else {
                     source.rewind().map_err(|e| e.to_string())?;
@@ -110,6 +114,7 @@ fn prepare_protocol(
     drop(probe);
     let _timer = PhaseTimer::new("direct-extract-manifest");
     let parallel = extensions
+        && bounded_directory
         && opts.threads.is_none()
         && opts.password.is_none()
         && opts.selected.is_empty()
@@ -162,7 +167,9 @@ fn prepare_protocol(
     let threads = opts.threads;
     request.extend_from_slice(&threads.unwrap_or(0).to_le_bytes());
     if parallel {
-        request.extend_from_slice(&1u32.to_le_bytes());
+        // Version 1 hosts only understand 3..=8 lanes. Older workers reject
+        // the new extension before the manifest, when retry is still safe.
+        request.extend_from_slice(&2u32.to_le_bytes());
     }
     ctl.set("listing", None, "Reading archive directory");
     pending.session.send(11, request, ctl)?;
@@ -341,7 +348,11 @@ pub(in crate::engine) fn eligible_destination(
     Ok(Some(Destination::Existing))
 }
 
-type Parents = HashMap<PathBuf, Arc<File>>;
+#[derive(Default)]
+struct Parents {
+    pinned: HashMap<PathBuf, Arc<File>>,
+    recent: HashMap<PathBuf, Arc<File>>,
+}
 
 fn output_target(
     entry: &Entry,
@@ -351,16 +362,29 @@ fn output_target(
 ) -> Result<(PathBuf, Arc<File>), String> {
     let target = dest.join(validate_name(&entry.name)?);
     let path = target.parent().ok_or("missing direct output parent")?;
-    if !parents.contains_key(path) {
-        guards.create_dirs(path)?;
-        guards.allow_publication(path)?;
-        let file = checked_parent(path, guards)?;
-        if parents.len() == 1024 {
-            parents.clear();
-        }
-        parents.insert(path.to_owned(), Arc::new(file));
+    if let Some(file) = parents
+        .pinned
+        .get(path)
+        .or_else(|| parents.recent.get(path))
+    {
+        let parent = file.clone();
+        return Ok((target, parent));
     }
-    let parent = parents[path].clone();
+    if !guards.pinned(path) {
+        guards.create_dirs(path)?;
+    }
+    guards.allow_publication(path)?;
+    let parent = Arc::new(checked_parent(path, guards)?);
+    // Keep a stable working set across batches. A traversal over slightly
+    // more than the handle budget must not evict every frequently used path.
+    if parents.pinned.len() < 768 {
+        parents.pinned.insert(path.to_owned(), parent.clone());
+    } else {
+        if parents.recent.len() == 256 {
+            parents.recent.clear();
+        }
+        parents.recent.insert(path.to_owned(), parent.clone());
+    }
     Ok((target, parent))
 }
 
@@ -553,7 +577,7 @@ impl Pending {
             && entries.iter().all(|entry| !entry.encrypted);
         let workers = thread::available_parallelism()
             .map_or(1, |n| n.get())
-            .min(6);
+            .min(10);
         let batching = ordinary
             && workers > 1
             && self.parallel
@@ -598,7 +622,7 @@ impl Pending {
             }
             self.session.send(3, ack, ctl)?;
             let mut writer = worker_ack::AckWriter::new(&self.session)?;
-            let mut parents = Parents::new();
+            let mut parents = Parents::default();
             let mut verified_files = vec![false; entries.len()];
             let mut count = 0usize;
             let mut written = 0u64;
@@ -622,7 +646,7 @@ impl Pending {
                     {
                         lanes = data.u32()? as usize;
                         data.end()?;
-                        if !(3..=8).contains(&lanes) {
+                        if !(2..=16).contains(&lanes) {
                             return Err("invalid direct decoder count".into());
                         }
                         if PhaseTimer::enabled() {
@@ -828,6 +852,28 @@ impl Pending {
         let released = released.into_inner();
         match result {
             Ok(count) => {
+                // Only after all metadata, final policy and cancellation
+                // checks have passed can the last rollback handles be closed.
+                let _release = PhaseTimer::new("direct-release-journal");
+                let mut files = journal
+                    .files
+                    .into_inner()
+                    .unwrap_or_else(|e| e.into_inner());
+                if batching && files.len() >= 256 {
+                    thread::scope(|scope| {
+                        let chunk = files.len().div_ceil(workers);
+                        while files.len() > chunk {
+                            let tail = files.split_off(files.len() - chunk);
+                            // Spawn failure drops the unstarted closure (and
+                            // its handles) here. No commit work remains.
+                            let _ = thread::Builder::new().spawn_scoped(scope, move || drop(tail));
+                        }
+                        drop(files);
+                    });
+                } else {
+                    drop(files);
+                }
+                drop(_release);
                 if PhaseTimer::enabled() {
                     eprintln!("OA_DIRECT_EXTRACT files={count} mode={mode}");
                 }

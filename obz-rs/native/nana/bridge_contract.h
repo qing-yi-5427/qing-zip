@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 enum { QZ_TRACE_ENCRYPTED_HEADER = 25, QZ_TRACE_THREADS_APPLIED = 26, QZ_TRACE_DIRECT_LANES = 27 };
-enum { QZ_MAX_DIRECT_LANES = 8 };
+enum { QZ_MAX_DIRECT_LANES = 16 };
 
 enum QzSelectedOutcome {
   QZ_SELECTED_FAILED = 1,         // No CLI retry, publication, recycle, or success.

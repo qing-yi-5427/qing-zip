@@ -106,7 +106,8 @@ struct Worker {
   }
   uint32_t single_mode = 0;
   bool verification = false, hashing = false, reuse = false, direct = false;
-  bool parallel = false, batching = false;
+  uint32_t parallel = 0;
+  bool batching = false;
   // A decoder can hold one unfinished item. The batch contains only closed,
   // successfully verified items. All accesses are protected by stream_lock.
   struct Slot { uint32_t index = no_index; Bytes bytes; };
@@ -163,9 +164,9 @@ struct Worker {
       if (direct) {
         single_mode -= 9;
         if (r.at != r.bytes.size()) {
-          if (r.get<uint32_t>() != 1 || thread_limit || units || count != 1)
+          parallel = r.get<uint32_t>();
+          if ((parallel != 1 && parallel != 2) || thread_limit || units || count != 1)
             throw std::runtime_error("invalid parallel decode request");
-          parallel = true;
         }
       }
       else {
@@ -198,6 +199,19 @@ HRESULT __stdcall read_at(void *context, uint32_t index, uint64_t offset, void *
     if (index >= w.sources.size() || offset > INT64_MAX || offset > w.volumes[index].fixed_size ||
         size > w.volumes[index].fixed_size - offset) return E_INVALIDARG;
     if (!size) return S_OK;
+    // Large payload reads never touch a read-ahead window. Supply the
+    // absolute offset to the synchronous, pinned disk handle in one call,
+    // without a shared seek/read pair or the header-cache mutex.
+    if (w.parallel && size > zip_read_ahead_size / 2) {
+      OVERLAPPED at{};
+      at.Offset = static_cast<DWORD>(offset);
+      at.OffsetHigh = static_cast<DWORD>(offset >> 32);
+      DWORD count = 0;
+      if (!ReadFile(w.sources[index], buffer, size, &count, &at))
+        return HRESULT_FROM_WIN32(GetLastError());
+      *got = count;
+      return S_OK;
+    }
     std::lock_guard<std::mutex> lock(w.source_lock);
     if (w.direct && w.single_mode >= 3) {
       if (index == w.rar_header_volume && offset >= w.rar_header_offset) {
@@ -230,9 +244,10 @@ HRESULT __stdcall read_at(void *context, uint32_t index, uint64_t offset, void *
       *got = count; return result;
     }
     auto read = [&](void *destination, DWORD requested, DWORD *count) -> HRESULT {
-      LARGE_INTEGER pos{}; pos.QuadPart = static_cast<LONGLONG>(offset);
-      if (!SetFilePointerEx(w.sources[index], pos, nullptr, FILE_BEGIN) ||
-          !ReadFile(w.sources[index], destination, requested, count, nullptr))
+      OVERLAPPED at{};
+      at.Offset = static_cast<DWORD>(offset);
+      at.OffsetHigh = static_cast<DWORD>(offset >> 32);
+      if (!ReadFile(w.sources[index], destination, requested, count, &at))
         return HRESULT_FROM_WIN32(GetLastError());
       return S_OK;
     };
@@ -432,7 +447,7 @@ HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t, int3
   auto &w = *static_cast<Worker *>(p);
   if (event == QZ_TRACE_DIRECT_LANES) {
     return guarded(w, [&]() -> HRESULT {
-      if (!w.parallel || value < 3 || value > QZ_MAX_DIRECT_LANES) return E_FAIL;
+      if (!w.parallel || value < 2 || value > QZ_MAX_DIRECT_LANES) return E_FAIL;
       auto msg = w.message(); put(msg, uint32_t(value)); w.channel.send(31, msg); return S_OK;
     });
   }
@@ -475,7 +490,7 @@ static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
                           uint32_t(w.volumes.size()), w.single_mode, &host};
     QzSelectedReceipt result{};
     const auto units = static_cast<uint32_t>(w.password.size());
-    HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel ? 1 : 0)
+    HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel)
         : single ? (w.verification ? qz_verify_single_with_threads(&req, &result, w.thread_limit, w.password.data(), units, w.cp_present, w.codepage)
                                    : qz_extract_single_with_threads(&req, &result, w.thread_limit))
                  : qz_extract_selected_reusing_verified(&req, &result, w.password.data(), units, w.reuse ? 1 : 0);

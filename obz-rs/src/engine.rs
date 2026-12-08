@@ -1487,6 +1487,10 @@ struct CheckedDirectories {
     archive_snapshot_pin_limit: Option<usize>,
     #[cfg(windows)]
     held: std::collections::HashMap<PathBuf, (File, bool)>,
+    // Built on first publication only. This narrows the search to candidate
+    // spellings; the live pin and its file identity remain authoritative.
+    #[cfg(windows)]
+    strong_aliases: Option<HashMap<String, Vec<PathBuf>>>,
     #[cfg(windows)]
     publication_parents: HashSet<PathBuf>,
     #[cfg(windows)]
@@ -1532,6 +1536,50 @@ impl Drop for CheckedDirectories {
     }
 }
 impl CheckedDirectories {
+    #[cfg(windows)]
+    fn hold_directory(&mut self, path: PathBuf, file: File, weak: bool) {
+        use std::collections::hash_map::Entry;
+        let slot = self.held.entry(path);
+        if let Some(index) = &mut self.strong_aliases {
+            let was_strong = matches!(&slot, Entry::Occupied(old) if !old.get().1);
+            // Use the key retained by the table, even if an equivalent path
+            // with a different spelling was passed to replace a handle.
+            let path = slot.key();
+            if !weak && !was_strong {
+                index.entry(path_key(path)).or_default().push(path.clone());
+            } else if weak && was_strong {
+                let key = path_key(path);
+                if let Some(paths) = index.get_mut(&key) {
+                    paths.retain(|candidate| candidate != path);
+                    if paths.is_empty() {
+                        index.remove(&key);
+                    }
+                }
+            }
+        }
+        slot.insert_entry((file, weak));
+    }
+
+    #[cfg(windows)]
+    fn strong_parent_aliases(&mut self, parent: &Path) -> Result<Vec<(PathBuf, (u32, u64))>, String> {
+        let held = &self.held;
+        let index = self.strong_aliases.get_or_insert_with(|| {
+            let mut index = HashMap::<String, Vec<PathBuf>>::new();
+            for (path, (_, weak)) in held {
+                if !weak {
+                    index.entry(path_key(path)).or_default().push(path.clone());
+                }
+            }
+            index
+        });
+        index.get(&path_key(parent)).into_iter().flatten()
+            .filter_map(|path| {
+                let (file, weak) = held.get(path)?;
+                (!weak).then(|| directory_identity(file).map(|id| (path.clone(), id)))
+            })
+            .collect()
+    }
+
     #[cfg(windows)]
     fn private_metadata_parent(&self, parent: &Path) -> Option<&File> {
         if !self.private_stages.iter().any(|root| parent.starts_with(root)) {
@@ -1699,13 +1747,7 @@ impl CheckedDirectories {
         {
             use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
             self.publication_parents.insert(parent.to_path_buf());
-            let parent_key = path_key(parent);
-            let aliases = self
-                .held
-                .iter()
-                .filter(|(path, (_, weak))| !weak && path_key(path) == parent_key)
-                .map(|(path, (file, _))| Ok((path.clone(), directory_identity(file)?)))
-                .collect::<Result<Vec<_>, String>>()?;
+            let aliases = self.strong_parent_aliases(parent)?;
             if !aliases.is_empty() {
                 // Open while all strong aliases are still held. Compare identities
                 // before replacing them; case folding alone never proves identity.
@@ -1732,19 +1774,21 @@ impl CheckedDirectories {
                         for (alias, old_identity) in aliases {
                             if old_identity == identity {
                                 self.publication_parents.insert(alias.clone());
-                                self.held.insert(
+                                self.hold_directory(
                                     alias,
-                                    (handle.try_clone().map_err(|e| e.to_string())?, true),
+                                    handle.try_clone().map_err(|e| e.to_string())?,
+                                    true,
                                 );
                             }
                         }
-                        self.held.insert(parent.to_path_buf(), (handle, true));
+                        self.hold_directory(parent.to_path_buf(), handle, true);
                     }
                     Err(_) => {
                         // No incomplete alias transition: retain safety through
                         // fresh path checks; publication may correctly report the
                         // original sharing/permission failure.
                         self.held.remove(parent);
+                        self.strong_aliases = None;
                         no_links(parent)?;
                     }
                 }
@@ -1850,8 +1894,7 @@ impl CheckedDirectories {
                                         if in_claim && !self.directory_receipts.contains_key(&directory_identity(&lock)?) {
                                             return Err(format!("foreign directory appeared in new destination: {}", part.display()));
                                         }
-                                        self.held
-                                            .insert(part.to_path_buf(), (lock, publication_parent));
+                                        self.hold_directory(part.to_path_buf(), lock, publication_parent);
                                     }
                                     // Existing applications may hold incompatible sharing handles.
                                     // Retain the original checks instead of weakening access.
@@ -3064,12 +3107,13 @@ impl PublicationJournal {
     }
     #[cfg(nana_selected_worker)]
     fn retain_latest(&self, limit: usize) -> bool {
-        let mut files = self.files.lock().unwrap_or_else(|p| p.into_inner());
-        if files.len() > limit {
-            files.pop_front();
-            return true;
-        }
-        false
+        // Pop in FIFO order, but never close the last exclusive file handle
+        // while blocking the other publishers from recording their receipts.
+        let expired = {
+            let mut files = self.files.lock().unwrap_or_else(|p| p.into_inner());
+            if files.len() > limit { files.pop_front() } else { None }
+        };
+        expired.is_some()
     }
     #[cfg(test)]
     pub(crate) fn rollback_for_output_test(&self)->Vec<String>{self.rollback()}
@@ -4014,7 +4058,7 @@ impl StagingDir {
         if let Some(root) = transaction_root.or_else(|| self.private_root()) {
             // Reopening without DELETE sharing conflicts with this dedicated
             // root handle, so register its clone before any descendant checks.
-            guards.held.insert(self.path().to_path_buf(), (root.try_clone().map_err(|e| e.to_string())?, false));
+            guards.hold_directory(self.path().to_path_buf(), root.try_clone().map_err(|e| e.to_string())?, false);
             guards.private_stages.insert(self.path().to_path_buf());
         }
         #[cfg(not(windows))]
@@ -8099,7 +8143,7 @@ mod staging_tests {
         let leaf = stage.path().join("leaf");
         fs::write(&leaf, b"abc").unwrap();
         let mut guards = CheckedDirectories::owned_root(stage.path());
-        guards.held.insert(stage.path().to_owned(), (stage.root().try_clone().unwrap(), false));
+        guards.hold_directory(stage.path().to_owned(), stage.root().try_clone().unwrap(), false);
         assert!(guards.private_metadata_parent(stage.path()).is_none(), "owned_root alone must never enable relative metadata");
         assert!(private_stage_acl_handle(stage.root()).unwrap());
         guards.private_stages.insert(stage.path().to_owned());
@@ -8238,10 +8282,7 @@ mod staging_tests {
         fs::create_dir(stage.path().join("child")).unwrap();
         fs::write(stage.path().join("child/a"), b"safe").unwrap();
         let mut childguards = CheckedDirectories::owned_root(stage.path());
-        childguards.held.insert(
-            stage.path().to_path_buf(),
-            (root.try_clone().unwrap(), false),
-        );
+        childguards.hold_directory(stage.path().to_path_buf(), root.try_clone().unwrap(), false);
         childguards.check(&stage.path().join("child")).unwrap();
         assert!(childguards.pinned(&stage.path().join("child")));
         assert!(fs::rename(stage.path(), temp.path().join("moved")).is_err());
@@ -9404,6 +9445,33 @@ mod staging_tests {
         }
         Ok(())
     }
+    #[cfg(windows)]
+    #[test]
+    fn strong_parent_index_tracks_new_aliases_and_live_pin_changes() {
+        // Synthetic spellings and ordinary temp handles isolate the index
+        // from filesystem case rules. Only the observed identity is relevant.
+        let first = tempfile::tempfile().unwrap();
+        let second = tempfile::tempfile().unwrap();
+        let a = PathBuf::from("parent/A");
+        let b = PathBuf::from("parent/a");
+        let mut guards = CheckedDirectories::default();
+        guards.hold_directory(a.clone(), first.try_clone().unwrap(), false);
+        assert!(guards.strong_aliases.is_none());
+        assert_eq!(guards.strong_parent_aliases(&b).unwrap(),
+            vec![(a.clone(), directory_identity(&first).unwrap())]);
+
+        guards.hold_directory(b.clone(), second.try_clone().unwrap(), false);
+        assert_eq!(guards.strong_parent_aliases(&a).unwrap().len(), 2);
+        guards.hold_directory(a.clone(), first.try_clone().unwrap(), true);
+        assert_eq!(guards.strong_parent_aliases(&a).unwrap(),
+            vec![(b.clone(), directory_identity(&second).unwrap())]);
+        guards.hold_directory(b.clone(), first.try_clone().unwrap(), false);
+        assert_eq!(guards.strong_parent_aliases(&a).unwrap(),
+            vec![(b.clone(), directory_identity(&first).unwrap())]);
+        guards.hold_directory(b, first, true);
+        assert!(guards.strong_parent_aliases(&a).unwrap().is_empty());
+    }
+
     #[cfg(windows)]
     #[test]
     fn checked_directories_pin_ancestors_and_allow_child_publication() {

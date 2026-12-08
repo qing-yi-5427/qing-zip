@@ -32,24 +32,48 @@ fn read_at(file: &mut File, offset: u64, size: usize) -> Result<Vec<u8>, String>
 }
 
 #[derive(Default)]
-struct DirectoryWindow {
+struct DirectoryWindow<'a> {
+    tail: Option<(u64, &'a [u8])>,
     start: u64,
     bytes: Vec<u8>,
 }
-impl DirectoryWindow {
+impl DirectoryWindow<'_> {
     fn range<'a>(&'a mut self, file: &mut File, offset: u64, size: usize, end: u64)
         -> Result<Option<&'a [u8]>, String>
+    {
+        self.read_range(file, offset, size, end, None)
+    }
+    fn read_range<'a>(&'a mut self, file: &mut File, offset: u64, size: usize, end: u64,
+        speculative: Option<&mut usize>) -> Result<Option<&'a [u8]>, String>
     {
         let Some(stop) = offset.checked_add(size as u64).filter(|n| *n <= end) else {
             return Ok(None);
         };
+        // The pinned EOCD context often contains the whole central directory
+        // and, for small archives, every local header. Keep it across misses.
+        if let Some((start, tail)) = self.tail {
+            if offset >= start && stop - start <= tail.len() as u64 {
+                return Ok(Some(&tail[(offset - start) as usize..(stop - start) as usize]));
+            }
+        }
         let cached_end = self.start.checked_add(self.bytes.len() as u64);
         if offset < self.start || cached_end.is_none_or(|cached| stop > cached) {
             // A record is at most 46 + 3 * u16::MAX bytes. Cache complete
             // records across 128 KiB boundaries without allocating the CD or
             // an array sized by the untrusted record count.
             let amount = (end - offset).min((128 * 1024usize).max(size) as u64) as usize;
-            self.bytes = read_at(file, offset, amount)?;
+            self.bytes = if let Some(budget) = speculative {
+                // Listing previously read just the local header. Never make
+                // unreadable bytes beyond it a new reason to reject an input.
+                let extra = (amount - size).min(*budget);
+                *budget -= extra;
+                match read_at(file, offset, size + extra) {
+                    Err(_) if extra != 0 => read_at(file, offset, size)?,
+                    result => result?,
+                }
+            } else {
+                read_at(file, offset, amount)?
+            };
             self.start = offset;
         }
         let begin = (offset - self.start) as usize;
@@ -126,6 +150,7 @@ pub(super) struct SelectedLayout {
     pub start: u64,
     pub end: u64,
     pub count: u64,
+    pub directory_size: u64,
     pub first_local: u64,
     search_limit: u64,
 }
@@ -180,6 +205,9 @@ fn probe(file: &mut File, ctl: &JobControl, deep: bool, strict: bool) -> Result<
             let absolute = start + at as u64;
             let context_start = absolute.saturating_sub(TAIL_LIMIT);
             let context_end = length.min(absolute + 22 + 65535);
+            if context_start == start && context_end == window_end {
+                break (start, window);
+            }
             break (context_start, read_at(file, context_start, (context_end - context_start) as usize)?);
         }
         if start == 0 || !deep { return Ok(None); }
@@ -228,8 +256,12 @@ fn probe(file: &mut File, ctl: &JobControl, deep: bool, strict: bool) -> Result<
     let Some(directory_start) = directory_end.checked_sub(directory_size) else { return Ok(None) };
     let Some(base) = directory_start.checked_sub(directory_offset) else { return Ok(None) };
     if locator_offset.is_some_and(|offset| offset.checked_add(base) != Some(directory_end)) { return Ok(None); }
-    let mut directory = DirectoryWindow::default();
-    let mut local_window = DirectoryWindow::default();
+    let window = || DirectoryWindow { tail: Some((tail_start, tail.as_slice())), ..Default::default() };
+    let mut directory = window();
+    let mut local_window = window();
+    // Only spend unused search budget on speculative local reads. Scattered
+    // offsets in a hostile directory cannot amplify this into unbounded I/O.
+    let mut read_ahead = (budget - searched) as usize;
     let mut position = directory_start;
     let mut first_local = u64::MAX;
     let mut ranges = Vec::new();
@@ -283,24 +315,25 @@ fn probe(file: &mut File, ctl: &JobControl, deep: bool, strict: bool) -> Result<
         if disk != 0 || offset == u32::MAX as u64 { return Ok(None); }
         let Some(local) = offset.checked_add(base) else { return Ok(None) };
         let local_name_size = 30 + name_end - 46;
-        if local.checked_add(local_name_size as u64).is_none_or(|end| end > directory_start) { return Ok(None); }
+        let Some(header_end) = local.checked_add(local_name_size as u64).filter(|end| *end <= directory_start)
+            else { return Ok(None) };
         first_local = first_local.min(local);
         // Every central record must point at a real local header in this file.
-        let local_header = if strict {
-            let Some(bytes) = local_window.range(file, local, local_name_size, directory_start)? else { return Ok(None); };
-            bytes.to_vec()
-        } else { read_at(file, local, local_name_size)? };
-        if !local_header.starts_with(b"PK\x03\x04") || zip_u16(&local_header, 26) != zip_u16(records, 28)
-            || zip_u16(&local_header, 8) != zip_u16(records, 10)
-            || zip_u16(&local_header, 6) != zip_u16(records, 8) { return Ok(None); }
+        // Avoid speculative payload reads when the next header is likely far away.
+        let limit = if strict || packed_size <= 4096 { directory_start } else { header_end };
+        let Some(local_header) = local_window.read_range(file, local, local_name_size, limit,
+            (!strict).then_some(&mut read_ahead))? else { return Ok(None); };
+        if !local_header.starts_with(b"PK\x03\x04") || zip_u16(local_header, 26) != zip_u16(records, 28)
+            || zip_u16(local_header, 8) != zip_u16(records, 10)
+            || zip_u16(local_header, 6) != zip_u16(records, 8) { return Ok(None); }
         let Some(payload) = local.checked_add(30)
-            .and_then(|n| n.checked_add(u64::from(zip_u16(&local_header, 26))))
-            .and_then(|n| n.checked_add(u64::from(zip_u16(&local_header, 28)))) else { return Ok(None) };
+            .and_then(|n| n.checked_add(u64::from(zip_u16(local_header, 26))))
+            .and_then(|n| n.checked_add(u64::from(zip_u16(local_header, 28)))) else { return Ok(None) };
         if packed_size == u32::MAX as u64 || payload.checked_add(packed_size).is_none_or(|end| end > directory_start) { return Ok(None); }
         if local_header[30..] != records[46..name_end] { return Ok(None); }
         if strict {
             if records[6..28] != local_header[4..26] { return Ok(None); }
-            let extra_length = usize::from(zip_u16(&local_header, 28));
+            let extra_length = usize::from(zip_u16(local_header, 28));
             if extra_length != 0 {
                 let Some(extra) = local_window.range(file, local + local_name_size as u64, extra_length, directory_start)? else { return Ok(None); };
                 if !ordinary_zip_extra(extra) { return Ok(None); }
@@ -321,7 +354,7 @@ fn probe(file: &mut File, ctl: &JobControl, deep: bool, strict: bool) -> Result<
         }
         if previous != directory_start { return Ok(None); }
     }
-    Ok(Some(SelectedLayout { start: base, count, first_local,
+    Ok(Some(SelectedLayout { start: base, count, first_local, directory_size,
         end: tail_start + at as u64 + 22 + u64::from(zip_u16(end, 20)),
         search_limit: first_local.checked_add(1).ok_or("ZIP search offset overflow")? }))
 }
