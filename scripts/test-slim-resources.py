@@ -104,7 +104,9 @@ class Resources(unittest.TestCase):
 
     def test_missing_or_unreadable_notice_fails_packaging(self):
         with tempfile.TemporaryDirectory(prefix="qing-zip-docs-invalid-") as directory:
-            root = Path(directory)
+            # Hosted Windows TEMP can contain an 8.3 alias (e.g. RUNNER~1).
+            # Match the resolved project root used by the real packager.
+            root = Path(directory).resolve(strict=True)
             (root / "licenses/rust").mkdir(parents=True)
             (root / "licenses/THIRD-PARTY-NOTICES.txt").write_bytes(b"  Notices: rust/NOTICE\n")
             stage = root / "missing"
