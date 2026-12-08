@@ -140,7 +140,7 @@ struct Shared {
   std::mutex ledger;
   std::atomic<uint64_t> decoded{0}, selected_bytes{0}, total{0};
   std::atomic<uint32_t> item_errors{0}, block_errors{0}, streams_open{0};
-  bool reuse = false, direct = false, solid = false;
+  bool reuse = false, direct = false, solid = false, zip_bzip2 = false;
   explicit Shared(std::shared_ptr<OperationStatus> s) : operation(std::move(s)), host(operation->host) {}
   HRESULT check() const { return operation->check(); }
   void record(HRESULT hr) noexcept { operation->finish(hr); }
@@ -635,9 +635,23 @@ static_assert(!verification_method(L"Copy Copy Copy Copy Copy Copy Copy Copy Cop
 static_assert(!verification_method(L"LZMA2:" L"111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111", false, false));
 static_assert(!verification_method(L"AES-256 Deflate Extra", true, true));
 static_assert(!verification_method(L"BCJ2 LZMA2:19 7zAES:19", false, false));
+
+// ZIP general-purpose bits 1 and 2 describe the Deflate encoder's level.
+// The official handler exposes them as a suffix, not a separate coder.
+constexpr bool direct_zip_method(std::wstring_view method) {
+  if (method == L"Store" || method == L"BZip2") return true;
+  const auto colon = method.find(L':');
+  const auto coder = method.substr(0, colon);
+  if (coder != L"Deflate" && coder != L"Deflate64") return false;
+  if (colon == method.npos) return true;
+  const auto level = method.substr(colon + 1);
+  return level == L"Maximum" || level == L"Fast" || level == L"Fastest";
+}
+static_assert(direct_zip_method(L"Deflate:Maximum") && direct_zip_method(L"Deflate64"));
+static_assert(!direct_zip_method(L"Deflate:") && !direct_zip_method(L"Deflate:Fast Other"));
 void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t single_mode = 0,
               bool verification = false, const VolumeMap *rar = nullptr, bool direct = false,
-              const Shared *approved = nullptr, bool ordinary_full = false) {
+              const Shared *approved = nullptr, bool plain_direct = false) {
   // Only the new single-archive fast path declines wrappers/tails. The original
   // listing and complete decoder retain authority over their compatibility;
   // no output handle has been requested. Split and post-decode health stay strict.
@@ -726,9 +740,11 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
           throw UnsupportedLayout{"unsupported verification coder chain"};
         if (direct && single_mode == 1) has_compressed = true;
       } else if (single_mode == 2) {
-        // With no password, an encrypted item anywhere declines before ACK.
-        if (!method.empty() && method != L"Store" && method != L"Deflate" &&
-            !(ordinary_full && method == L"Deflate64"))
+        // In a direct selection the worker still decodes every member and
+        // checks the full ledger. Only selected files obtain output handles.
+        if (plain_direct && method == L"BZip2") state.zip_bzip2 = true;
+        if (!method.empty() && !(plain_direct ? direct_zip_method(method)
+                                              : method == L"Store" || method == L"Deflate"))
           throw UnsupportedLayout{"unsupported ZIP method"};
       } else if (encrypted) {
         auto pos = method.find(L" 7zAES:");
@@ -740,11 +756,11 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
         has_compressed = true;
       } else if (item.value.size && !state.operation->password.empty() && !verification && !direct) fail("mixed encrypted item layout");
       else if (method == L"Copy") has_copy = true;
-      // The ordinary full-archive worker can also let the same official
-      // handler reverse the x86 filter 7-Zip uses for application bundles.
-      // Keep the split, selected, encrypted and multi-stream BCJ2 paths unchanged.
+      // The direct worker always decodes the complete archive, including
+      // unselected BCJ-filtered executables in application bundles. Split,
+      // encrypted and multi-stream BCJ2 layouts retain their original paths.
       else if (single_lzma_coder(method) ||
-               (ordinary_full && single_mode == 1 && method.starts_with(L"BCJ ") &&
+               (plain_direct && single_mode == 1 && method.starts_with(L"BCJ ") &&
                 single_lzma_coder(std::wstring_view(method).substr(4)))) has_compressed = true;
       else if (item.value.size || !method.empty()) {
         if (single_mode) throw UnsupportedLayout{"unsupported 7z method"};
@@ -819,18 +835,91 @@ struct DecodeGroup {
   bool operator==(const DecodeGroup &) const = default;
 };
 
+// Rar5Handler prints both 'c' markers from the same compatibility bit.
+// Directories have no dictionary suffix. Never infer a size from the last
+// token of an unfamiliar method or admit a dictionary larger than 64 MiB.
+constexpr int rar5_method_level(std::wstring_view method, bool directory = false) {
+  const bool compat = method.starts_with(L"v7c:");
+  if (compat) method.remove_prefix(4);
+  else if (method.starts_with(L"v6:") || method.starts_with(L"v7:")) method.remove_prefix(3);
+  else return -1;
+  if (method.size() < 2 || method[0] != L'm' || method[1] < L'0' || method[1] > L'5') return -1;
+  const int level = method[1] - L'0';
+  method.remove_prefix(2);
+  if (directory) return method.empty() ? level : -1;
+  if (compat) {
+    if (!method.ends_with(L":c")) return -1;
+    method.remove_suffix(2);
+  }
+  if (method.size() < 3 || method.front() != L':' || method[1] == L'0' ||
+      (method.back() != L'K' && method.back() != L'M')) return -1;
+  return bounded_dictionary(method.substr(1)) ? level : -1;
+}
+static_assert(rar5_method_level(L"v6:m3:8M") == 3 && rar5_method_level(L"v6:m0", true) == 0);
+static_assert(rar5_method_level(L"v7:m5:512K") == 5 && rar5_method_level(L"v7c:m3:64M:c") == 3);
+static_assert(rar5_method_level(L"v7c:m3:8M") < 0 && rar5_method_level(L"v6:m3:8M:c") < 0);
+static_assert(rar5_method_level(L"v7c:m3:128M:c") < 0 && rar5_method_level(L"v8:m3:2M") < 0);
+
+// Rar5Handler::Extract walks back from each solid file to the preceding
+// non-solid entry. Its block count includes directories. Keep every such
+// interval together and reject dependencies that could cross a copy link
+// or service record. Each replica must prove the same partition before use.
+bool rar5_groups(IInArchive *arc, const Shared &state, std::vector<DecodeGroup> &groups) {
+  Variant solid, count;
+  if (arc->GetArchiveProperty(kpidSolid, &solid.v) != S_OK || solid.v.vt != VT_BOOL ||
+      solid.v.boolVal != (state.solid ? VARIANT_TRUE : VARIANT_FALSE) ||
+      arc->GetArchiveProperty(kpidNumBlocks, &count.v) != S_OK || count.v.vt != VT_UI4 ||
+      count.v.ulVal < 2 || count.v.ulVal > state.items.size()) return false;
+  for (PROPID id : {kpidIsVolume, kpidEncrypted}) {
+    Variant flag;
+    if (arc->GetArchiveProperty(id, &flag.v) != S_OK || flag.v.vt != VT_BOOL ||
+        flag.v.boolVal != VARIANT_FALSE) return false;
+  }
+  groups.reserve(count.v.ulVal);
+  bool have_reset = false, have_dependency = false;
+  for (UInt32 i = 0; i < state.items.size(); ++i) {
+    exact(state.check(), "cancelled");
+    const auto &item = state.items[i].value;
+    for (PROPID id : {kpidIsAltStream, kpidSplitBefore, kpidSplitAfter, kpidEncrypted}) {
+      Variant flag;
+      if (arc->GetProperty(i, id, &flag.v) != S_OK || flag.v.vt != VT_BOOL ||
+          flag.v.boolVal != VARIANT_FALSE) return false;
+    }
+    Variant dependent, copy, value;
+    if (arc->GetProperty(i, kpidSolid, &dependent.v) != S_OK || dependent.v.vt != VT_BOOL ||
+        (dependent.v.boolVal != VARIANT_TRUE && dependent.v.boolVal != VARIANT_FALSE) ||
+        arc->GetProperty(i, kpidCopyLink, &copy.v) != S_OK || copy.v.vt != VT_EMPTY ||
+        arc->GetProperty(i, kpidMethod, &value.v) != S_OK || value.v.vt != VT_BSTR) return false;
+    const int level = rar5_method_level(text(value.v), item.is_dir != 0);
+    if (level < 0 || (state.solid && item.size && !item.crc_present)) return false;
+    if (dependent.v.boolVal == VARIANT_FALSE) {
+      // Stored files use CopyCoder. Neither they nor empty entries prove
+      // that the LZ decoder started a fresh dictionary for later members.
+      have_reset = level > 0 && item.size != 0 && !item.is_dir;
+      groups.push_back({i, i + 1, static_cast<UInt32>(groups.size()), item.size});
+    } else {
+      if (!state.solid || !have_reset) return false;
+      have_dependency = true;
+      groups.back().end = i + 1;
+      groups.back().size += item.size; // Manifest already checked the total.
+    }
+  }
+  return groups.size() == count.v.ulVal && have_dependency == state.solid;
+}
+
 // NanaZip's 7zIn.cpp FillLinks maps every item inside a folder (including
 // intervening empty files and directories) to that folder's kpidBlock. Extract
 // starts decoding at the first member of each requested folder. Never divide
 // that interval between handlers, even if its members have individual CRCs.
 bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vector<DecodeGroup> &groups) {
+  if (mode == 3) return rar5_groups(arc, state, groups);
   uint32_t blocks = 0, next_block = 0;
   if (mode == 1) {
     Variant count;
     if (arc->GetArchiveProperty(kpidNumBlocks, &count.v) != S_OK || count.v.vt != VT_UI4) return false;
     blocks = count.v.ulVal;
     if (blocks < 2 || blocks > state.items.size()) return false;
-  } else if (mode >= 3) {
+  } else if (mode == 4) {
     Variant solid;
     if (arc->GetArchiveProperty(kpidSolid, &solid.v) != S_OK ||
         solid.v.vt != VT_BOOL || solid.v.boolVal != VARIANT_FALSE) return false;
@@ -854,7 +943,7 @@ bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vec
       groups.push_back({i, i + 1, id, item.size});
     }
     if (item.is_dir || mode == 2) continue;
-    if (mode >= 3) {
+    if (mode == 4) {
       Variant dependent, copy;
       if (arc->GetProperty(i, kpidSolid, &dependent.v) != S_OK ||
           dependent.v.vt != VT_BOOL || dependent.v.boolVal != VARIANT_FALSE ||
@@ -865,7 +954,7 @@ bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vec
     if (arc->GetProperty(i, kpidMethod, &value.v) != S_OK || value.v.vt != VT_BSTR) return false;
     auto method = text(value.v);
     if (mode == 1 && method == L"Copy") continue;
-    // 7z: LZMA2:24, BCJ LZMA2:24 or LZMA:12m. RAR: m3:22 or v6:m3:2M.
+    // 7z: LZMA2:24, BCJ LZMA2:24 or LZMA:12m. Classic RAR: m3:22.
     auto colon = method.rfind(L':');
     if (colon == method.npos || !bounded_dictionary(std::wstring_view(method).substr(colon + 1))) return false;
   }
@@ -875,13 +964,16 @@ bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vec
 uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
                        uint32_t version, std::vector<DecodeGroup> &groups) {
   const auto total = state.total.load();
-  if (state.items.size() > 4096 || total < 8 * mib) return 0;
+  // A BZip2 handler manages its own codec workers and memory. A direct
+  // stream avoids staging unselected members without multiplying decoders.
+  if (state.zip_bzip2 || state.items.size() > 4096 || total < 8 * mib) return 0;
   size_t names = 0;
   for (size_t i = 0; i < state.items.size(); ++i) {
     const auto &item = state.items[i];
     names += item.name.size();
     if (!state.selected[i] || item.value.encrypted || names > mib) return 0;
   }
+  if (mode == 3 && state.solid && version < 2) return 0;
   if (!decode_groups(arc, state, mode, groups)) return 0;
   uint32_t medium = 0, large = 0, substantial = 0;
   uint64_t largest = 0;
@@ -908,9 +1000,10 @@ uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
   const auto lanes = static_cast<uint32_t>(std::min<uint64_t>({
       large, version == 1 ? 8u : uint32_t(QZ_MAX_DIRECT_LANES),
       std::thread::hardware_concurrency(), available / 8 / per_decoder}));
-  // A pair of sizable 7z blocks is common with a separate BCJ folder. Keep
-  // the handler's own LZMA2 threading when there is little independent work.
-  if (lanes < 2 || (lanes == 2 && (version == 1 || mode != 1 || substantial < 2 ||
+  // Two sizable blocks can occur with separate BCJ folders or RAR5 solid
+  // groups. Keep one handler when the second block contributes little work.
+  const bool allow_pair = mode == 1 || (mode == 3 && state.solid);
+  if (lanes < 2 || (lanes == 2 && (version == 1 || !allow_pair || substantial < 2 ||
                                   total - largest < total / 8))) return 0;
   return lanes;
 }
@@ -954,10 +1047,10 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
     Shared check(state->operation);
     try {
       manifest(d.archive.get(), check, map.total, mode, false, rar ? &map : nullptr, true, state.get(), true);
-      if (mode == 1) {
+      if (mode == 1 || mode == 3) {
         std::vector<DecodeGroup> observed;
         if (!decode_groups(d.archive.get(), *state, mode, observed) || observed != groups)
-          fail("7z partition layout changed");
+          fail("decoder partition layout changed");
       }
     } catch (const UnsupportedLayout &) {
       fail("decoder layout changed after manifest approval");
@@ -1076,7 +1169,7 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     state->reuse=reuse; state->direct=direct;
     if(reuse && (verification || request->reserved || units)) fail("invalid reuse configuration");
     manifest(inner.get(), *state, map.total, request->reserved, verification, rar ? &map : nullptr, direct,
-             nullptr, direct && parallel && !units && map.sizes.size() == 1);
+             nullptr, direct && !thread_limit && !units && map.sizes.size() == 1);
     exact(state->check(), "cancelled");
     exact(host.prepare_private_tree(host.context), "private selected directory preparation");
     std::vector<DecodeGroup> groups;

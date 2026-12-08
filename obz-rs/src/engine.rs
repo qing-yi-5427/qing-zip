@@ -1623,10 +1623,11 @@ impl CheckedDirectories {
         path: &Path,
         created: &File,
         proof: created_directories::Identity,
-    ) -> Result<(), String> {
-        self.directory_receipts.insert(directory_identity(created)?, self.created_output_dirs.len());
+    ) -> Result<(u32, u64), String> {
+        let identity = directory_identity(created)?;
+        self.directory_receipts.insert(identity, self.created_output_dirs.len());
         self.created_output_dirs.push((path.to_owned(), proof));
-        Ok(())
+        Ok(identity)
     }
 
     #[cfg(windows)]
@@ -1667,6 +1668,65 @@ impl CheckedDirectories {
         restore_open_file_metadata(&writer, entry)
     }
 
+    #[cfg(windows)]
+    fn check_shared_pin(path: &Path, file: &File) -> Result<(), String> {
+        if directory_attributes(file)? & 0x410 != 0x10 {
+            return Err(format!("linked or changed output directory rejected: {}", path.display()));
+        }
+        Ok(())
+    }
+
+    // Only below a pinned, exclusively claimed root. Each new component is
+    // strongly pinned before it can serve as the next FILE_CREATE parent.
+    #[cfg(windows)]
+    fn create_claimed_suffix(&mut self, prefix: &[&Path], pending: &[&Path]) -> Result<(), String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Nothing here weakens an ancestor. Keep the root-first order and
+        // re-read every shared pin both before and after each creation.
+        let mut shared = Vec::new();
+        for &path in prefix.iter().rev() {
+            let (_, weak) = self.held.get(path).ok_or("missing claimed output ancestor")?;
+            if *weak { shared.push(path); }
+        }
+        let recheck = |guards: &Self| -> Result<(), String> {
+            for &path in &shared {
+                let (file, _) = guards.held.get(path).ok_or("missing shared output ancestor")?;
+                Self::check_shared_pin(path, file)?;
+            }
+            Ok(())
+        };
+        for &path in pending.iter().rev() {
+            recheck(self)?;
+            let parent = path.parent().ok_or("missing claimed output parent")?;
+            let leaf = path.file_name().ok_or("missing claimed output name")?;
+            let (parent_pin, _) = self.held.get(parent).ok_or("missing claimed output parent pin")?;
+            let created = match crate::private_stage::create_journal_directory(parent_pin, leaf) {
+                Ok(file) => file,
+                Err(reason) => {
+                    // FILE_CREATE cannot replace an existing leaf. Accept an
+                    // alternate spelling only through the usual receipt check.
+                    self.check(path)?;
+                    if self.pinned(path) { continue; }
+                    return Err(reason);
+                }
+            };
+            let proof = created_directories::Identity::owned(&created)?;
+            let expected = self.record_created_output_dir(path, &created, proof)?;
+            self.owned_dirs.insert(path.to_owned());
+            recheck(self)?;
+            // The journal handle permits delete sharing. Independently pin
+            // the current path, comparing the exact just-created identity.
+            let pin = File::options().access_mode(0x81).share_mode(1)
+                .custom_flags(0x02200000).open(path).map_err(|e| e.to_string())?;
+            let (identity, attrs) = directory_identity_and_attributes(&pin)?;
+            if identity != expected || attrs & 0x410 != 0x10 {
+                return Err(format!("linked or changed output directory rejected: {}", path.display()));
+            }
+            self.hold_directory(path.to_owned(), pin, false);
+        }
+        Ok(())
+    }
+
     fn create_dirs(&mut self, path: &Path) -> Result<(), String> {
         let components = path.ancestors().collect::<Vec<_>>();
         // check() walks the full chain root-first, including fresh checks of
@@ -1676,6 +1736,16 @@ impl CheckedDirectories {
         while let [rest @ .., parent] = pending {
             if rest.is_empty() || !self.pinned(parent) { break; }
             pending = rest;
+        }
+        #[cfg(windows)]
+        if self.exclusive_claim && self.archive_snapshot_pin_limit.is_none()
+            && self.selected_output_root.as_ref().is_some_and(|root| {
+                pending.last().is_some_and(|first| *first != root.as_path() && first.starts_with(root))
+            })
+            && pending.iter().all(|part| !self.pinned(part) && !self.publication_parents.contains(*part))
+            && unambiguous_disk_path(path).is_some()
+        {
+            return self.create_claimed_suffix(&components[pending.len()..], pending);
         }
         for &component in pending.iter().rev() {
             self.check(component)?;
@@ -1811,13 +1881,7 @@ impl CheckedDirectories {
                 for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
                     if let Some((handle, weak)) = self.held.get(part) {
                         if *weak {
-                            let attributes = directory_attributes(handle)?;
-                            if attributes & 0x400 != 0 || attributes & 0x10 == 0 {
-                                return Err(format!(
-                                    "linked or changed output directory rejected: {}",
-                                    part.display()
-                                ));
-                            }
+                            Self::check_shared_pin(part, handle)?;
                         }
                     } else {
                         match fs::symlink_metadata(part) {
@@ -1847,13 +1911,7 @@ impl CheckedDirectories {
                 for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
                     if let Some((handle, publication_parent)) = self.held.get(part) {
                         if *publication_parent {
-                            let attributes = directory_attributes(handle)?;
-                            if attributes & 0x400 != 0 || attributes & 0x10 == 0 {
-                                return Err(format!(
-                                    "linked or changed output directory rejected: {}",
-                                    part.display()
-                                ));
-                            }
+                            Self::check_shared_pin(part, handle)?;
                         }
                         continue;
                     }
@@ -9445,6 +9503,43 @@ mod staging_tests {
         }
         Ok(())
     }
+    #[cfg(windows)]
+    #[test]
+    fn claimed_suffix_pins_owned_directories_and_preserves_foreign_siblings() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("claimed");
+        let mut guards = CheckedDirectories::default();
+        guards.check(temp.path()).unwrap();
+        let created = crate::private_stage::create_journal_directory(
+            &guards.held[temp.path()].0, root.file_name().unwrap(),
+        ).unwrap();
+        let proof = created_directories::Identity::owned(&created).unwrap();
+        guards.record_created_output_dir(&root, &created, proof).unwrap();
+        guards.exclusive_claim = true;
+        guards.selected_output_root = Some(root.clone());
+        guards.check(&root).unwrap();
+        guards.allow_publication(&root).unwrap();
+        assert!(guards.held[&root].1);
+
+        let first = root.join("first");
+        let second = first.join("second");
+        guards.create_dirs(&second).unwrap();
+        for path in [&first, &second] {
+            let (pin, weak) = &guards.held[path];
+            assert!(!weak);
+            let index = guards.directory_receipts[&directory_identity(pin).unwrap()];
+            assert_eq!(&guards.created_output_dirs[index].0, path);
+        }
+        let foreign = root.join("foreign");
+        fs::create_dir(&foreign).unwrap();
+        assert!(guards.create_dirs(&foreign.join("child")).is_err());
+        assert_eq!(guards.created_output_dirs.len(), 3);
+        drop(guards);
+        assert!(!first.exists());
+        assert!(foreign.is_dir());
+        assert!(!foreign.join("child").exists());
+    }
+
     #[cfg(windows)]
     #[test]
     fn strong_parent_index_tracks_new_aliases_and_live_pin_changes() {

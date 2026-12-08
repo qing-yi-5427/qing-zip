@@ -368,6 +368,22 @@ fn partition_payload(index: u8) -> Vec<u8> {
     [0xe8, index, 0, 0, 0, 0x90, index, 0x90].repeat(256 * 1024)
 }
 
+fn run_fixture_tool(root: &Path, args: &[&str]) -> String {
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(obz_core::engine::BUNDLED_NANA_DIR)
+        .join("NanaZip.Universal.Console.exe");
+    let result = Command::new(tool)
+        .current_dir(root)
+        .env("TEMP", root)
+        .env("TMP", root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    String::from_utf8(result.stdout).unwrap()
+}
+
 fn create_partition_fixture(source: &Path, switches: &[&str]) -> String {
     let root = source.parent().unwrap();
     let input = root.join("payload");
@@ -376,27 +392,12 @@ fn create_partition_fixture(source: &Path, switches: &[&str]) -> String {
     for i in 0..6 {
         fs::write(input.join(format!("{i}.bin")), partition_payload(i)).unwrap();
     }
-    let run = |args: &[&str]| {
-        let tool = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join(obz_core::engine::BUNDLED_NANA_DIR)
-            .join("NanaZip.Universal.Console.exe");
-        let result = Command::new(tool)
-            .current_dir(root)
-            .env("TEMP", root)
-            .env("TMP", root)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "{result:?}");
-        String::from_utf8(result.stdout).unwrap()
-    };
     let name = source.file_name().unwrap().to_str().unwrap();
     let mut args = vec!["a", "-sccUTF-8", "-mx=3", "-mmt=1"];
     args.extend_from_slice(switches);
     args.extend([name, "payload"]);
-    run(&args);
-    run(&["l", "-slt", "-sccUTF-8", name])
+    run_fixture_tool(root, &args);
+    run_fixture_tool(root, &["l", "-slt", "-sccUTF-8", name])
 }
 
 fn verify_partition_fixture(source: &Path, mode: u8, groups: usize, damage: Option<(usize, u8)>) {
@@ -493,7 +494,26 @@ fn direct_solid_sevenz_partitions_whole_blocks_and_preserves_single_block_decode
             assert_eq!(next, sizes.iter().sum::<usize>());
             (32 + next - sizes[blocks - 1], 0x7f)
         });
+        if bcj {
+            let selected = temp.path().join("selection");
+            let result = extract(&source, &selected, &["--include", "payload/0.bin"]);
+            let log = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success() && log.contains("OA_DIRECT_EXTRACT files=1 mode=1"), "{log}");
+            assert!(!log.contains("OA_DIRECT_LANES"), "{log}");
+            assert_eq!(fs::read(selected.join("payload/0.bin")).unwrap(), partition_payload(0));
+            assert_eq!(fs::read_dir(selected.join("payload")).unwrap().count(), 1);
+        }
         verify_partition_fixture(&source, 1, blocks, damage);
+        if bcj {
+            // The damaged final block is outside the selection. The decoder
+            // must nevertheless check it and roll back the first block.
+            let target = temp.path().join("bad-selection");
+            fs::create_dir(&target).unwrap();
+            let result = extract(&source, &target, &["--include", "payload/0.bin"]);
+            let log = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success() && log.contains("OA_PHASE direct-commit-output "), "{log}");
+            assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+        }
     }
 }
 
@@ -511,6 +531,90 @@ fn direct_deflate64_zip_checks_every_member_and_rolls_back_damage() {
     };
     // BTYPE 3 is reserved. Leave both ZIP headers and the CRC untouched.
     verify_partition_fixture(&source, 2, 6, Some((offset, 0x07)));
+}
+
+#[test]
+fn selected_zip_methods_verify_unselected_crc_before_success() {
+    const KEEP: &str = "payload/00-keep.txt";
+    const SKIP: &str = "payload/99-skip.txt";
+    for (switch, method) in [
+        ("-mm=Deflate64", "Deflate64"),
+        ("-mm=BZip2", "BZip2"),
+        ("-mm=Deflate", "Deflate:Maximum"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let source = root.join("fixture.zip");
+        let keep = b"selected member with repeated text\n".repeat(1024);
+        let skip = b"unselected member whose CRC still matters\n".repeat(1024);
+        fs::create_dir(root.join("payload")).unwrap();
+        fs::write(root.join(KEEP), &keep).unwrap();
+        fs::write(root.join(SKIP), &skip).unwrap();
+        run_fixture_tool(root, &[
+            "a", "-sccUTF-8", "-tzip", "-mx=3", "-mmt=1", switch, "fixture.zip", "payload",
+        ]);
+        let mut original = fs::read(&source).unwrap();
+        // Locate both headers by signature and exact member name. These small
+        // seekable fixtures carry their CRC in each header, with no descriptor.
+        let headers = |name: &str| {
+            let find = |magic: &[u8], offset: usize| {
+                original.windows(offset + name.len()).position(|w| {
+                    w.starts_with(magic) && &w[offset..] == name.as_bytes()
+                }).unwrap()
+            };
+            (find(b"PK\x03\x04", 30), find(b"PK\x01\x02", 46))
+        };
+        let first = headers(KEEP);
+        let last = headers(SKIP);
+        assert!(first.0 < last.0 && first.1 < last.1);
+        if method == "Deflate:Maximum" {
+            // Info-ZIP uses general-purpose bits 1–2 to describe the encoder
+            // level. The raw Deflate stream and its integrity data stay valid.
+            for (local, central) in [first, last] {
+                for offset in [local + 6, central + 8] {
+                    original[offset] = (original[offset] & !0x06) | 0x02;
+                }
+            }
+            fs::write(&source, &original).unwrap();
+        }
+        let listing = run_fixture_tool(root, &["l", "-slt", "-sccUTF-8", "fixture.zip"]);
+        let expected = format!("Method = {method}");
+        assert_eq!(listing.lines().filter(|s| s.trim() == expected).count(), 2, "{listing}");
+
+        let destination = root.join("output");
+        let result = extract(&source, &destination, &["--include", KEEP]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            result.status.success() && stderr.contains("OA_DIRECT_EXTRACT files=1 mode=2"),
+            "{method}: {stderr}"
+        );
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(destination.join(KEEP)).unwrap(), keep);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(destination.join("payload")).unwrap().count(), 1);
+
+        // Keep local and central headers consistent, forcing a real integrity
+        // failure when the decoder reaches the later, unselected payload.
+        for offset in [last.0 + 14, last.1 + 16] {
+            assert_eq!(&original[offset..offset + 4], &crc32fast::hash(&skip).to_le_bytes());
+            original[offset] ^= 1;
+        }
+        fs::write(&source, &original).unwrap();
+        let existing = root.join("existing");
+        fs::create_dir(&existing).unwrap();
+        fs::write(existing.join("prior.txt"), b"preserve").unwrap();
+        let result = extract(&source, &existing, &["--include", KEEP]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success()
+                && stderr.contains("OA_PHASE direct-commit-output ")
+                && stderr.contains("archive CRC verification failed"),
+            "{method}: {stderr}"
+        );
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(existing.join("prior.txt")).unwrap(), b"preserve");
+        assert_eq!(fs::read_dir(existing).unwrap().count(), 1);
+    }
 }
 
 #[test]

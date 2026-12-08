@@ -289,7 +289,18 @@ fn checked_parent(parent: &Path, guards: &mut CheckedDirectories) -> Result<File
         .custom_flags(0x02200000)
         .open(parent)
         .map_err(|e| e.to_string())?;
-    validate_transaction_root(&file, parent)?;
+    if let Some((pin, _)) = guards.held.get(parent) {
+        // The earlier pin denies delete sharing. Compare the freshly opened
+        // publication handle with it, including live attributes on both.
+        // Opening the same path a third time adds no identity information.
+        let (expected, pinned_attrs) = directory_identity_and_attributes(pin)?;
+        let (actual, attrs) = directory_identity_and_attributes(&file)?;
+        if actual != expected || attrs & 0x410 != 0x10 || pinned_attrs & 0x410 != 0x10 {
+            return Err("direct output parent identity changed".into());
+        }
+    } else {
+        validate_transaction_root(&file, parent)?;
+    }
     Ok(file)
 }
 
