@@ -230,6 +230,7 @@ def main():
     report = {
         "status": "FAIL", "source": args.source, "platform": platform.platform(),
         "python": platform.python_version(), "work_drive": work.drive, "cli_sha256": digest(cli),
+        "shared_app_sha256": digest(cli.with_name("qing_zip_app.dll")) if cli.with_name("qing_zip_app.dll").is_file() else None,
         "worker_sha256": digest(cli.with_name("obz-worker.exe")), "selection_via": "installed x64 CLI",
     }
     root = None

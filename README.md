@@ -65,13 +65,13 @@ x64 版面向 Windows 10 2004（19041）及以上版本和 Windows 11。默认�
 
 ## 构建
 
-需要 Rust stable 的 MSVC 工具链、Visual Studio C++ Build Tools 与 Windows SDK、Python 3.10+，以及 NSIS 3.11+（构建安装版时使用）。前端测试需要 Node.js 22+。
+需要 Rust stable 的 MSVC 工具链、Visual Studio C++ Build Tools 与 Windows SDK、Python 3.10+ 和 Pillow 12.2.0（仅 x64 打包时用于无损压缩说明截图），以及 NSIS 3.11+（构建安装版时使用）。前端测试需要 Node.js 22+。
 
 ```powershell
 ./scripts/build.ps1 -NsisPath "C:/path/to/NSIS/makensis.exe" -OutputDirectory dist/local-x64
 ```
 
-`obz-gui` 是 Tauri 界面，`obz-rs` 是归档核心和 `obz.exe` 命令行工具。x64 构建按清单校验并打包第三方运行时，生成同版本的便携包、安装程序、引擎源码和 SHA-256 文件。引擎源码包需要已缓存的上游归档或联网下载。提交改动前可运行本地回归。[贡献与测试](CONTRIBUTING.md) · [Windows CI](https://github.com/qing-yi-5427/qing-zip/actions/workflows/windows-ci.yml)
+`obz-gui` 是 Tauri 界面，`obz-rs` 是归档核心和 `obz.exe` 命令行工具。x64 发行版的桌面程序与命令行共用同目录的 `qing_zip_app.dll`，移动便携版时请保留整个文件夹。x64 构建按清单校验并打包第三方运行时，生成同版本的便携包、安装程序、引擎源码和 SHA-256 文件。引擎源码包需要已缓存的上游归档或联网下载。提交改动前可运行本地回归。[贡献与测试](CONTRIBUTING.md) · [Windows CI](https://github.com/qing-yi-5427/qing-zip/actions/workflows/windows-ci.yml)
 
 ## 许可
 

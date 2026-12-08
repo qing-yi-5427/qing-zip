@@ -35,8 +35,8 @@ def main():
     parser.add_argument("--baseline", nargs=4, required=True, metavar=packaged)
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--candidate", nargs=4, metavar=packaged)
-    choice.add_argument("--candidate-stage", nargs=5,
-                        metavar=("GUI", "GUI_SHA", "CLI_SHA", "WORKER_SHA", "SOURCE_SHA"))
+    choice.add_argument("--candidate-stage", nargs="+", metavar="VALUE",
+                        help="GUI GUI_SHA CLI_SHA WORKER_SHA [DLL_SHA] SOURCE_SHA")
     parser.add_argument("--pairs", type=int, default=5)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()

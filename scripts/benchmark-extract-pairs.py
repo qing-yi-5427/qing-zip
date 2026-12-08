@@ -358,6 +358,8 @@ def main():
         report = {"platform": platform.platform(), "rounds": args.rounds, "smart": args.smart,
                   "include": args.include,
                   "binaries": {role: sha(path) for role, path in binaries.items()},
+                  "shared_apps": {role: sha(path.with_name("qing_zip_app.dll"))
+                                  for role, path in binaries.items() if path.with_name("qing_zip_app.dll").is_file()},
                   "workers": {role: sha(path.with_name("obz-worker.exe"))
                               for role, path in binaries.items() if path.with_name("obz-worker.exe").is_file()},
                   "timing": "CLI launch to exit, new output directory, SHA-256 checks outside timer",

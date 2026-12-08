@@ -283,6 +283,9 @@ def main():
             receipt["binary_sha256"][mode] = {
                 leaf: sha(executable.with_name(leaf)) for leaf in [executable.name, "obz.exe", "obz-worker.exe"]
             }
+            shared = executable.with_name("qing_zip_app.dll")
+            if shared.is_file():
+                receipt["binary_sha256"][mode][shared.name] = sha(shared)
             profile = root / mode / "profile"
             destination = root / mode / "out"
             destination.mkdir(parents=True)

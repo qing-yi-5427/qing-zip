@@ -5,10 +5,13 @@ ap.add_argument('--caps31-helper',type=Path,required=True);ap.add_argument('--ca
 a=ap.parse_args();BIN=a.cli.resolve(strict=True).parent;OLDCLI=a.old_cli.resolve(strict=True);OLDHELPER=a.old_helper.resolve(strict=True)
 OUT=Path(tempfile.mkdtemp(prefix='create-helper-proof-',dir=a.workspace.resolve(strict=True)))
 PKG=OUT/'package';PKG.mkdir();shutil.copy2(BIN/'obz.exe',PKG/'obz.exe');shutil.copytree(BIN/'runtime',PKG/'runtime')
+APP='qing_zip_app.dll'
+if (BIN/APP).is_file():shutil.copy2(BIN/APP,PKG/APP)
 NEW=OUT/'new-helper.exe';shutil.copy2(BIN/'obz-worker.exe',NEW)
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 def dependency_binding():
  files={Path(__file__).resolve(),BIN/'obz.exe',BIN/'obz-worker.exe',OLDCLI,OLDHELPER,a.caps3_helper.resolve(),a.caps7_helper.resolve(),a.caps15_helper.resolve(),a.caps31_helper.resolve()}
+ files.update(p for p in (BIN/APP,OLDCLI.with_name(APP)) if p.is_file())
  files.update(p for p in (BIN/'runtime').rglob('*') if p.is_file())
  files.update(p for p in (PKG/'runtime').rglob('*') if p.is_file())
  manifest=BIN/'freeze-manifest.json'
@@ -86,6 +89,7 @@ for mode in ['new','missing','old','caps3actual','caps7actual','caps15actual','c
  save();print('snapshot',mode,'passed',flush=True)
 # Old parent continues using its original create entry despite a new helper beside it.
 shutil.copy2(NEW,PKG/'obz-worker.exe');shutil.copy2(OLDCLI,PKG/'obz.exe')
+if OLDCLI.with_name(APP).is_file():shutil.copy2(OLDCLI.with_name(APP),PKG/APP)
 p=run([PKG/'obz.exe','create',OUT/'old-parent.zip',src,'--format','zip','--threads','4']);assert p.returncode==0,p.stderr
 report['old_parent_new_helper_create']=True
 # Its full-worker extraction path is unchanged by adding the create entry.

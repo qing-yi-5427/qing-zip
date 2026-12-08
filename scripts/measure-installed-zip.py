@@ -204,6 +204,7 @@ def main():
                      "release_portable_sha256": inventory["portable_sha256"],
                      "installed_release_file_count": len(installed), "cli_sha256": installed["obz.exe"],
                      "worker_sha256": installed["obz-worker.exe"], "gui_sha256": installed["qing-zip.exe"],
+                     "shared_app_sha256": installed.get("qing_zip_app.dll"),
                      "runtime_manifest_sha256": hashlib.sha256(json.dumps(
                         {k: v for k, v in installed.items() if k.startswith("runtime/")}, sort_keys=True
                      ).encode()).hexdigest()},

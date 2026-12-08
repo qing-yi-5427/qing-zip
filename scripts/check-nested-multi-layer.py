@@ -56,6 +56,9 @@ def verify_package(args):
     names = ("qing-zip.exe", "obz.exe", "obz-worker.exe")
     actual = {name: digest(args.exe.with_name(name)) for name in names}
     if args.staged_sha256:
+        if args.exe.with_name("qing_zip_app.dll").exists():
+            names += ("qing_zip_app.dll",)
+            actual["qing_zip_app.dll"] = digest(args.exe.with_name("qing_zip_app.dll"))
         assert actual == dict(zip(names, (value.lower() for value in args.staged_sha256), strict=True))
         return {"binaries_sha256": actual, "source_artifact": "locally staged portable directory"}
     expected = json.loads(args.hardening.read_text(encoding="utf-8-sig"))
@@ -63,6 +66,9 @@ def verify_package(args):
     binaries = {item["name"]: item["sha256"] for item in expected["binaries"]}
     assert actual == {"qing-zip.exe": binaries["obz-gui.exe"], "obz.exe": binaries["obz.exe"],
                       "obz-worker.exe": binaries["obz-worker.exe"]}
+    if "qing_zip_app.dll" in binaries or args.exe.with_name("qing_zip_app.dll").exists():
+        actual["qing_zip_app.dll"] = digest(args.exe.with_name("qing_zip_app.dll"))
+        assert actual["qing_zip_app.dll"] == binaries["qing_zip_app.dll"]
     return {"binaries_sha256": actual, "portable_zip_sha256": digest(args.package)}
 
 
@@ -334,7 +340,7 @@ def main():
         parser.add_argument("--" + label, required=True, type=Path)
     for label in ("hardening", "package"):
         parser.add_argument("--" + label, type=Path)
-    parser.add_argument("--staged-sha256", nargs=3, metavar=("GUI_SHA", "CLI_SHA", "WORKER_SHA"))
+    parser.add_argument("--staged-sha256", nargs="+", metavar="SHA256", help="GUI CLI worker [shared DLL], in that order")
     parser.add_argument("--source", required=True)
     parser.add_argument("--expect-feedback", action="store_true",
                         help="Require localized conflict guidance and exactly the backend's dirty middle tab")

@@ -1,0 +1,96 @@
+# Keep unwinding for archive recovery and jobs. Favor small code for the
+# desktop UI, but retain full optimization for compute-intensive libraries.
+[profile.release]
+opt-level = "z"
+codegen-units = 1
+lto = true
+
+[profile.release.package."obz-rs"]
+opt-level = "s"
+
+[profile.release.package."sha2"]
+opt-level = 3
+
+[profile.release.package."sha1"]
+opt-level = 3
+
+[profile.release.package."md-5"]
+opt-level = 3
+
+[profile.release.package."blake3"]
+opt-level = 3
+
+[profile.release.package."crc32fast"]
+opt-level = 3
+
+[profile.release.package."zlib-rs"]
+opt-level = 3
+
+[profile.release.package."miniz_oxide"]
+opt-level = 3
+
+[profile.release.package."flate2"]
+opt-level = 3
+
+[profile.release.package."lzma-rust2"]
+opt-level = 3
+
+[profile.release.package."aes"]
+opt-level = 3
+
+[profile.release.package."aescrypt-rs"]
+opt-level = 3
+
+[profile.release.package."lz4_flex"]
+opt-level = 3
+
+[profile.release.package."brotli"]
+opt-level = 3
+
+[profile.release.package."brotli-decompressor"]
+opt-level = 3
+
+[profile.release.package."encoding_rs"]
+opt-level = 3
+
+[profile.release.package."zune-jpeg"]
+opt-level = 3
+
+[profile.release.package."png"]
+opt-level = 3
+
+[profile.release.package."serde_json"]
+opt-level = 3
+
+[profile.release.package."image"]
+opt-level = 3
+
+[profile.release.package."image-webp"]
+opt-level = 3
+
+[profile.release.package."gif"]
+opt-level = 3
+
+[profile.release.package."tiff"]
+opt-level = 3
+
+[profile.release.package."weezl"]
+opt-level = 3
+
+[profile.release.package."fdeflate"]
+opt-level = 3
+
+[profile.release.package."zune-core"]
+opt-level = 3
+
+[profile.release.package."zip"]
+opt-level = 3
+
+[profile.release.package."memchr"]
+opt-level = 3
+
+[profile.release.package."indexmap"]
+opt-level = 3
+
+[profile.release.package."serde_core"]
+opt-level = 3

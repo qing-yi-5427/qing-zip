@@ -13,6 +13,7 @@ def bind_dependencies():
  for parent in {a.cli.resolve().parent,a.old_cli.resolve().parent}:
   helper=parent/'obz-worker.exe'
   if helper.exists():files.add(helper)
+  if (parent/'qing_zip_app.dll').is_file():files.add(parent/'qing_zip_app.dll')
   runtime=parent/'runtime'
   if runtime.exists():files.update(x for x in runtime.rglob('*') if x.is_file())
   manifest_file=parent/'freeze-manifest.json'

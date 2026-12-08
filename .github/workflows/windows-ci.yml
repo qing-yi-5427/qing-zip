@@ -236,6 +236,12 @@ jobs:
       - name: Build hardened desktop and portable package
         shell: pwsh
         run: |
+          python -m pip install --disable-pip-version-check Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/test-slim-resources.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/test-slim-python-runtime.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $build = ./scripts/build-hardened.ps1
           python scripts/package.py --binary-directory $build.BinaryDirectory --output-directory dist/x64
           exit $LASTEXITCODE

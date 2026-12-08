@@ -41,6 +41,8 @@ jobs:
           $actual = (git -C product rev-parse HEAD).Trim()
           if ($actual -ne $env:PRODUCT_COMMIT) { throw 'Source mismatch' }
           $actual | Set-Content evidence/product-source.txt
+          python -m pip install --disable-pip-version-check Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $build = & ./product/scripts/build-hardened.ps1 -TargetDirectory (Join-Path $env:RUNNER_TEMP 'gui-hardened')
           $build | ConvertTo-Json | Set-Content evidence/build-paths.json
           python product/scripts/package.py --binary-directory $build.BinaryDirectory --output-directory product/dist/gui-efficiency

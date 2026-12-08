@@ -107,7 +107,11 @@ try {
     $build = Get-Content -LiteralPath $builds[0].FullName -Raw | ConvertFrom-Json
     if ($build.target -ne 'x86_64-pc-windows-msvc') { throw 'Unexpected artifact target' }
     $context.binaries = [ordered]@{}
-    foreach ($name in @('obz.exe', 'obz-worker.exe', 'obz-gui.exe')) {
+    $imageNames = @('obz.exe', 'obz-worker.exe', 'obz-gui.exe')
+    if ('qing_zip_app.dll' -in $build.binaries.name -or (Test-Path -LiteralPath (Join-Path $stage 'qing_zip_app.dll'))) {
+        $imageNames += 'qing_zip_app.dll'
+    }
+    foreach ($name in $imageNames) {
         $entry = @($build.binaries | Where-Object name -ceq $name)
         $packagedName = if ($name -eq 'obz-gui.exe') { 'qing-zip.exe' } else { $name }
         $digest = (Get-FileHash -LiteralPath (Join-Path $stage $packagedName)).Hash.ToLowerInvariant()

@@ -48,6 +48,8 @@ jobs:
           $inputDir = Join-Path $env:RUNNER_TEMP 'qz-retired-input'
           $buildDir = Join-Path $env:RUNNER_TEMP 'qz-retired-build'
           $dist = Join-Path $env:RUNNER_TEMP 'qz-retired-dist'
+          python -m pip install --disable-pip-version-check Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/build.ps1 -NsisPath (Join-Path $inputDir 'nsis-3.13/makensis.exe') -TargetDirectory $buildDir -OutputDirectory $dist
           if ($LASTEXITCODE) { throw 'Candidate build failed' }
           Copy-Item (Join-Path $buildDir 'x86_64-pc-windows-msvc/release/hardened-build.json') evidence/hardened-build.json
@@ -57,8 +59,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $inputDir = Join-Path $env:RUNNER_TEMP 'qz-retired-input'
           $dist = Join-Path $env:RUNNER_TEMP 'qz-retired-dist'
-          python -m pip install Pillow==11.3.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = (Get-Content obz-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
           python scripts/check-nsis-retired-hosted.py --old-setup (Join-Path $inputDir 'qing-zip-0.12.20-setup.exe') --old-portable (Join-Path $inputDir 'qing-zip-0.12.20-portable.zip') --candidate-setup (Join-Path $dist "qing-zip-$version-setup.exe") --candidate-stage (Join-Path $dist "qing-zip-$version-portable") --out evidence/retired
           exit $LASTEXITCODE

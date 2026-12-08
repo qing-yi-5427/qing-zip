@@ -7,17 +7,8 @@ from pathlib import Path
 
 from audit_pe_security import hardened_issues, imports, inspect, needs_private_runtime
 from x64_runtime import x64_runtime_files
-
-
-# Historical notice collection also matched compressed LICENSE fixtures and
-# Windows LicenseProtection source. These pinned trees contain no notices;
-# each crate's real root licenses remain included.
-NON_NOTICE_TREES = {
-    "licenses/rust/unarc-rs-0.8.0/tests",
-    "licenses/rust/windows-0.62.2/src",
-    "licenses/rust/windows-sys-0.59.0/src",
-    "licenses/rust/windows-sys-0.61.2/src",
-}
+from slim_python_runtime import stage_python_runtime
+from slim_resources import NON_NOTICE_TREES, ZPAQ_SOURCE_FILES, stage_resources
 
 
 def main():
@@ -45,14 +36,18 @@ def main():
                (root / "SECURITY.md", "SECURITY.md"),
                (root / "LICENSE", "LICENSE"),
                (root / "docs/deep-extraction.md", "docs/deep-extraction.md")]
+    if args.architecture == "x64":
+        sources.insert(3, (binaries / "qing_zip_app.dll", "qing_zip_app.dll"))
     for source, _ in sources:
         if not source.is_file():
             raise SystemExit(f"Missing package input: {source}")
     # Recheck the exact binaries even for direct invocations. There is no
     # fallback to the old ordinary target/release output directory.
-    for source, _ in sources[:3]:
+    for source, _ in sources:
+        if source.suffix.lower() not in (".dll", ".exe"):
+            continue
         problems = hardened_issues(inspect(source), expected_machine="0xaa64" if args.architecture == "arm64" else "0x8664")
-        # No private CRT or WebView loader is shipped beside the three authored
+        # No private CRT or WebView loader is shipped beside the authored
         # executables. Detect accidental links on build machines that have them.
         problems.extend(f"unbundled import {dll}" for dll in imports(source) if needs_private_runtime(dll))
         if problems:
@@ -97,13 +92,17 @@ def main():
         return ignored
     if args.architecture == "arm64":
         shutil.copytree(runtime_source, stage / "runtime")
+        for name in ("licenses", "assets"):
+            shutil.copytree(root / name, stage / name, ignore=ignore_resources)
     else:
         for relative in x64_files:
+            if relative.parts[0] == "python" or relative in ZPAQ_SOURCE_FILES:
+                continue
             target = stage / "runtime" / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(runtime_source / relative, target)
-    for name in ("licenses", "assets"):
-        shutil.copytree(root / name, stage / name, ignore=ignore_resources)
+        stage_python_runtime(runtime_source / "python", stage / "runtime/python")
+        stage_resources(root, stage)
     # This dependency has a local owned-output extension. Ship the original
     # license and modification provenance without touching generated user notices.
     modified_crate = root / "obz-rs/vendor/lzma-rust2"

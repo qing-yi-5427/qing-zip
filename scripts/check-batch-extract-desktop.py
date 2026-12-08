@@ -311,6 +311,9 @@ def main():
         else:
             receipt["binaries_sha256"] = {path.name: digest(path) for path in
                                           (exe, exe.with_name("obz.exe"), exe.with_name("obz-worker.exe"))}
+            shared = exe.with_name("qing_zip_app.dll")
+            if shared.is_file():
+                receipt["binaries_sha256"][shared.name] = digest(shared)
         for name in ("mixed", "stop") if args.case == "both" else (args.case,):
             result = receipt["cases"][name] = {}
             temporary = tempfile.TemporaryDirectory(prefix="qing-zip-batch-", dir=scratch)

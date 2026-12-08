@@ -1,7 +1,7 @@
 import ctypes, pathlib, subprocess, os, tempfile, random, hashlib, json, struct, argparse
 ap=argparse.ArgumentParser();ap.add_argument('--cli',type=pathlib.Path,required=True);ap.add_argument('--workspace',type=pathlib.Path,required=True);a=ap.parse_args();cli=a.cli.resolve(strict=True);out=pathlib.Path(tempfile.mkdtemp(prefix='direct-reparse-',dir=a.workspace.resolve(strict=True)))
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
-deps=[pathlib.Path(__file__).resolve(),cli,cli.with_name('obz-worker.exe'),*list((cli.parent/'runtime').rglob('*'))];bound={str(p):sha(p) for p in deps if p.is_file()}
+deps=[pathlib.Path(__file__).resolve(),cli,cli.with_name('obz-worker.exe'),cli.with_name('qing_zip_app.dll'),*list((cli.parent/'runtime').rglob('*'))];bound={str(p):sha(p) for p in deps if p.is_file()}
 k=ctypes.WinDLL('kernel32',use_last_error=True);k.CreateFileW.argtypes=[ctypes.c_wchar_p,ctypes.c_uint32,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32,ctypes.c_uint32,ctypes.c_void_p];k.CreateFileW.restype=ctypes.c_void_p;k.CloseHandle.argtypes=[ctypes.c_void_p];k.DeviceIoControl.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32,ctypes.POINTER(ctypes.c_uint32),ctypes.c_void_p]
 ancestor=out/'ancestor';source=ancestor/'source';source.mkdir(parents=True);target=out/'replacement';target.mkdir();(target/'source').mkdir();(target/'source'/'intruder').write_bytes(b'must not be archived')
 data=random.Random(33).randbytes(8*1024*1024);file=source/'data.bin';file.write_bytes(data);expected=hashlib.sha256(data).hexdigest();dest=out/'result.7z'

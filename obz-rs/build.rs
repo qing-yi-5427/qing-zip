@@ -5,8 +5,17 @@ fn main() {
         return;
     }
     println!("cargo:rustc-cfg=nana_selected_worker");
-    cc::Build::new()
-        .cpp(true)
+    if std::env::var_os("CARGO_FEATURE_SHARED_APP").is_some() {
+        // The shared image also imports TaskDialogIndirect from comctl32 v6.
+        println!("cargo:rustc-link-arg-bin=obz=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=obz=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
+    }
+    let mut native = cc::Build::new();
+    // Rust application size tuning must not reduce native decoder throughput.
+    if std::env::var("PROFILE").as_deref() == Ok("release") {
+        native.opt_level(3);
+    }
+    native.cpp(true)
         .include("native/nana/vendor/SevenZip/CPP")
         .files([
             "native/nana/bridge.cpp",

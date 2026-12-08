@@ -1,5 +1,6 @@
 //! qing-zip core library: PE / 7z / setup-package / ZIP handling.
 
+pub mod cli;
 pub mod pe;
 pub mod setup;
 pub mod sevenz;

@@ -69,7 +69,7 @@ fn stage_cancellation_helpers(root: &Path) {
         for index in 0..portable.len() {
             let mut file = portable.by_index(index).unwrap();
             let name = file.name().expect("Invalid portable member name");
-            let required = matches!(name.as_ref(), "obz.exe" | "obz-worker.exe")
+            let required = matches!(name.as_ref(), "obz.exe" | "obz-worker.exe" | "qing_zip_app.dll")
                 || name.starts_with("runtime/nanazip/");
             if file.is_dir() || !required {
                 continue;

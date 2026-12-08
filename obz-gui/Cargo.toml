@@ -1,9 +1,18 @@
 [package]
 name = "obz-gui"
-version = "0.12.28"
+version = "0.12.29"
 edition = "2021"
 description = "qing-zip desktop archiver (Tauri)"
 license = "MIT"
+
+[lib]
+name = "qing_zip_app"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+shared-app = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

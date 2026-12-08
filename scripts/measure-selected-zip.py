@@ -92,6 +92,8 @@ def main():
         binaries["candidate"] = args.candidate.resolve(strict=True)
     report = {"profile": args.profile, "binaries": {
         key: {"cli_sha256": sha256(path.read_bytes()),
+              "shared_app_sha256": (sha256(path.with_name("qing_zip_app.dll").read_bytes())
+                                    if path.with_name("qing_zip_app.dll").is_file() else None),
               "worker_sha256": sha256(path.with_name("obz-worker.exe").read_bytes())}
         for key, path in binaries.items()
     }, "cases": []}

@@ -105,14 +105,14 @@ def main():
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument("--package", type=Path)
     parser.add_argument("--hardening", type=Path)
-    parser.add_argument("--staged-sha256", nargs=3)
+    parser.add_argument("--staged-sha256", nargs="+", metavar="SHA256", help="GUI CLI worker [shared DLL], in that order")
     args = parser.parse_args()
     if args.hosted and (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT"),
                         os.environ.get("RUNNER_OS"), os.environ.get("RUNNER_ARCH")) != (
                             "true", "github-hosted", "Windows", "X64"):
         parser.error("--hosted requires a disposable GitHub-hosted Windows x64 runner")
     if bool(args.staged_sha256) == bool(args.package and args.hardening):
-        parser.error("provide a ZIP and hardening receipt, or all three staged binary hashes")
+        parser.error("provide a ZIP and hardening receipt, or all staged binary hashes")
     args.exe = args.exe.resolve(strict=True)
     args.out.mkdir(parents=True, exist_ok=False)
     fixture = tempfile.TemporaryDirectory(prefix="qz-r9-same-", dir=args.fixtures_in)

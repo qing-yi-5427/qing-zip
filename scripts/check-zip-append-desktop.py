@@ -93,7 +93,7 @@ def main():
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--package', type=Path)
     parser.add_argument('--hardening', type=Path)
-    parser.add_argument('--staged-sha256', nargs=3, metavar=('GUI', 'CLI', 'WORKER'))
+    parser.add_argument("--staged-sha256", nargs="+", metavar="SHA256", help="GUI CLI worker [shared DLL], in that order")
     args = parser.parse_args()
     if not args.staged_sha256 and (not args.hardening or not args.package):
         parser.error('Supply staged hashes, or both the exact portable package and its hardening receipt')

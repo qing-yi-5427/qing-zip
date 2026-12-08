@@ -2028,6 +2028,13 @@ fn path_key(path: &Path) -> String {
 fn expected_tree<'a>(
     entries: impl IntoIterator<Item = &'a Entry>,
 ) -> Result<BTreeMap<String, (bool, u64)>, String> {
+    inspect_tree(entries, |_, _| {})
+}
+
+fn inspect_tree<'a>(
+    entries: impl IntoIterator<Item = &'a Entry>,
+    mut visit: impl FnMut(&'a Entry, &Path),
+) -> Result<BTreeMap<String, (bool, u64)>, String> {
     let mut tree = BTreeMap::new();
     for e in entries {
         let rel = validate_name(&e.name)?;
@@ -2049,6 +2056,7 @@ fn expected_tree<'a>(
                 return Err("archive file is also a directory".into());
             }
         }
+        visit(e, &rel);
     }
     Ok(tree)
 }
@@ -6414,10 +6422,16 @@ fn preview_raw(path: &str, name: &str, opts: &EngineOptions, limit: u64) -> Resu
     let path_abs = absolute(path)?;
     let mut source = crate::engine_stream::pin(&path_abs)?;
     let (list, payload_source) = list_raw_with_source(path, opts, &mut source)?;
-    let e = list.into_iter()
-        .find(|entry| !entry.is_dir && validate_name(&entry.name).is_ok_and(|path| path == requested))
-        .ok_or("preview entry not found")?;
-    read_preview_entry(&path_abs, &e, &payload_source, opts, limit, false, false).map(|(bytes, _)| bytes)
+    // Engine listings have already rejected duplicate mapped names in
+    // validate_listing_member. A literal match is therefore unambiguous.
+    // Preserve mapped-name lookup for aliases and other directory sources.
+    let exact = if matches!(payload_source, PayloadSource::Engine) {
+        list.iter().find(|entry| !entry.is_dir && entry.name == name)
+    } else { None };
+    let e = exact.or_else(|| list.iter().find(|entry| {
+        !entry.is_dir && validate_name(&entry.name).is_ok_and(|path| path == requested)
+    })).ok_or("preview entry not found")?;
+    read_preview_entry(&path_abs, e, &payload_source, opts, limit, false, false).map(|(bytes, _)| bytes)
 }
 
 fn read_preview_entry(
@@ -6520,14 +6534,15 @@ pub fn with_preview_batch<T>(
         let typed_zip = zip && extension.eq_ignore_ascii_case("zip") && direct_preview_zip(&mut source)?;
         let perform = || {
             let (entries, payload_source) = list_raw_with_source(source_path, opts, &mut source)?;
-            expected_tree(&entries)?;
             let requested: HashSet<_> = names.iter().filter_map(|name| validate_name(name).ok()).collect();
-            let members: HashMap<_, _> = entries.iter().filter(|entry| !entry.is_dir)
-                .filter_map(|entry| {
-                    let name = validate_name(&entry.name).ok()?;
-                    requested.contains(&name).then_some((name, entry))
-                })
-                .collect();
+            let mut members = HashMap::new();
+            // Reuse the validated path, but finish checking every entry and
+            // implicit parent before the first preview read.
+            inspect_tree(&entries, |entry, rel| {
+                if !entry.is_dir && requested.contains(rel) {
+                    members.insert(rel.to_owned(), entry);
+                }
+            })?;
             read(&mut |name, limit, prefix| {
                 if limit == 0 || limit > 32 * 1024 * 1024 {
                     return Err("invalid archive preview limit".into());
@@ -6574,6 +6589,39 @@ mod bounded_preview_tests {
         assert!(preview_limited(path, "nested/@notes [1].txt", opts, 4).unwrap_err().contains("limit"));
         assert_eq!(preview_limited(path, "empty.txt", opts, 1).unwrap(), b"");
         assert!(preview_limited(path, "nested/not-present.txt", opts, 5).unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn preview_resolves_mapped_names_and_rejects_late_conflicts_before_reading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let opts = &EngineOptions::default();
+        for conflict in [false, true] {
+            let path = tmp.path().join(format!("mapped-{conflict}.zip"));
+            let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+            let config = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("nested/pic.txt", config).unwrap();
+            zip.write_all(b"pic").unwrap();
+            if conflict {
+                zip.start_file("nested", config).unwrap();
+            }
+            zip.finish().unwrap();
+            let path = path.to_str().unwrap();
+            let name = r"nested\.\pic.txt";
+            if !conflict {
+                assert_eq!(preview_limited(path, name, opts, 3).unwrap(), b"pic");
+            }
+            let result = with_preview_batch(path, &[name], opts, |read| {
+                assert!(!conflict);
+                assert_eq!(read(name, 3, false)?, (b"pic".to_vec(), false));
+                Ok(())
+            });
+            if conflict {
+                assert!(result.unwrap_err().contains("conflicting archive paths"));
+            } else {
+                assert!(matches!(result, Ok(Some(()))), "{result:?}");
+            }
+        }
     }
 
     #[test]

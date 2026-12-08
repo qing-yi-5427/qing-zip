@@ -144,6 +144,8 @@ def inspect_zip64(path, expected):
 
 def binary_hashes(cli, manifest, build):
     binaries = (cli.name, "obz-worker.exe")
+    if cli.with_name("qing_zip_app.dll").is_file():
+        binaries += ("qing_zip_app.dll",)
     if manifest is None:
         return {name: checksum(cli.parent / name) for name in binaries}
     require(build["inner_portable_sha256"] == manifest["portable_sha256"],

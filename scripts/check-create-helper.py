@@ -5,11 +5,13 @@ ap.add_argument('--cli',type=Path,required=True);ap.add_argument('--old-cli',typ
 a=ap.parse_args();BIN=a.cli.resolve(strict=True).parent;OLDCLI=a.old_cli.resolve(strict=True);OLDHELPER=a.old_helper.resolve(strict=True)
 OUT=Path(tempfile.mkdtemp(prefix='create-helper-proof-',dir=a.workspace.resolve(strict=True)))
 PKG=OUT/'package';PKG.mkdir();shutil.copy2(BIN/'obz.exe',PKG/'obz.exe');shutil.copytree(BIN/'runtime',PKG/'runtime')
+APP='qing_zip_app.dll'
+if (BIN/APP).is_file():shutil.copy2(BIN/APP,PKG/APP)
 NEW=OUT/'new-helper.exe';shutil.copy2(BIN/'obz-worker.exe',NEW)
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 src=OUT/'source';src.mkdir()
 for i in range(2050):(src/f'{i:04}.txt').write_bytes((f'content{i}'*10).encode())
-report={'passed':False,'cli_sha256':sha(PKG/'obz.exe'),'script_sha256':sha(Path(__file__)),'old_cli_sha256':sha(OLDCLI),'helper_sha256':sha(NEW),'old_helper_sha256':sha(OLDHELPER),'rows':[]}
+report={'passed':False,'app_sha256':sha(BIN/APP) if (BIN/APP).is_file() else None,'old_app_sha256':sha(OLDCLI.with_name(APP)) if OLDCLI.with_name(APP).is_file() else None,'cli_sha256':sha(PKG/'obz.exe'),'script_sha256':sha(Path(__file__)),'old_cli_sha256':sha(OLDCLI),'helper_sha256':sha(NEW),'old_helper_sha256':sha(OLDHELPER),'rows':[]}
 def save():(OUT/'receipt.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
 def run(cmd,**kw):return subprocess.run([str(x) for x in cmd],capture_output=True,timeout=90,**kw)
 # Actual published helper, not a reconstructed stub, must decline the new entry cleanly.
@@ -44,6 +46,7 @@ for mode in ['new','missing','old','version','caps','unknown','nonce','longack',
  save();print(mode,'passed',flush=True)
 # Old parent continues using its original create entry despite a new helper beside it.
 shutil.copy2(NEW,PKG/'obz-worker.exe');shutil.copy2(OLDCLI,PKG/'obz.exe')
+if OLDCLI.with_name(APP).is_file():shutil.copy2(OLDCLI.with_name(APP),PKG/APP)
 p=run([PKG/'obz.exe','create',OUT/'old-parent.zip',src,'--format','zip','--threads','4']);assert p.returncode==0,p.stderr
 report['old_parent_new_helper_create']=True
 # Its full-worker extraction path is unchanged by adding the create entry.

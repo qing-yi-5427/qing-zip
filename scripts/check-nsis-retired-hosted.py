@@ -20,6 +20,12 @@ SAME_BYTES = "licenses/rust/url-2.5.8/LICENSE-MIT"
 SAME_NAME = "runtime/zpaq/zpaq64.exe"
 CHANGED_AFTER_PREVIEW = "licenses/rust/form_urlencoded-1.2.2/LICENSE-MIT"
 LOCKED_AFTER_PREVIEW = "licenses/7zip-26.05/License.txt"
+# Only the ten original legacy choices belong in the v0.12.20 dialog.
+# Check *all* other old-only files for preservation after upgrade and uninstall.
+DIALOG_FILES = MOVE | {MODIFIED, SAME_BYTES, SAME_NAME, CHANGED_AFTER_PREVIEW,
+                       LOCKED_AFTER_PREVIEW, "licenses/python-3.14.9/LICENSE-ACEFILE.md",
+                       "licenses/rust/url-2.5.8/LICENSE-APACHE",
+                       "licenses/rust/form_urlencoded-1.2.2/LICENSE-APACHE"}
 FIRST_FILE, RECOVERY_EDIT, RESULTS = 200, 102, 103
 
 
@@ -313,7 +319,7 @@ def exercise(args, old, runner_temp, mode, shipped, manifest, report):
         if mode == "quiet":
             old.run([args.candidate_setup, "/S", f"/D={inst}"], root)
         else:
-            interactive_setup(args.candidate_setup, root, inst, mode, manifest, traces, args.out, edit_after_preview)
+            interactive_setup(args.candidate_setup, root, inst, mode, DIALOG_FILES, traces, args.out, edit_after_preview)
         old.installed_version(current, inst)
         old.check(all(old.sha(inst / name) == digest for name, digest in shipped.items()), "candidate file hash mismatch")
         if mode != "quiet":
@@ -323,7 +329,7 @@ def exercise(args, old, runner_temp, mode, shipped, manifest, report):
         old.check(len(recoveries) == bool(selected), "unexpected recovery directory count")
         if selected:
             offered = set(next(d["candidates"] for d in traces if d["dialog"] == "offer"))
-            old.check(offered == set(manifest) - {MODIFIED, SAME_NAME} and SAME_BYTES in offered,
+            old.check(offered == DIALOG_FILES - {MODIFIED, SAME_NAME} and SAME_BYTES in offered,
                       "candidate list included modified or excluded byte-identical unclaimed files")
             result = next((d for d in traces if d["dialog"] == "summary"), None)
             old.check(result is not None and result["moved"] == sorted(MOVE)
@@ -354,7 +360,7 @@ def exercise(args, old, runner_temp, mode, shipped, manifest, report):
         old.check(old.sha(output / source.name) == old.sha(source) and old.sha(archive) == archive_sha, "original archive changed")
         if selected:
             repeat = report.setdefault("repeat_dialogs", [])
-            interactive_setup(args.candidate_setup, root, inst, "repeat", manifest, repeat, args.out)
+            interactive_setup(args.candidate_setup, root, inst, "repeat", DIALOG_FILES, repeat, args.out)
             old.installed_version(current, inst)
             old.check(all(d["dialog"] == "setup" for d in repeat), "repeat unexpectedly offered old file migration")
             old.check(set(recovery_parent.glob("qing-zip-v0.12.20-Recovery-*")) == before_recoveries | set(recoveries), "repeat created a new recovery path")
@@ -407,7 +413,7 @@ def main():
         with zipfile.ZipFile(args.old_portable) as prior:
             manifest = {name: old.hashlib.sha256(prior.read(name)).hexdigest()
                         for name in prior.namelist() if not name.endswith("/") and name not in shipped}
-        old.check(len(manifest) == 10 and MOVE | {MODIFIED, SAME_BYTES, SAME_NAME, CHANGED_AFTER_PREVIEW, LOCKED_AFTER_PREVIEW} <= set(manifest),
+        old.check(len(DIALOG_FILES) == 10 and DIALOG_FILES <= set(manifest),
                   "unexpected official retired inventory")
         for mode in ("quiet", "decline", "selected"):
             case = report["cases"][mode] = {}

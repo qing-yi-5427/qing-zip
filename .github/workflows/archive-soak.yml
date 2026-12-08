@@ -35,6 +35,8 @@ jobs:
           $ErrorActionPreference='Stop'
           python scripts/verify-runtime.py
           if ($LASTEXITCODE) { throw 'Runtime provenance failed' }
+          python -m pip install --disable-pip-version-check Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $build = ./scripts/build-hardened.ps1
           python scripts/package.py --binary-directory $build.BinaryDirectory --output-directory dist/soak
           if ($LASTEXITCODE) { throw 'Portable package failed' }

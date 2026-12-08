@@ -12,7 +12,7 @@ NanaZip 7.0.1882.0: the x64 Core DLL is modified for ZIP AES password compatibil
 Corresponding source: the qing-zip engine-sources release asset includes the official source, local patch and build instructions; upstream: https://github.com/M2Team/NanaZip/tree/7.0.1882.0
 Original NanaZip code is MIT; bundled 7-Zip, ZS and third-party code retain their own licenses.
 
-CPython embedded 3.14.9 and acefile notices: python-3.14.10/.
+CPython embedded 3.14.10 and acefile notices: python-3.14.10/.
 ZPAQ 7.15 modified helper notices: zpaq-7.15/. Full corresponding source in runtime/zpaq/.
 The authored disc_worker.py decoder does not bundle or execute the researched daa2iso/PEA binaries.
 Vendored unarc-rs includes its original license and LICENSE-ACEFILE.md BSD notice.

@@ -325,7 +325,7 @@ def main():
         parser.add_argument(f"--{field}", type=Path, required=True)
     parser.add_argument("--package", type=Path)
     parser.add_argument("--hardening", type=Path)
-    parser.add_argument("--staged-sha256", nargs=3)
+    parser.add_argument("--staged-sha256", nargs="+", metavar="SHA256", help="GUI CLI worker [shared DLL], in that order")
     parser.add_argument("--source", required=True)
     parser.add_argument("--scenario", choices=("fresh", "resumed", "timing", "last", "partial"), default="fresh")
     parser.add_argument("--expect-recovery", action="store_true")
@@ -334,7 +334,7 @@ def main():
         parser.error("last and partial scenarios require a journal-aware candidate")
     args.exe = args.exe.resolve(strict=True)
     if bool(args.staged_sha256) == bool(args.package and args.hardening):
-        parser.error("provide a ZIP and hardening receipt, or the three staged binary hashes")
+        parser.error("provide a ZIP and hardening receipt, or the staged binary hashes")
     args.out.mkdir(parents=True, exist_ok=False)
     owner = tempfile.TemporaryDirectory(prefix="batch-crash-", dir=args.fixtures_in)
     try:

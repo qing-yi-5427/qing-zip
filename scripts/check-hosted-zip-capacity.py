@@ -404,6 +404,9 @@ def main():
         work.mkdir()
         cli = job / "stage/obz.exe"
         report.update(cli_sha256=sha(cli), worker_sha256=sha(job / "stage/obz-worker.exe"))
+        shared = cli.with_name("qing_zip_app.dll")
+        if shared.is_file():
+            report.update(shared_app_sha256=sha(shared))
         env = dict(os.environ)
         for variable, name in (("TEMP", "tmp"), ("TMP", "tmp"), ("LOCALAPPDATA", "local"), ("APPDATA", "roaming")):
             owned = work / name

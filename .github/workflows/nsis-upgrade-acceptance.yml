@@ -56,6 +56,8 @@ jobs:
           if (!(Test-Path -LiteralPath $nsis)) { throw 'Pinned NSIS executable missing' }
           $buildDir=Join-Path $env:RUNNER_TEMP 'qz-nsis-build'
           $dist=Join-Path $env:RUNNER_TEMP 'qz-nsis-dist'
+          python -m pip install --disable-pip-version-check Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/build.ps1 -NsisPath $nsis -TargetDirectory $buildDir -OutputDirectory $dist
           if ($LASTEXITCODE) { throw 'Candidate build failed' }
           Copy-Item (Join-Path $buildDir 'x86_64-pc-windows-msvc/release/hardened-build.json') evidence/hardened-build.json

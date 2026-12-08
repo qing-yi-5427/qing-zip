@@ -65,6 +65,15 @@ pub fn member_path(name: &str) -> Result<PathBuf, String> {
         if part.is_empty() || part == "." || part == ".." || part.chars().any(char::is_control) {
             return Err(format!("unsafe archive path: {}", name.replace('\\', "/")));
         }
+        // Most components can be appended verbatim. Keep every path and
+        // device check, and allocate a replacement only when mapping is needed.
+        if !part.ends_with(['.', ' '])
+            && !part.bytes().any(|c| matches!(c, b'<' | b'>' | b':' | b'"' | b'|' | b'?' | b'*'))
+            && !is_device_name(part)
+        {
+            path.push(part);
+            continue;
+        }
         let mut mapped: String = part.chars()
             .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
             .collect();
@@ -78,6 +87,21 @@ pub fn member_path(name: &str) -> Result<PathBuf, String> {
         path.push(mapped);
     }
     Ok(path)
+}
+
+#[test]
+fn member_paths_preserve_mapping_and_rejection() {
+    for (name, expected) in [
+        ("folder/read me.txt", "read me.txt"), ("folder/文件.txt", "文件.txt"),
+        ("folder/CON.txt", "_CON.txt"), ("folder/Lpt¹.log", "_Lpt¹.log"),
+        ("folder/prn", "_prn"), ("folder/CONOUT$", "_CONOUT$"),
+        ("folder/a<>:\"|?*z", "a_______z"), ("folder/end. ", "end__"),
+    ] {
+        assert_eq!(member_path(name).unwrap(), Path::new("folder").join(expected));
+    }
+    for name in ["", "/x", "C:x", "x//y", "x/./y", "x/../y", "x/\u{7f}", "x/\u{85}"] {
+        assert!(member_path(name).is_err(), "{name}");
+    }
 }
 
 fn check_links(path: &Path) -> Result<(), String> {

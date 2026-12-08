@@ -365,7 +365,7 @@ def main():
         parser.add_argument(f"--{field}", required=True, type=Path)
     parser.add_argument("--package", type=Path)
     parser.add_argument("--hardening", type=Path)
-    parser.add_argument("--staged-sha256", nargs=3, metavar=("GUI_SHA", "CLI_SHA", "WORKER_SHA"))
+    parser.add_argument("--staged-sha256", nargs="+", metavar="SHA256", help="GUI CLI worker [shared DLL], in that order")
     parser.add_argument("--source", required=True)
     parser.add_argument("--hosted", action="store_true")
     modes = parser.add_mutually_exclusive_group()
@@ -378,7 +378,7 @@ def main():
     args.hosted_sessions = 0
     args.exe = args.exe.resolve(strict=True)
     if bool(args.staged_sha256) == bool(args.package and args.hardening):
-        parser.error("provide a ZIP and hardening receipt, or all three staged binary hashes")
+        parser.error("provide a ZIP and hardening receipt, or all staged binary hashes")
     args.out.mkdir(parents=True, exist_ok=False)
     fixture = tempfile.TemporaryDirectory(prefix="batch-resume-", dir=args.fixtures_in)
     try:

@@ -37,6 +37,7 @@ $rustFlags = @(
     '-C', 'link-arg=/NXCOMPAT'
 )
 $peMachine = '0x8664'
+$shared = $Target -eq 'x86_64-pc-windows-msvc'
 if ($Target -eq 'aarch64-pc-windows-msvc') {
     $peMachine = '0xaa64'
     # CET shadow stacks are an x86/x64 PE capability.
@@ -69,9 +70,18 @@ try {
     # A real TOML file also avoids Windows PowerShell 5.1 stripping embedded
     # quotes when an inline array is passed to a native cargo.exe command.
     [IO.Directory]::CreateDirectory($TargetDirectory) | Out-Null
-    [IO.File]::WriteAllText($configPath, "[target.$Target]`nrustflags=$flagArray`n", [Text.UTF8Encoding]::new($false))
+    $config = "[target.$Target]`nrustflags=$flagArray`n"
+    if ($shared) {
+        $config += Get-Content -LiteralPath (Join-Path $PSScriptRoot 'x64-release.toml') -Raw
+    }
+    [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
     foreach ($manifest in @('obz-rs/Cargo.toml', 'obz-gui/Cargo.toml')) {
-        Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + @('build', '--release', '--bins') + $targetArguments + @('--manifest-path', $manifest)) -Failure "Hardened build failed: $manifest"
+        $release = @('build', '--release', '--bins')
+        if ($shared) {
+            $release += @('--features', 'shared-app')
+            if ($manifest -eq 'obz-gui/Cargo.toml') { $release += '--lib' }
+        }
+        Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + $release + $targetArguments + @('--manifest-path', $manifest)) -Failure "Hardened build failed: $manifest"
     }
     if ($RunTests) {
         $frontendTests = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'obz-gui/tests') -Filter '*.cjs' -File | Sort-Object Name | ForEach-Object FullName)
@@ -96,7 +106,10 @@ try {
     $corePath = Join-Path $binaryDirectory 'obz.exe'
     $workerPath = Join-Path $binaryDirectory 'obz-worker.exe'
     $guiPath = Join-Path $binaryDirectory 'obz-gui.exe'
-    Invoke-HardenedNative -Command $PythonPath -Arguments @((Join-Path $PSScriptRoot 'audit_pe_security.py'), '--require-hardened', '--expect-machine', $peMachine, '--output', $auditPath, $corePath, $workerPath, $guiPath) -Failure 'Authored executable PE mitigation gate failed'
+    $images = @($corePath, $workerPath, $guiPath)
+    if ($shared) { $images += Join-Path $binaryDirectory 'qing_zip_app.dll' }
+    $audit = @((Join-Path $PSScriptRoot 'audit_pe_security.py'), '--require-hardened', '--expect-machine', $peMachine, '--output', $auditPath)
+    Invoke-HardenedNative -Command $PythonPath -Arguments ($audit + $images) -Failure 'Authored PE mitigation gate failed'
     # Build evidence does not assert identical coverage for prebuilt dependencies
     # or active hardware enforcement on the current computer.
     $receiptPath = Join-Path $binaryDirectory 'hardened-build.json'
@@ -108,10 +121,10 @@ try {
         audit = $auditPath
         tests_run = [bool]$RunTests
         frontend_tests_run = [bool]$RunTests
-        binaries = @($corePath, $workerPath, $guiPath | ForEach-Object {
+        binaries = @($images | ForEach-Object {
             [ordered]@{ name = [IO.Path]::GetFileName($_); sha256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() }
         })
-        coverage = 'Authored CLI, archive worker and GUI PE metadata; third-party runtimes unchanged; hardware enforcement not asserted.'
+        coverage = 'All authored release images including the shared app when present. The audit covers PE metadata only.'
     }
     $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $receiptPath -Encoding UTF8
     [pscustomobject]@{

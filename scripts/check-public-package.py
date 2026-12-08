@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -51,6 +52,27 @@ def check_locked_destination(cli, work, archive, output, source_bytes, contents)
         raise RuntimeError(f"Retrying {archive.suffix} extraction after unlocking did not preserve the archive and restore the member")
 
 
+def check_shared_launcher(cli, work):
+    # Even with a working application on PATH and in the current directory,
+    # a detached launcher must not bind to it or accept the wrong sibling.
+    detached = work / "detached"
+    detached.mkdir()
+    launcher = detached / cli.name
+    shutil.copy2(cli, launcher)
+    for case in ("missing", "wrong export"):
+        if case == "wrong export":
+            shutil.copy2(Path(os.environ["SystemRoot"]) / "System32/version.dll",
+                         detached / "qing_zip_app.dll")
+        result = subprocess.run(
+            [launcher, "--help"], cwd=cli.parent, stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=15,
+            env={**os.environ, "PATH": str(cli.parent) + os.pathsep + os.environ["PATH"]},
+        )
+        if result.returncode != 1 or result.stdout or b"qing_zip_app.dll" not in result.stderr:
+            raise RuntimeError(f"Unexpected shared launcher behavior for {case}")
+    print("Shared launcher: missing and incompatible siblings rejected")
+
+
 def smoke(portable):
     with tempfile.TemporaryDirectory(prefix="qing-zip-package-test-") as directory:
         work = Path(directory).resolve()
@@ -58,7 +80,8 @@ def smoke(portable):
         with zipfile.ZipFile(portable) as package:
             entries = {Path(name) for name in package.namelist()}
             required = {
-                Path("qing-zip.exe"), Path("obz.exe"), Path("obz-worker.exe"),
+                Path("qing-zip.exe"), Path("obz.exe"), Path("obz-worker.exe"), Path("qing_zip_app.dll"),
+                Path("licenses/rust-notices.zip"), Path("runtime/zpaq/sources.zip"),
                 Path("docs/deep-extraction.md"), Path("licenses/THIRD-PARTY-NOTICES.txt"),
                 Path("runtime/python/python.exe"), Path("runtime/python/provenance.json"),
                 Path("runtime/7zip/7z.dll"), Path("runtime/nanazip/NanaZip.Core.dll"),
@@ -67,6 +90,7 @@ def smoke(portable):
                 raise RuntimeError(f"Incomplete portable package: {required - entries}")
             package.extractall(app)
         cli = app / "obz.exe"
+        check_shared_launcher(cli, work)
         sample = work / "交付 样本.txt"
         contents = b"qing-zip release round trip\n" * 64
         sample.write_bytes(contents)

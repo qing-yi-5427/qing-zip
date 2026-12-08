@@ -1,6 +1,6 @@
 [package]
 name = "obz-rs"
-version = "0.12.28"
+version = "0.12.29"
 edition = "2021"
 description = "qing-zip native toolkit: packages and archives"
 license = "MIT"
@@ -61,3 +61,4 @@ opt-level = 2
 
 [features]
 output-phase-profile = []
+shared-app = []
