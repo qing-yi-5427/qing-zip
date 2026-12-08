@@ -339,7 +339,15 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             let projection = r.allow_unencrypted_projection && r.options.password.is_none();
             if r.smart {
                 let archive = std::path::Path::new(&r.path);
-                let (files, layout) = if archive.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("rar"))
+                // A complete 7z can use the extraction manifest to plan the
+                // layout too. Keep split inputs and misleading names on the
+                // general dispatcher, with the same source pinned through use.
+                let seven_zip = if archive.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("7z")) {
+                    std::path::absolute(archive).ok()
+                        .and_then(|path| crate::engine_stream::pin(&path).ok())
+                        .filter(|pin| engine::standalone_7z_source(pin).unwrap_or(false))
+                } else { None };
+                let (files, layout) = if (seven_zip.is_some() || archive.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("rar")))
                     && archive.is_file()
                     && (restricted || crate::installer::recognize(&r.path)?.is_none())
                 {

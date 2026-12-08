@@ -1620,7 +1620,16 @@ impl CheckedDirectories {
     }
 
     fn create_dirs(&mut self, path: &Path) -> Result<(), String> {
-        for component in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let components = path.ancestors().collect::<Vec<_>>();
+        // check() walks the full chain root-first, including fresh checks of
+        // shared handles. Start at the first unpinned component or the leaf
+        // instead of querying the same retained prefix once per ancestor.
+        let mut pending = components.as_slice();
+        while let [rest @ .., parent] = pending {
+            if rest.is_empty() || !self.pinned(parent) { break; }
+            pending = rest;
+        }
+        for &component in pending.iter().rev() {
             self.check(component)?;
             if self.pinned(component) {
                 continue;

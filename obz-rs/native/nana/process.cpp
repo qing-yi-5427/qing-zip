@@ -39,7 +39,7 @@ static DWORD spawn_archive_worker(const wchar_t *exe, const wchar_t *archive, DW
     }
     Handle child_in, parent_in, child_out, parent_out, child_err;
     if (!CreatePipe(&child_in.value, &parent_in.value, nullptr, 0) ||
-        !CreatePipe(&parent_out.value, &child_out.value, nullptr, archive || mode == 4 ? 64 * 1024 : 0)) return GetLastError();
+        !CreatePipe(&parent_out.value, &child_out.value, nullptr, archive || mode == 3 || mode == 4 ? 64 * 1024 : 0)) return GetLastError();
     SECURITY_ATTRIBUTES inheritable{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     child_err.value = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   &inheritable, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);

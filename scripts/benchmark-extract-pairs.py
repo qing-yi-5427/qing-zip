@@ -1,0 +1,252 @@
+"""Compare two obz.exe builds on ordinary files, including process startup and exit.
+
+Generate a reusable, disposable corpus with --prepare-only --corpus DIR --sevenzip
+7z.exe [--rar Rar.exe]. To reuse it pass --corpus DIR --base OLD --candidate NEW
+--receipt RESULT.json. Without --corpus all generated files are temporary.
+Use --smart to include layout planning. Requires Python 3.11 or newer.
+Opt into --cases project.zip,project.7z,project.rar to test the public source
+snapshot (requires the Git object below, including in a shallow checkout).
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+import zipfile
+
+
+CASES = ("small.zip", "small.7z", "small.rar", "mixed.zip", "mixed.7z",
+         "mixed-solid.7z", "mixed.rar", "single.zip", "single.7z", "single.rar",
+         "large.zip", "large.7z", "large.rar")
+PROJECT_CASES = ("project.zip", "project.7z", "project.rar")
+PROJECT_COMMIT = "997f2c57f1109f87be671ded722e34452bd3aa05"
+PROJECT_PATHS = ("obz-rs/src", "obz-rs/vendor", "obz-gui/src", "obz-gui/frontend",
+                 "docs", "assets", "runtime/nanazip")
+
+
+def family(name):
+    return name.split(".")[0].split("-")[0]
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def payloads(group):
+    rng = random.Random(78219)
+    if group == "project":
+        snapshot = subprocess.check_output(
+            ["git", "archive", "--format=zip", PROJECT_COMMIT, *PROJECT_PATHS],
+            cwd=Path(__file__).resolve().parents[1], timeout=60)
+        with zipfile.ZipFile(io.BytesIO(snapshot)) as archive:
+            for member in archive.infolist():
+                if not member.is_dir():
+                    yield "payload/" + member.filename, archive.read(member)
+    elif group == "small":
+        for i in range(1500):
+            line = f"item={i:04} action=extract result=ok value=ordinary-text\n".encode()
+            n = (1 + i % 5) * 1024
+            yield f"payload/d{i % 48:02}/item-{i:04}.txt", (line * (n // len(line) + 1))[:n]
+        yield "payload/empty.txt", b""
+    else:
+        count, blocks = {"mixed": (16, 64), "single": (1, 512), "large": (32, 128)}[group]
+        for i in range(count):
+            data = bytearray()
+            for j in range(blocks):
+                line = f"record={i:03}/{j:04} status=OK operation=extract user=example\n".encode()
+                data.extend((line * (40960 // len(line) + 1))[:40960])
+                data.extend(rng.randbytes(24576))
+            yield f"payload/part-{i:02}.bin", data
+
+
+def reference(group, source=None):
+    files = {}
+    for name, data in payloads(group):
+        if source is not None:
+            path = source / name
+            if not path.resolve().is_relative_to(source):
+                raise ValueError("Invalid corpus member")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        files[name] = [len(data), hashlib.sha256(data).hexdigest()]
+    return files
+
+
+def run(command, cwd):
+    env = dict(os.environ, TEMP=str(cwd), TMP=str(cwd), APPDATA=str(cwd), LOCALAPPDATA=str(cwd))
+    env.pop("OPEN_ARCHIVE_PROFILE", None)
+    start = time.perf_counter_ns()
+    child = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=300,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    elapsed = (time.perf_counter_ns() - start) / 1e6
+    if child.returncode:
+        tail = (child.stdout + child.stderr)[-1800:].decode(errors="replace")
+        raise RuntimeError(f"{command[0]} exited with {child.returncode}: {tail}")
+    return round(elapsed, 3)
+
+
+def archive_info(path):
+    with path.open("rb") as stream:
+        magic = stream.read(8)
+    signatures = {".zip": b"PK\x03\x04", ".7z": b"7z\xbc\xaf\x27\x1c",
+                  ".rar": b"Rar!\x1a\x07\x01\x00"}
+    if not magic.startswith(signatures[path.suffix]):
+        raise ValueError(f"Unexpected archive format: {path.name}")
+    return {"packed_bytes": path.stat().st_size, "sha256": sha(path)}
+
+
+def prepare(args, cases, corpus, scratch):
+    corpus.mkdir(exist_ok=True)
+    if any(corpus.iterdir()):
+        raise ValueError("Preparing a corpus requires a new or empty directory")
+    archives, trees = {}, {}
+    for group in dict.fromkeys(map(family, cases)):
+        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+            source = Path(folder)
+            trees[group] = reference(group, source)
+            for name in cases:
+                if family(name) != group:
+                    continue
+                archive = scratch / name
+                if name == "project.zip":
+                    run([args.sevenzip, "a", "-tzip", "-mx=5", "-mmt=2", archive, "payload"], source)
+                elif name.endswith(".zip"):
+                    with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                        for relative in trees[group]:
+                            z.write(source / relative, relative)
+                elif name.endswith(".7z"):
+                    solid = "-ms=off" if name in ("mixed.7z", "large.7z") else "-ms=on"
+                    level = "-mx=5" if group == "project" else "-mx=3"
+                    run([args.sevenzip, "a", "-t7z", level, "-mmt=2", solid,
+                         archive, "payload"], source)
+                else:
+                    run([args.rar, "a", "-cfg-", "-idq", "-m3", "-mt2", "-s-",
+                         archive, "payload"], source)
+                archives[name] = archive_info(archive)
+                with archive.open("rb") as src, (corpus / name).open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+                archive.unlink()
+                print(f"Prepared {name}", flush=True)
+    with (corpus / "manifest.json").open("x", encoding="utf-8") as stream:
+        json.dump({"version": 1, "archives": archives, "trees": trees}, stream, sort_keys=True)
+
+
+def load_corpus(corpus):
+    manifest = json.loads((corpus / "manifest.json").read_text(encoding="utf-8"))
+    archives, trees = manifest["archives"], manifest["trees"]
+    if (manifest["version"] != 1 or not archives or not set(archives) <= set(CASES + PROJECT_CASES)
+            or set(trees) != set(map(family, archives))
+            or {p.name for p in corpus.iterdir()} != set(archives) | {"manifest.json"}):
+        raise ValueError("Invalid corpus manifest or unexpected directory contents")
+    for group, files in trees.items():
+        if files != reference(group):
+            raise ValueError(f"Unexpected reference tree for {group}")
+    for name, metadata in archives.items():
+        if metadata != archive_info(corpus / name):
+            raise ValueError(f"Archive does not match manifest: {name}")
+    return archives, trees
+
+
+def measure(name, corpus, scratch, binaries, rounds, metadata, expected, smart):
+    archive = corpus / name
+    directories = {p.as_posix() for path in expected for p in Path(path).parents if p != Path(".")}
+    pairs = []
+    for i in range(rounds + 1):
+        pair = {}
+        for role in (("base", "candidate") if i % 2 == 0 else ("candidate", "base")):
+            with tempfile.TemporaryDirectory(dir=scratch) as folder:
+                root = Path(folder)
+                output = root / "out"
+                command = [binaries[role], "extract", archive, output]
+                if smart:
+                    command.append("--smart")
+                pair[role] = run(command, root)
+                if smart:
+                    if {p.name for p in output.iterdir()} != {archive.stem}:
+                        raise RuntimeError(f"{name}: unexpected smart extraction layout")
+                    output /= archive.stem
+                files, dirs = {}, set()
+                for path in output.rglob("*"):
+                    key = path.relative_to(output).as_posix()
+                    if path.is_dir():
+                        dirs.add(key)
+                    else:
+                        files[key] = [path.stat().st_size, sha(path)]
+                if files != expected or dirs != directories or archive_info(archive) != metadata:
+                    raise RuntimeError(f"{name} {role} round {i}: source or output mismatch")
+        pairs.append(pair)
+    warmup = pairs.pop(0)
+    medians = {role: statistics.median(pair[role] for pair in pairs) for role in binaries}
+    speedup = medians["base"] / medians["candidate"]
+    print(f"{name}: {medians['base']:.3f} -> {medians['candidate']:.3f} ms ({speedup:.3f}x)",
+          flush=True)
+    return {**metadata, "files": len(expected), "directories": len(directories),
+            "output_bytes": sum(item[0] for item in expected.values()),
+            "tree_sha256": hashlib.sha256(json.dumps(expected, sort_keys=True).encode()).hexdigest(),
+            "warmup_ms": warmup, "pairs_ms": pairs, "medians_ms": medians, "speedup": speedup}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("base", "candidate", "sevenzip", "rar", "work-dir"):
+        parser.add_argument("--" + option, type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--cases", type=lambda names: [n.strip() for n in names.split(",")])
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--smart", action="store_true")
+    parser.add_argument("--corpus", type=lambda path: Path(path).resolve())
+    args = parser.parse_args()
+    if args.prepare_only and not args.corpus:
+        parser.error("--prepare-only requires --corpus")
+    if not args.prepare_only and not (args.base and args.candidate and args.receipt):
+        parser.error("--base, --candidate and --receipt are required for measurement")
+    if args.rounds < 1 or (args.receipt and args.receipt.exists()):
+        parser.error("Use positive --rounds and a new --receipt path")
+    if args.cases and (not set(args.cases) <= set(CASES + PROJECT_CASES) or len(set(args.cases)) != len(args.cases)):
+        parser.error("Select distinct cases from " + ", ".join(CASES + PROJECT_CASES))
+    with tempfile.TemporaryDirectory(prefix="qz-pairs-", dir=args.work_dir) as folder:
+        scratch = Path(folder).resolve()
+        corpus = args.corpus or scratch / "corpus"
+        if args.prepare_only or not args.corpus:
+            cases = args.cases or [n for n in CASES if args.rar or not n.endswith(".rar")]
+            if "project.zip" in cases and not args.sevenzip:
+                parser.error("Missing --sevenzip for project.zip")
+            for ext, tool in ((".7z", args.sevenzip), (".rar", args.rar)):
+                if not tool and any(n.endswith(ext) for n in cases):
+                    parser.error(f"Missing archiver for {ext}")
+            prepare(args, cases, corpus, scratch)
+        archives, trees = load_corpus(corpus)
+        if args.prepare_only:
+            return
+        cases = args.cases or [n for n in CASES + PROJECT_CASES if n in archives]
+        if not set(cases) <= set(archives):
+            parser.error("Requested cases missing from corpus")
+        binaries = {"base": args.base, "candidate": args.candidate}
+        report = {"platform": platform.platform(), "rounds": args.rounds, "smart": args.smart,
+                  "binaries": {role: sha(path) for role, path in binaries.items()},
+                  "workers": {role: sha(path.with_name("obz-worker.exe"))
+                              for role, path in binaries.items() if path.with_name("obz-worker.exe").is_file()},
+                  "timing": "CLI launch to exit, new output directory, SHA-256 checks outside timer",
+                  "order": "base first for warmup, then alternate first role after each pair",
+                  "cases": {}}
+        for name in cases:
+            report["cases"][name] = measure(name, corpus, scratch, binaries, args.rounds,
+                                            archives[name], trees[family(name)], args.smart)
+        with args.receipt.open("x", encoding="utf-8") as stream:
+            json.dump(report, stream, indent=2)
+
+
+if __name__ == "__main__":
+    main()

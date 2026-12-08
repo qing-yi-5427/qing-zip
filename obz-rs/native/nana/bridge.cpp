@@ -11,6 +11,7 @@
 #include "7zip/PropID.h"
 #include "bridge_contract.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <cwchar>
@@ -19,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -137,7 +139,6 @@ struct Shared {
   std::mutex ledger;
   std::atomic<uint64_t> decoded{0}, selected_bytes{0}, total{0};
   std::atomic<uint32_t> item_errors{0}, block_errors{0}, streams_open{0};
-  uint32_t current = NONE;
   bool reuse = false, direct = false;
   explicit Shared(std::shared_ptr<OperationStatus> s) : operation(std::move(s)), host(operation->host) {}
   HRESULT check() const { return operation->check(); }
@@ -388,8 +389,27 @@ public:
 class ExtractCallback final : public IArchiveExtractCallback, public IArchiveExtractCallbackMessage2, public ICryptoGetTextPassword {
   std::atomic<ULONG> refs_{1};
   std::shared_ptr<Shared> state_;
+  // Each handler owns its callback sequence. Item ownership, byte accounting
+  // and sticky errors still belong to the one full-archive ledger.
+  uint32_t current_ = NONE;
+  const std::vector<UInt32> subset_;
+  uint64_t expected_ = 0;
 public:
-  explicit ExtractCallback(std::shared_ptr<Shared> s) : state_(std::move(s)) {}
+  explicit ExtractCallback(std::shared_ptr<Shared> s, std::vector<UInt32> subset = {})
+      : state_(std::move(s)), subset_(std::move(subset)) {
+    if (subset_.empty()) expected_ = state_->total.load();
+    else for (auto i : subset_) expected_ += state_->items[i].value.size;
+  }
+  void extract_subset(IInArchive *archive) {
+    if (subset_.empty()) fail("empty decoder partition");
+    exact(archive->Extract(subset_.data(), UInt32(subset_.size()), 0, this), "partition extraction failed");
+    std::lock_guard<std::mutex> lock(state_->ledger);
+    if (current_ != NONE) fail("unfinished decoder partition");
+    for (auto i : subset_)
+      if (!state_->done[i] || state_->bytes[i] != state_->items[i].value.size)
+        fail("incomplete decoder partition");
+  }
+  bool idle() const { return current_ == NONE; }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **p) noexcept override {
     if (!p) return E_POINTER; *p = nullptr;
     if (iid == IID_IUnknown || iid == IID_IProgress || iid == IID_IArchiveExtractCallback)
@@ -407,7 +427,7 @@ public:
     return state_->operation->provide_password(out);
   }
   HRESULT STDMETHODCALLTYPE SetTotal(UInt64 total) noexcept override {
-    if (state_->reuse ? total > state_->total.load() : total != state_->total.load()) { state_->record(E_FAIL); return E_FAIL; }
+    if (state_->reuse ? total > expected_ : total != expected_) { state_->record(E_FAIL); return E_FAIL; }
     return state_->check();
   }
   HRESULT STDMETHODCALLTYPE SetCompleted(const UInt64 *) noexcept override {
@@ -422,8 +442,9 @@ public:
       {
         std::lock_guard<std::mutex> lock(state_->ledger);
         if (index >= state_->items.size() || (mode != NArchive::NExtract::NAskMode::kExtract && !(state_->reuse && mode==NArchive::NExtract::NAskMode::kSkip && !state_->selected[index])) ||
-            state_->current != NONE || state_->gotten[index]) return E_FAIL;
-        state_->gotten[index] = 1; state_->current = index;
+            current_ != NONE || state_->gotten[index] ||
+            (!subset_.empty() && !std::binary_search(subset_.begin(), subset_.end(), index))) return E_FAIL;
+        state_->gotten[index] = 1; current_ = index;
       }
       if (state_->items[index].value.is_dir || (state_->reuse && mode==NArchive::NExtract::NAskMode::kSkip)) return S_OK;
       bool disk = state_->selected[index] != 0;
@@ -445,7 +466,7 @@ public:
     HRESULT hr = boundary([&]() -> HRESULT {
       exact(state_->check(), "cancelled");
       std::lock_guard<std::mutex> lock(state_->ledger);
-      uint32_t i = state_->current;
+      uint32_t i = current_;
       exact(state_->operation->observe(21, i, mode), "trace failure");
       if (i == NONE || state_->prepared[i] || (mode != NArchive::NExtract::NAskMode::kExtract && !(state_->reuse && mode==NArchive::NExtract::NAskMode::kSkip && !state_->selected[i]))) return E_FAIL;
       state_->prepared[i] = 1; return S_OK;
@@ -455,7 +476,7 @@ public:
   HRESULT STDMETHODCALLTYPE SetOperationResult(Int32 result) noexcept override {
     HRESULT hr = boundary([&]() -> HRESULT {
       std::lock_guard<std::mutex> lock(state_->ledger);
-      uint32_t i = state_->current;
+      uint32_t i = current_;
       if (i == NONE || !state_->prepared[i] || state_->done[i]) return E_FAIL;
       if (result != NArchive::NExtract::NOperationResult::kOK) {
         exact(state_->operation->observe(22, i, 0, result), "trace failure");
@@ -463,7 +484,7 @@ public:
       }
       if ((!state_->reuse || state_->selected[i]) && state_->bytes[i] != state_->items[i].value.size) return E_FAIL;
       exact(state_->operation->observe(22, i, 0, result), "trace failure");
-      state_->done[i] = 1; state_->current = NONE;
+      state_->done[i] = 1; current_ = NONE;
       return state_->check();
     });
     state_->record(hr); return hr;
@@ -541,6 +562,15 @@ struct Runtime {
     }
     fail("required official handler unavailable");
   }
+  void single_handler(uint32_t mode, IInArchive **out) {
+    switch (mode) {
+      case 1: return handler(L"7z", "7z", out);
+      case 2: return handler(L"zip", "zip", out);
+      case 3: return handler(L"Rar5", "Rar5", out);
+      case 4: return handler(L"Rar", "Rar", out);
+      default: fail("invalid single handler mode");
+    }
+  }
 };
 
 // Use the same bounded, exact machine reader as the parent. Recheck on both
@@ -605,7 +635,8 @@ static_assert(!verification_method(L"LZMA2:" L"111111111111111111111111111111111
 static_assert(!verification_method(L"AES-256 Deflate Extra", true, true));
 static_assert(!verification_method(L"BCJ2 LZMA2:19 7zAES:19", false, false));
 void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t single_mode = 0,
-              bool verification = false, const VolumeMap *rar = nullptr, bool direct = false) {
+              bool verification = false, const VolumeMap *rar = nullptr, bool direct = false,
+              const Shared *approved = nullptr, bool allow_bcj = false) {
   // Only the new single-archive fast path declines wrappers/tails. The original
   // listing and complete decoder retain authority over their compatibility;
   // no output handle has been requested. Split and post-decode health stay strict.
@@ -641,10 +672,12 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   { Variant v; exact(arc->GetArchiveProperty(kpidSolid, &v.v), "archive solid flag");
     solid = boolean(v.v, single_mode == 2 || rar); }
   UInt32 n = 0; exact(arc->GetNumberOfItems(&n), "manifest item count");
+  if (approved && (solid || n != approved->items.size())) fail("decoder layout changed");
   if (!n && single_mode && !verification) throw UnsupportedLayout{"empty single archive"};
   if (direct && n > QZ_RAR_LIST_MAX_ITEMS) throw UnsupportedLayout{"direct manifest size limit"};
   if ((!n && !verification) || (!direct && n > MAX_ITEMS)) fail("manifest size limit");
-  state.items.reserve(n); uint64_t name_units = 0, total = 0;
+  if (!approved) state.items.reserve(n);
+  uint64_t name_units = 0, total = 0;
   const uint64_t name_limit = direct ? 32ull * 1024 * 1024 : MAX_MANIFEST_UNITS;
   for (UInt32 i = 0; i < n; ++i) {
     exact(state.check(), "cancelled");
@@ -703,7 +736,12 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
         has_compressed = true;
       } else if (item.value.size && !state.operation->password.empty() && !verification && !direct) fail("mixed encrypted item layout");
       else if (method == L"Copy") has_copy = true;
-      else if (single_lzma_coder(method)) has_compressed = true;
+      // The ordinary full-archive worker can also let the same official
+      // handler reverse the x86 filter 7-Zip uses for application bundles.
+      // Keep the split, selected, encrypted and multi-stream BCJ2 paths unchanged.
+      else if (single_lzma_coder(method) ||
+               (allow_bcj && single_mode == 1 && method.starts_with(L"BCJ ") &&
+                single_lzma_coder(std::wstring_view(method).substr(4)))) has_compressed = true;
       else if (item.value.size || !method.empty()) {
         if (single_mode) throw UnsupportedLayout{"unsupported 7z method"};
         fail("unexpected 7z item method");
@@ -723,12 +761,20 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
     { Variant v; exact(arc->GetProperty(i, kpidATime, &v.v), "item access time"); item.value.atime = time_value(v.v); }
     { Variant v; exact(arc->GetProperty(i, kpidMTime, &v.v), "item modification time"); item.value.mtime = time_value(v.v); }
     if (item.value.size > UINT64_MAX - total) fail("total size overflow"); total += item.value.size;
-    state.items.push_back(std::move(item));
+    if (approved) {
+      const auto &original = approved->items[i];
+      const auto &a = original.value, &b = item.value;
+      if (original.name != item.name || a.size != b.size || a.is_dir != b.is_dir ||
+          a.attrs_present != b.attrs_present || a.attrs != b.attrs || a.encrypted != b.encrypted ||
+          a.crc_present != b.crc_present || a.crc != b.crc)
+        fail("decoder manifest changed");
+    } else state.items.push_back(std::move(item));
   }
   // Only positive layout identifications may defer to the existing decoder.
   // Decide before the manifest ACK, granting output handles, or extracting.
   if (!rar && !verification && ((solid && !has_compressed) || (has_copy && has_compressed)))
     throw UnsupportedLayout{"unsupported 7z method combination"};
+  if (approved) return; // No second manifest ACK or output capability.
   state.total = total;
   state.gotten.resize(n); state.prepared.resize(n); state.done.resize(n); state.bytes.resize(n);
   std::vector<QzSelectedItem> values; values.reserve(n);
@@ -743,10 +789,149 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   if (!any && !verification) fail("no requested archive entries matched");
   state.selected.assign(acknowledgement.begin(), acknowledgement.end()); // Host never saw this storage.
 }
+
+constexpr uint64_t mib = 1024 * 1024;
+
+// These are eligibility checks only. Unknown size spellings, large dictionaries
+// and dependency-bearing layouts keep the one original handler.
+constexpr bool bounded_dictionary(std::wstring_view size) {
+  if (size.empty() || size.size() > 6) return false;
+  unsigned limit = 26; // Unsuffixed values are log2(bytes).
+  if (size.back() == L'k' || size.back() == L'K') { limit = 65536; size.remove_suffix(1); }
+  else if (size.back() == L'm' || size.back() == L'M') { limit = 64; size.remove_suffix(1); }
+  unsigned value = 0;
+  for (auto ch : size) {
+    if (ch < L'0' || ch > L'9') return false;
+    value = value * 10 + unsigned(ch - L'0');
+  }
+  return value && value <= limit;
+}
+static_assert(bounded_dictionary(L"24") && bounded_dictionary(L"64M") && bounded_dictionary(L"768k"));
+static_assert(!bounded_dictionary(L"27") && !bounded_dictionary(L"128m") && !bounded_dictionary(L"1G"));
+
+uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode) {
+  if (state.items.size() > 4096 || state.total.load() < 8 * mib) return 0;
+  uint32_t large = 0;
+  size_t names = 0;
+  for (size_t i = 0; i < state.items.size(); ++i) {
+    const auto &item = state.items[i];
+    names += item.name.size();
+    if (!state.selected[i] || item.value.encrypted || names > mib) return 0;
+    if (item.value.size >= mib / 2) ++large;
+  }
+  if (large < 3) return 0;
+  MEMORYSTATUSEX memory{sizeof(MEMORYSTATUSEX)};
+  if (!GlobalMemoryStatusEx(&memory)) return 0;
+  // Reserve room for codec scratch space and classic RAR's additional PPM
+  // model. Never schedule a parallel group against more than 1/8 of free RAM.
+  const uint64_t per_decoder = (mode == 2 ? 32 : mode == 4 ? 384 : 128) * mib;
+  const auto lanes = static_cast<uint32_t>(std::min<uint64_t>({
+      large, QZ_MAX_DIRECT_LANES, std::thread::hardware_concurrency(), memory.ullAvailPhys / 8 / per_decoder}));
+  if (lanes < 3) return 0;
+  if (mode == 2) return lanes; // The direct ZIP manifest admits only Store and Deflate.
+  Variant solid;
+  if (arc->GetArchiveProperty(kpidSolid, &solid.v) != S_OK ||
+      solid.v.vt != VT_BOOL || solid.v.boolVal != VARIANT_FALSE) return 0;
+  std::vector<uint8_t> blocks(state.items.size());
+  for (UInt32 i = 0; i < state.items.size(); ++i) {
+    exact(state.check(), "cancelled");
+    const auto &item = state.items[i].value;
+    if (item.is_dir) continue;
+    if (mode == 1) {
+      Variant block;
+      if (arc->GetProperty(i, kpidBlock, &block.v) != S_OK) return 0;
+      if (block.v.vt == VT_EMPTY && item.size == 0) continue;
+      if (block.v.vt != VT_UI4 && block.v.vt != VT_UI8) return 0;
+      auto id = number(block.v);
+      if (id >= blocks.size() || blocks[size_t(id)]++) return 0;
+    } else {
+      Variant dependent, copy;
+      if (arc->GetProperty(i, kpidSolid, &dependent.v) != S_OK ||
+          dependent.v.vt != VT_BOOL || dependent.v.boolVal != VARIANT_FALSE ||
+          arc->GetProperty(i, kpidCopyLink, &copy.v) != S_OK || copy.v.vt != VT_EMPTY) return 0;
+    }
+    if (!item.size) continue;
+    Variant value;
+    if (arc->GetProperty(i, kpidMethod, &value.v) != S_OK || value.v.vt != VT_BSTR) return 0;
+    auto method = text(value.v);
+    if (mode == 1 && method == L"Copy") continue;
+    // 7z: LZMA2:24 or LZMA:12m. RAR: m3:22 or v6:m3:2M.
+    auto colon = method.rfind(L':');
+    if (colon == method.npos || !bounded_dictionary(std::wstring_view(method).substr(colon + 1))) return 0;
+  }
+  return lanes;
+}
+
+void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
+                      const std::shared_ptr<Shared> &state, uint32_t mode, uint32_t lanes) {
+  const bool rar = mode >= 3;
+  struct Decoder {
+    Ref<IInStream> stream;
+    Ref<IArchiveOpenCallback> open;
+    Ref<IInArchive> archive;
+    std::vector<UInt32> indices;
+    uint64_t size = 0;
+  };
+  std::array<Decoder, QZ_MAX_DIRECT_LANES> decoders;
+  // Independent handlers/cursors, all reading the same immutable pinned source.
+  // Recheck each fresh handler before any of them requests an output file.
+  for (uint32_t i = 1; i < lanes; ++i) {
+    auto &d = decoders[i];
+    exact(state->check(), "cancelled");
+    runtime.single_handler(mode, d.archive.put());
+    *d.stream.put() = new VolumeStream(state->operation, 0, map.sizes[0]);
+    *d.open.put() = new OpenCallback(map, rar, true, rar);
+    const UInt64 start = 0;
+    exact(d.archive->Open(d.stream.get(), &start, d.open.get()), "partition archive Open failed");
+    Shared check(state->operation);
+    try {
+      manifest(d.archive.get(), check, map.total, mode, false, rar ? &map : nullptr, true, state.get(), true);
+    } catch (const UnsupportedLayout &) {
+      fail("decoder layout changed after manifest approval");
+    }
+  }
+  // Longest members first balances uneven sizes. The SDK requires the final
+  // index list for each Extract call in ascending order, including directories.
+  std::vector<UInt32> order;
+  for (UInt32 i = 0; i < state->items.size(); ++i) order.push_back(i);
+  std::sort(order.begin(), order.end(), [&](UInt32 a, UInt32 b) {
+    return state->items[a].value.size > state->items[b].value.size;
+  });
+  for (auto index : order) {
+    auto &d = *std::min_element(decoders.begin(), decoders.begin() + lanes,
+        [](const Decoder &a, const Decoder &b) { return a.size < b.size; });
+    d.indices.push_back(index);
+    d.size += state->items[index].value.size;
+  }
+  exact(state->operation->observe(QZ_TRACE_DIRECT_LANES, NONE, 0, 0, lanes), "parallel decoder trace failed");
+  auto run = [&](uint32_t lane) {
+    state->operation->call([&]() -> HRESULT {
+      auto &d = decoders[lane];
+      auto *archive = lane ? d.archive.get() : first;
+      std::sort(d.indices.begin(), d.indices.end());
+      Ref<ExtractCallback> callback(new ExtractCallback(state, std::move(d.indices)));
+      callback->extract_subset(archive);
+      archive_health(archive);
+      if (lane) exact(archive->Close(), "partition archive Close failed");
+      return state->check();
+    });
+  };
+  // Join even on thread creation failure. The outer operation validates the
+  // complete ledger and closes the original handler only after all joins.
+  std::vector<std::jthread> threads;
+  threads.reserve(lanes - 1);
+  try {
+    for (uint32_t i = 1; i < lanes; ++i) threads.emplace_back(run, i);
+  } catch (...) {
+    state->record(E_FAIL); // Stop any already-running partitions before joining.
+    throw;
+  }
+  run(0);
+}
 void reason(QzSelectedReceipt &r, const char *s) { strncpy_s(r.reason, sizeof(r.reason), s, _TRUNCATE); }
 } // namespace
 
-static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelectedReceipt *receipt, const wchar_t *password, uint32_t units, uint32_t thread_limit, bool verification = false, uint32_t cp_present = 0, uint32_t codepage = 0, bool reuse = false, bool direct = false) {
+static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelectedReceipt *receipt, const wchar_t *password, uint32_t units, uint32_t thread_limit, bool verification = false, uint32_t cp_present = 0, uint32_t codepage = 0, bool reuse = false, bool direct = false, bool parallel = false) {
   if (!receipt) return E_POINTER;
   *receipt = {}; receipt->outcome = QZ_SELECTED_FAILED; receipt->result = E_FAIL;
   std::shared_ptr<OperationStatus> operation;
@@ -766,7 +951,6 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     if (units > 32767 || (units && !password)) fail("invalid password frame length");
     operation = std::make_shared<OperationStatus>(host, units ? std::wstring_view(password, units) : std::wstring_view{});
     const bool rar = direct && (request->reserved == 3 || request->reserved == 4);
-    const bool rar5 = request->reserved == 3;
     VolumeMap map = rar ? VolumeMap(request->volumes, request->volume_count, operation)
                         : VolumeMap(*request, operation); // Own names/sizes.
     if (effective_policy_or_unknown()) {
@@ -790,8 +974,7 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     UInt64 start = 0;
     if (request->reserved) {
       if (units && !verification && !direct) throw UnsupportedLayout{"password on single archive"};
-      runtime.handler(rar ? (rar5 ? L"Rar5" : L"Rar") : request->reserved == 1 ? L"7z" : L"zip",
-                      rar ? (rar5 ? "Rar5" : "Rar") : request->reserved == 1 ? "7z" : "zip", inner.put());
+      runtime.single_handler(request->reserved, inner.put());
       if (thread_limit || cp_present) {
         Ref<ISetProperties> properties;
         exact(inner->QueryInterface(IID_ISetProperties, reinterpret_cast<void **>(properties.put())), "decoder thread property interface");
@@ -821,16 +1004,24 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     state = std::make_shared<Shared>(operation);
     state->reuse=reuse; state->direct=direct;
     if(reuse && (verification || request->reserved || units)) fail("invalid reuse configuration");
-    manifest(inner.get(), *state, map.total, request->reserved, verification, rar ? &map : nullptr, direct);
+    manifest(inner.get(), *state, map.total, request->reserved, verification, rar ? &map : nullptr, direct,
+             nullptr, direct && parallel && !units && map.sizes.size() == 1);
     exact(state->check(), "cancelled");
     exact(host.prepare_private_tree(host.context), "private selected directory preparation");
-    Ref<IArchiveExtractCallback> callback(new ExtractCallback(state));
+    const auto lanes = parallel && direct && !thread_limit && !units && request->reserved && map.sizes.size() == 1
+        ? decoder_count(inner.get(), *state, request->reserved) : 0;
     std::vector<UInt32> indices;
-    if(reuse){for(UInt32 i=0;i<state->selected.size();++i)if(state->selected[i])indices.push_back(i);if(indices.empty())fail("empty reuse selection");}
-    exact(inner->Extract(reuse ? indices.data() : nullptr, reuse ? UInt32(indices.size()) : UINT32_MAX, 0, callback.get()), "official extraction failed");
+    if (lanes) {
+      extract_parallel(runtime, inner.get(), map, state, request->reserved, lanes);
+    } else {
+      Ref<ExtractCallback> callback(new ExtractCallback(state));
+      if(reuse){for(UInt32 i=0;i<state->selected.size();++i)if(state->selected[i])indices.push_back(i);if(indices.empty())fail("empty reuse selection");}
+      exact(inner->Extract(reuse ? indices.data() : nullptr, reuse ? UInt32(indices.size()) : UINT32_MAX, 0, callback.get()), "official extraction failed");
+      if (!callback->idle()) fail("unfinished archive operation");
+    }
     exact(state->check(), "source callback failed or cancelled");
     archive_health(inner.get());
-    if (state->current != NONE || state->streams_open.load() || state->item_errors.load() || state->block_errors.load() ||
+    if (state->streams_open.load() || state->item_errors.load() || state->block_errors.load() ||
         (!reuse && (state->decoded.load() != state->total.load() || std::find(state->done.begin(), state->done.end(), 0) != state->done.end())))
       fail("incomplete all-item completion ledger");
     if(reuse) for(UInt32 i:indices) if(!state->done[i] || state->bytes[i]!=state->items[i].value.size) fail("incomplete selected completion ledger");
@@ -876,8 +1067,8 @@ extern "C" HRESULT __stdcall qz_extract_single_with_threads(const QzSelectedRequ
 }
 
 extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *request,
-    QzSelectedReceipt *receipt, uint32_t threads, const wchar_t *password, uint32_t units) {
-  return extract_selected_impl(request, receipt, password, units, threads, false, 0, 0, false, true);
+    QzSelectedReceipt *receipt, uint32_t threads, const wchar_t *password, uint32_t units, uint32_t parallel) {
+  return extract_selected_impl(request, receipt, password, units, threads, false, 0, 0, false, true, parallel == 1);
 }
 
 extern "C" HRESULT __stdcall qz_extract_selected(const QzSelectedRequest *request, QzSelectedReceipt *receipt) {

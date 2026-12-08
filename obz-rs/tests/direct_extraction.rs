@@ -198,3 +198,228 @@ fn corrupt_unselected_payload_rolls_back_earlier_output_and_preserves_existing_f
     );
     assert_eq!(fs::read(source).unwrap(), original);
 }
+
+#[test]
+fn direct_batch_mixed_sizes_and_late_crc_failure_preserve_existing_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("mixed.zip");
+
+    // Hit the item cap first, then the frame byte cap. Interleave a handle-based
+    // output with inline members and leave a partial batch for the final flush.
+    let mut zip = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.add_directory("nested/", stored).unwrap();
+    let small = |i: usize| vec![(i % 251) as u8; if i < 256 { 137 + i } else { 64 * 1024 }];
+    let large = vec![0xb3; 600 * 1024];
+    for i in 0..292 {
+        if i == 260 {
+            zip.start_file("large.bin", stored).unwrap();
+            zip.write_all(&large).unwrap();
+        }
+        zip.start_file(format!("nested/item-{i:03}.bin"), stored)
+            .unwrap();
+        zip.write_all(&small(i)).unwrap();
+    }
+    zip.start_file("empty.bin", stored).unwrap();
+    zip.start_file("tail.txt", stored).unwrap();
+    let tail = b"last stored member for the CRC test";
+    zip.write_all(tail).unwrap();
+    drop(zip.finish().unwrap());
+
+    let mut original = fs::read(&source).unwrap();
+    for corrupt in [false, true] {
+        let destination = temp.path().join(if corrupt { "damaged" } else { "good" });
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("unrelated.txt"), b"preserve").unwrap();
+        if corrupt {
+            let offset = original
+                .windows(tail.len())
+                .rposition(|v| v == tail)
+                .unwrap();
+            original[offset] ^= 1;
+            fs::write(&source, &original).unwrap();
+        }
+        let result = extract(&source, &destination, &[]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        if thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
+            let batches = stderr.matches("OA_PHASE direct-batch ").count();
+            assert!(batches >= if corrupt { 2 } else { 3 }, "{stderr}");
+            assert_eq!(
+                stderr.matches("OA_PHASE direct-open-output ").count(),
+                1,
+                "{stderr}"
+            );
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(
+            fs::read(destination.join("unrelated.txt")).unwrap(),
+            b"preserve"
+        );
+        if corrupt {
+            assert!(
+                !result.status.success() && stderr.contains("archive CRC verification failed"),
+                "{stderr}"
+            );
+            assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+        } else {
+            assert!(
+                result.status.success() && stderr.contains("OA_DIRECT_EXTRACT files=295 mode=2"),
+                "{stderr}"
+            );
+            assert_eq!(fs::read_dir(&destination).unwrap().count(), 5);
+            assert_eq!(
+                fs::read_dir(destination.join("nested")).unwrap().count(),
+                292
+            );
+            for i in 0..292 {
+                assert_eq!(
+                    fs::read(destination.join(format!("nested/item-{i:03}.bin"))).unwrap(),
+                    small(i)
+                );
+            }
+            assert_eq!(fs::read(destination.join("large.bin")).unwrap(), large);
+            assert!(fs::read(destination.join("empty.bin")).unwrap().is_empty());
+            assert_eq!(fs::read(destination.join("tail.txt")).unwrap(), tail);
+        }
+    }
+}
+
+#[test]
+fn direct_large_zip_default_and_single_thread_restore_identical_members() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("large.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+    let deflate = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(1));
+    let payload = |i: u8| vec![i + 1; 2 * 1024 * 1024];
+    zip.add_directory("parts/", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    for i in 0..6 {
+        zip.start_file(format!("parts/{i}.bin"), deflate).unwrap();
+        zip.write_all(&payload(i)).unwrap();
+        for j in 0..48 {
+            zip.start_file(format!("parts/{i}-{j}.txt"), deflate).unwrap();
+            zip.write_all(&[i, j]).unwrap();
+        }
+    }
+    zip.start_file("empty.txt", deflate).unwrap();
+    drop(zip.finish().unwrap());
+    let original = fs::read(&source).unwrap();
+    for limited in [false, true] {
+        let destination = temp.path().join(if limited { "serial" } else { "default" });
+        let result = extract(
+            &source,
+            &destination,
+            if limited { &["--threads", "1"] } else { &[] },
+        );
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            result.status.success() && stderr.contains("OA_DIRECT_EXTRACT files=295 mode=2"),
+            "{stderr}"
+        );
+        assert_eq!(
+            stderr.contains("OA_PHASE direct-batch "),
+            !limited && thread::available_parallelism().is_ok_and(|n| n.get() > 1),
+            "{stderr}"
+        );
+        let lanes = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("OA_DIRECT_LANES "));
+        if limited {
+            assert!(lanes.is_none(), "{stderr}");
+        } else if let Some(count) = lanes {
+            assert!(
+                (3..=6).contains(&count.parse::<usize>().unwrap()),
+                "{stderr}"
+            );
+            println!("OA_DIRECT_LANES {count}");
+        } else {
+            // The decoder checks available RAM and CPU count at runtime.
+            // Performance runners can require the parallel route explicitly.
+            assert!(
+                std::env::var_os("QING_TEST_REQUIRE_DIRECT_LANES").is_none(),
+                "{stderr}"
+            );
+            println!("Large ZIP used the resource-limited serial path");
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(destination.join("parts")).unwrap().count(), 294);
+        for i in 0..6 {
+            for j in 0..48 {
+                assert_eq!(
+                    fs::read(destination.join(format!("parts/{i}-{j}.txt"))).unwrap(),
+                    [i, j]
+                );
+            }
+            assert_eq!(
+                fs::read(destination.join(format!("parts/{i}.bin"))).unwrap(),
+                payload(i)
+            );
+        }
+        assert!(fs::read(destination.join("empty.txt")).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn direct_batch_cancellation_reaps_writers_before_rollback() {
+    const CHILD: &str = "QING_TEST_BATCH_CANCEL_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let package = tempfile::tempdir().unwrap();
+        let host = package.path().join("test-host.exe");
+        fs::copy(std::env::current_exe().unwrap(), &host).unwrap();
+        stage_cancellation_helpers(package.path());
+        let result = Command::new(host)
+            .args(["--exact", "direct_batch_cancellation_reaps_writers_before_rollback", "--nocapture"])
+            .env(CHILD, "1")
+            .env("OPEN_ARCHIVE_PROFILE", "1")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{err}");
+        if thread::available_parallelism().is_ok_and(|n| n.get() > 1) {
+            assert!(err.contains("OA_PHASE direct-batch "), "{err}");
+        }
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("cancel.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+    let stored = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored);
+    for i in 0..1500 {
+        zip.start_file(format!("data/{i}.bin"), stored).unwrap();
+        zip.write_all(&[12; 1024]).unwrap();
+    }
+    drop(zip.finish().unwrap());
+    let original = fs::read(&source).unwrap();
+    let dest = temp.path().join("existing");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("prior.txt"), b"preserve").unwrap();
+    let ctl = obz_core::engine::JobControl::new();
+    let opts = obz_core::engine::EngineOptions {
+        control: Some(ctl.clone()),
+        ..Default::default()
+    };
+    thread::scope(|scope| {
+        let job = scope.spawn(|| obz_core::engine::extract(
+            source.to_str().unwrap(), dest.to_str().unwrap(), &opts
+        ));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let status = ctl.snapshot();
+            if status.phase == "decoding" && status.work.is_some_and(|w| w.items_done > 0) {
+                break;
+            }
+            assert!(!job.is_finished() && Instant::now() < deadline, "no output was committed");
+            thread::sleep(Duration::from_millis(1));
+        }
+        ctl.cancel();
+        assert!(job.join().unwrap().unwrap_err().contains("cancelled"));
+    });
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+    assert_eq!(fs::read(dest.join("prior.txt")).unwrap(), b"preserve");
+}

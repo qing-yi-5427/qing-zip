@@ -17,6 +17,9 @@ namespace {
 constexpr size_t frame_limit = 16 * 1024 * 1024;
 constexpr size_t direct_manifest_limit = 128 * 1024 * 1024;
 constexpr size_t zip_read_ahead_size = 64 * 1024;
+constexpr size_t small_limit = 64 * 1024;
+constexpr size_t batch_limit = 2 * 1024 * 1024;
+constexpr uint32_t batch_items = 256;
 constexpr uint32_t no_index = UINT32_MAX;
 using Bytes = std::vector<uint8_t>;
 
@@ -103,6 +106,24 @@ struct Worker {
   }
   uint32_t single_mode = 0;
   bool verification = false, hashing = false, reuse = false, direct = false;
+  bool parallel = false, batching = false;
+  // A decoder can hold one unfinished item. The batch contains only closed,
+  // successfully verified items. All accesses are protected by stream_lock.
+  struct Slot { uint32_t index = no_index; Bytes bytes; };
+  std::array<Slot, QZ_MAX_DIRECT_LANES> slots;
+  Slot &slot(uint32_t index) {
+    for (auto &s : slots) if (s.index == index) return s;
+    throw std::runtime_error("invalid inline output slot");
+  }
+  Bytes batch;
+  uint32_t batched = 0;
+  bool inline_item(uint32_t index) const { return batching && sizes[index] <= small_limit; }
+  void flush_batch() {
+    if (!batched) return;
+    channel.send(30, batch);
+    batch.clear();
+    batched = 0;
+  }
   std::mutex stream_lock;
   std::vector<uint64_t> sizes, offsets;
   std::vector<uint8_t> opened, closed, completed;
@@ -139,7 +160,14 @@ struct Worker {
     if (kind == 11) {
       single_mode = r.get<uint32_t>(); thread_limit = r.get<uint32_t>();
       direct = single_mode >= 10 && single_mode <= 13;
-      if (direct) single_mode -= 9;
+      if (direct) {
+        single_mode -= 9;
+        if (r.at != r.bytes.size()) {
+          if (r.get<uint32_t>() != 1 || thread_limit || units || count != 1)
+            throw std::runtime_error("invalid parallel decode request");
+          parallel = true;
+        }
+      }
       else {
         if (single_mode != 1 && single_mode != 2 && single_mode != 5 && single_mode != 6 && single_mode != 7 && single_mode != 8)
           throw std::runtime_error("invalid single archive mode");
@@ -243,7 +271,6 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
   return guarded(w, [&]() -> HRESULT {
     Bytes msg = w.message(); put(msg, count);
     const size_t limit = w.direct ? direct_manifest_limit : frame_limit;
-    bool partial_zip = false;
     bool public_zip = true;
     for (uint32_t i = 0; i < count; ++i) {
       const auto &e = items[i]; if (e.index != i) return E_FAIL;
@@ -269,12 +296,18 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
             (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return E_FAIL;
       }
       w.outputs[i] = handle; w.selected[i] = selected; ack[i] = selected;
-      partial_zip |= !selected;
       public_zip &= !items[i].encrypted;
       if(w.hashing)w.sizes[i]=items[i].size;
     }
+    if (w.direct && r.at != r.bytes.size()) {
+      if (r.get<uint32_t>() != small_limit || !w.parallel || !public_zip || !w.password.empty() ||
+          std::find(w.selected.begin(), w.selected.end(), 0) != w.selected.end()) return E_FAIL;
+      w.batching = true;
+      w.sizes.reserve(count);
+      for (uint32_t i = 0; i < count; ++i) w.sizes.push_back(items[i].size);
+    }
     r.end();
-    if (w.direct && w.single_mode == 2 && w.sources.size() == 1 && partial_zip &&
+    if (w.direct && w.single_mode == 2 && w.sources.size() == 1 &&
         public_zip && w.password.empty()) {
       std::lock_guard<std::mutex> lock(w.source_lock);
       w.zip_read_ahead.reset(new (std::nothrow) uint8_t[zip_read_ahead_size]);
@@ -289,6 +322,18 @@ void stream_ack(Worker &w,uint8_t kind,uint32_t index,uint64_t offset) {
 }
 void direct_completed(Worker &w, uint32_t index) {
   if (w.closed[index] && w.completed[index]) {
+    if (w.inline_item(index)) {
+      auto &slot = w.slot(index);
+      if (slot.bytes.size() != w.sizes[index])
+        throw std::runtime_error("incomplete inline output");
+      if (w.batch.size() + sizeof(index) + slot.bytes.size() > batch_limit) w.flush_batch();
+      if (!w.batched) append(w.batch, w.nonce.data(), w.nonce.size());
+      put(w.batch, index);
+      if (!slot.bytes.empty()) append(w.batch, slot.bytes.data(), slot.bytes.size());
+      slot.index = no_index;
+      if (++w.batched == batch_items) w.flush_batch();
+      return;
+    }
     Bytes msg = w.message(); put(msg, index); w.channel.send(29, msg);
   }
 }
@@ -298,6 +343,14 @@ HRESULT __stdcall open_output(void *context, uint32_t index, uint64_t *token) {
     if (w.direct) {
       std::lock_guard<std::mutex> lock(w.stream_lock);
       if(index >= w.selected.size() || !w.selected[index] || w.opened[index]) return E_FAIL;
+      if (w.inline_item(index)) {
+        auto &slot = w.slot(no_index);
+        slot.index = index;
+        slot.bytes.clear();
+        w.opened[index] = 1;
+        *token = index;
+        return S_OK;
+      }
       Bytes msg = w.message(); put(msg, index); w.channel.send(27, msg);
       auto r = w.channel.read(28); w.match_nonce(r);
       if (r.get<uint32_t>() != index) return E_FAIL;
@@ -319,6 +372,14 @@ HRESULT __stdcall open_output(void *context, uint32_t index, uint64_t *token) {
 HRESULT __stdcall write_output(void *context, uint64_t token, const void *buffer, uint32_t size, uint32_t *processed) {
   auto &w = *static_cast<Worker *>(context); *processed = 0;
   return guarded(w,[&]()->HRESULT{
+    if (w.batching && token < w.sizes.size() && w.inline_item(uint32_t(token))) {
+      std::lock_guard<std::mutex> lock(w.stream_lock);
+      auto &slot = w.slot(uint32_t(token));
+      if (w.closed[size_t(token)]) return E_FAIL;
+      if (size) append(slot.bytes, buffer, size, size_t(w.sizes[size_t(token)]));
+      *processed = size;
+      return S_OK;
+    }
     if(w.hashing){
       std::lock_guard<std::mutex> lock(w.stream_lock);
       if(token>=w.selected.size()||!w.selected[size_t(token)]||!w.opened[size_t(token)]||w.closed[size_t(token)])return E_FAIL;
@@ -339,9 +400,9 @@ HRESULT __stdcall close_output(void *context, uint64_t token) {
   return guarded(w,[&]()->HRESULT{
     if (w.direct) {
       std::lock_guard<std::mutex> lock(w.stream_lock);
-      if (token >= w.outputs.size() || !w.outputs[size_t(token)] || w.closed[size_t(token)]) return E_FAIL;
+      if (token >= w.outputs.size() || !w.opened[size_t(token)] || w.closed[size_t(token)]) return E_FAIL;
       auto index = uint32_t(token);
-      if (!CloseHandle(w.outputs[index])) return HRESULT_FROM_WIN32(GetLastError());
+      if (!w.inline_item(index) && !CloseHandle(w.outputs[index])) return HRESULT_FROM_WIN32(GetLastError());
       w.outputs[index] = nullptr; w.closed[index] = 1;
       direct_completed(w, index);
       return S_OK;
@@ -369,6 +430,12 @@ void __stdcall progress(void *p, uint64_t decoded, uint64_t total) {
 }
 HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t, int32_t result, uint64_t value) {
   auto &w = *static_cast<Worker *>(p);
+  if (event == QZ_TRACE_DIRECT_LANES) {
+    return guarded(w, [&]() -> HRESULT {
+      if (!w.parallel || value < 3 || value > QZ_MAX_DIRECT_LANES) return E_FAIL;
+      auto msg = w.message(); put(msg, uint32_t(value)); w.channel.send(31, msg); return S_OK;
+    });
+  }
   if (event == QZ_TRACE_THREADS_APPLIED) {
     return guarded(w, [&]() -> HRESULT {
       if (!w.single_mode || !w.thread_limit || value != w.thread_limit || result != S_OK) return E_FAIL;
@@ -397,7 +464,7 @@ HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t, int3
 }
 }
 
-extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *, QzSelectedReceipt *, uint32_t, const wchar_t *, uint32_t);
+extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *, QzSelectedReceipt *, uint32_t, const wchar_t *, uint32_t, uint32_t);
 
 static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
   try {
@@ -408,10 +475,11 @@ static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
                           uint32_t(w.volumes.size()), w.single_mode, &host};
     QzSelectedReceipt result{};
     const auto units = static_cast<uint32_t>(w.password.size());
-    HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units)
+    HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel ? 1 : 0)
         : single ? (w.verification ? qz_verify_single_with_threads(&req, &result, w.thread_limit, w.password.data(), units, w.cp_present, w.codepage)
                                    : qz_extract_single_with_threads(&req, &result, w.thread_limit))
                  : qz_extract_selected_reusing_verified(&req, &result, w.password.data(), units, w.reuse ? 1 : 0);
+    if (hr == S_OK && !w.failed) w.flush_batch();
     Bytes msg = w.message(); put(msg, uint32_t(hr)); put(msg, result.outcome); put(msg, result.item_count);
     put(msg, result.completion_count); put(msg, result.item_errors); put(msg, result.block_errors);
     put(msg, result.streams_open); put(msg, result.decoded_bytes); put(msg, result.selected_bytes);

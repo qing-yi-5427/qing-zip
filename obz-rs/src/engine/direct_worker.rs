@@ -1,8 +1,12 @@
-//! The worker decodes through one checked final-name handle at a time.
-//! It receives neither output paths nor permission to open files itself.
+//! The worker receives no output paths. Large files use one parent-granted
+//! handle per decoder. Verified small files can travel in bounded batches.
 use super::*;
+use std::sync::atomic::AtomicUsize;
 
 const ROLLBACK_FILES: usize = 4096;
+const SMALL_LIMIT: u32 = 64 * 1024;
+const BATCH_ITEMS: usize = 256;
+const BATCH_LIMIT: usize = 2 * 1024 * 1024;
 
 #[repr(C)]
 #[derive(Default)]
@@ -17,7 +21,10 @@ struct WorkerIoCounters {
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetProcessIoCounters(process: std::os::windows::io::RawHandle, counters: *mut WorkerIoCounters) -> i32;
+    fn GetProcessIoCounters(
+        process: std::os::windows::io::RawHandle,
+        counters: *mut WorkerIoCounters,
+    ) -> i32;
 }
 
 pub(in crate::engine) struct Pending {
@@ -27,6 +34,7 @@ pub(in crate::engine) struct Pending {
     pub(in crate::engine) volumes: rar_listing::NamedPins,
     nonce: [u8; 16],
     mode: u32,
+    parallel: bool,
 }
 
 pub(in crate::engine) fn prepare(
@@ -34,6 +42,16 @@ pub(in crate::engine) fn prepare(
     source: &mut File,
     opts: &EngineOptions,
     ctl: &JobControl,
+) -> Result<Option<(Vec<Entry>, Pending)>, String> {
+    prepare_protocol(path, source, opts, ctl, true)
+}
+
+fn prepare_protocol(
+    path: &Path,
+    source: &mut File,
+    opts: &EngineOptions,
+    ctl: &JobControl,
+    extensions: bool,
 ) -> Result<Option<(Vec<Entry>, Pending)>, String> {
     let probe = PhaseTimer::new("direct-extract-probe");
     if opts.codepage.is_some()
@@ -91,6 +109,11 @@ pub(in crate::engine) fn prepare(
     }
     drop(probe);
     let _timer = PhaseTimer::new("direct-extract-manifest");
+    let parallel = extensions
+        && opts.threads.is_none()
+        && opts.password.is_none()
+        && opts.selected.is_empty()
+        && volumes.is_empty();
     let mut pending = Pending {
         session: Session::start_reader(&exe, 3, true)?,
         _runtime: Vec::new(),
@@ -98,6 +121,7 @@ pub(in crate::engine) fn prepare(
         volumes,
         nonce,
         mode,
+        parallel,
     };
     pending._runtime = pin_runtime(&runtime, ctl)?;
     let leaf = match mode {
@@ -137,6 +161,9 @@ pub(in crate::engine) fn prepare(
     request.extend_from_slice(&(mode + 9).to_le_bytes());
     let threads = opts.threads;
     request.extend_from_slice(&threads.unwrap_or(0).to_le_bytes());
+    if parallel {
+        request.extend_from_slice(&1u32.to_le_bytes());
+    }
     ctl.set("listing", None, "Reading archive directory");
     pending.session.send(11, request, ctl)?;
     if units != 0 {
@@ -185,6 +212,14 @@ pub(in crate::engine) fn prepare(
             }
             _ => return Err("unexpected direct extraction manifest response".into()),
         }
+    }
+    // A previous helper rejects trailing request fields with exit code 3.
+    // Retry only that pre-manifest rejection, without any new capabilities.
+    // Never retry a decoder failure after the manifest or an output grant.
+    if parallel && pending.session.wait_exit(ctl)? == 3 {
+        drop(pending);
+        source.rewind().map_err(|e| e.to_string())?;
+        return prepare_protocol(path, source, opts, ctl, false);
     }
     Err("direct extraction worker exited before manifest".into())
 }
@@ -306,6 +341,179 @@ pub(in crate::engine) fn eligible_destination(
     Ok(Some(Destination::Existing))
 }
 
+type Parents = HashMap<PathBuf, Arc<File>>;
+
+fn output_target(
+    entry: &Entry,
+    dest: &Path,
+    parents: &mut Parents,
+    guards: &mut CheckedDirectories,
+) -> Result<(PathBuf, Arc<File>), String> {
+    let target = dest.join(validate_name(&entry.name)?);
+    let path = target.parent().ok_or("missing direct output parent")?;
+    if !parents.contains_key(path) {
+        guards.create_dirs(path)?;
+        guards.allow_publication(path)?;
+        let file = checked_parent(path, guards)?;
+        if parents.len() == 1024 {
+            parents.clear();
+        }
+        parents.insert(path.to_owned(), Arc::new(file));
+    }
+    let parent = parents[path].clone();
+    Ok((target, parent))
+}
+
+fn open_output(
+    target: &Path,
+    parent: &File,
+) -> Result<crate::private_stage::PrivateOutputFile, String> {
+    // FILE_CREATE relative to the retained, non-reparse parent. A foreign
+    // leaf appearing after preflight is never overwritten.
+    crate::private_stage::create_direct_output(
+        target.parent().ok_or("missing direct output parent")?,
+        parent,
+        target.file_name().ok_or("missing direct output name")?,
+    )
+}
+
+fn finish_output(
+    output: &mut crate::private_stage::PrivateOutputFile,
+    entry: &Entry,
+    zone: Option<&crate::motw::ZoneIdentifier>,
+) -> Result<(), String> {
+    if output
+        .as_file()
+        .metadata()
+        .map_err(|e| e.to_string())?
+        .len()
+        != entry.size
+    {
+        return Err(format!("decoded size differs for {}", entry.name));
+    }
+    crate::motw::apply_to_file(output.as_file(), zone)?;
+    restore_open_file_metadata(output.as_file(), entry)
+}
+
+// No untrusted length or path accompanies an item. The manifest fixes both.
+// Validate the complete frame before granting its first output.
+fn parse_batch<'a>(
+    mut data: Fields<'a>,
+    entries: &[Entry],
+    seen: &mut [bool],
+) -> Result<Vec<(usize, &'a [u8])>, String> {
+    if data.0.is_empty() || data.0.len() > BATCH_LIMIT - 16 {
+        return Err("invalid direct batch size".into());
+    }
+    let mut items = Vec::new();
+    while !data.0.is_empty() {
+        let index = data.u32()? as usize;
+        let entry = entries.get(index).ok_or("invalid direct batch index")?;
+        if items.len() == BATCH_ITEMS
+            || entry.is_dir
+            || entry.encrypted
+            || entry.size > u64::from(SMALL_LIMIT)
+            || seen[index]
+        {
+            return Err("unexpected direct batch member".into());
+        }
+        let bytes = data.take(entry.size as usize)?;
+        if !entry.crc.is_empty()
+            && u32::from_str_radix(&entry.crc, 16).ok() != Some(crc32fast::hash(bytes))
+        {
+            return Err("archive CRC verification failed".into());
+        }
+        seen[index] = true;
+        items.push((index, bytes));
+    }
+    Ok(items)
+}
+
+struct InlineOutput<'a> {
+    entry: &'a Entry,
+    data: &'a [u8],
+    target: PathBuf,
+    parent: Arc<File>,
+}
+
+fn publish_batch(
+    items: &[InlineOutput<'_>],
+    ctl: &JobControl,
+    journal: &PublicationJournal,
+    released: &AtomicUsize,
+    zone: Option<&crate::motw::ZoneIdentifier>,
+    workers: usize,
+) -> Result<(), String> {
+    // SDK callbacks often arrive sorted by folder. Interleave independent
+    // parents so writers don't all contend on the same directory index.
+    let mut groups = HashMap::new();
+    let ids = items
+        .iter()
+        .map(|item| {
+            let next = groups.len();
+            *groups.entry(Arc::as_ptr(&item.parent)).or_insert(next)
+        })
+        .collect::<Vec<_>>();
+    let order = round_robin_publication_order(&ids);
+    let next = AtomicUsize::new(0);
+    let stopped = AtomicBool::new(false);
+    let write = || -> Result<(), String> {
+        while !stopped.load(Ordering::Acquire) {
+            ctl.check()?;
+            let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                break;
+            };
+            let item = &items[index];
+            let mut output = open_output(&item.target, &item.parent)?;
+            output
+                .as_file_mut()
+                .write_all(item.data)
+                .map_err(|e| e.to_string())?;
+            finish_output(&mut output, item.entry, zone)?;
+            ctl.check()?;
+            if stopped.load(Ordering::Acquire) {
+                break;
+            }
+            drop(output.commit_owned(&item.target, journal)?);
+            if journal.retain_latest(ROLLBACK_FILES) {
+                released.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    };
+    // No decoder has a handle to these items. Join every writer, including
+    // on cancellation or spawn failure, before the outer journal can unwind.
+    thread::scope(|scope| {
+        let mut threads = Vec::new();
+        let mut result = Ok(());
+        for _ in 0..workers.min(items.len()) {
+            match thread::Builder::new().spawn_scoped(scope, || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(write))
+                    .unwrap_or_else(|_| Err("direct output thread failed".into()));
+                if result.is_err() {
+                    stopped.store(true, Ordering::Release);
+                }
+                result
+            }) {
+                Ok(handle) => threads.push(handle),
+                Err(error) => {
+                    stopped.store(true, Ordering::Release);
+                    result = Err(error.to_string());
+                    break;
+                }
+            }
+        }
+        for handle in threads {
+            result = result.and(
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("direct output thread failed".into())),
+            );
+        }
+        result
+    })
+}
+
 impl Pending {
     pub(in crate::engine) fn extract(
         mut self,
@@ -340,15 +548,29 @@ impl Pending {
                     )
                 });
         let journal = PublicationJournal::default();
-        let overlap = self.mode == 2
-            && opts.password.is_none()
+        let ordinary = opts.password.is_none()
             && opts.selected.is_empty()
-            && matches!(&destination, Destination::Claim(_))
-            && entries.iter().all(|entry| !entry.encrypted)
-            && file_count >= 128;
-        let mut active = None;
+            && entries.iter().all(|entry| !entry.encrypted);
+        let workers = thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(6);
+        let batching = ordinary
+            && workers > 1
+            && self.parallel
+            && entries
+                .iter()
+                .filter(|e| !e.is_dir && e.size <= u64::from(SMALL_LIMIT))
+                .nth(63)
+                .is_some();
+        let overlap = self.mode == 2
+            && !batching
+            && ordinary
+            && file_count >= 128
+            && matches!(&destination, Destination::Claim(_));
+        let mut active = HashMap::new();
+        let mut lanes = 1;
         let mut completed = None;
-        let mut released = 0usize;
+        let released = AtomicUsize::new(0);
         let result = (|| -> Result<usize, String> {
             ctl.check()?;
             policy.validate_output()?;
@@ -371,9 +593,12 @@ impl Pending {
                 ack.push(u8::from(*wanted));
                 ack.extend_from_slice(&0u64.to_le_bytes());
             }
+            if batching {
+                ack.extend_from_slice(&SMALL_LIMIT.to_le_bytes());
+            }
             self.session.send(3, ack, ctl)?;
             let mut writer = worker_ack::AckWriter::new(&self.session)?;
-            let mut parents = HashMap::<PathBuf, File>::new();
+            let mut parents = Parents::new();
             let mut verified_files = vec![false; entries.len()];
             let mut count = 0usize;
             let mut written = 0u64;
@@ -388,13 +613,67 @@ impl Pending {
                     return Err("invalid direct extraction response".into());
                 }
                 match kind {
-                    27 if active.is_none() => {
+                    31 if self.parallel
+                        && ordinary
+                        && lanes == 1
+                        && count == 0
+                        && active.is_empty()
+                        && completed.is_none() =>
+                    {
+                        lanes = data.u32()? as usize;
+                        data.end()?;
+                        if !(3..=8).contains(&lanes) {
+                            return Err("invalid direct decoder count".into());
+                        }
+                        if PhaseTimer::enabled() {
+                            eprintln!("OA_DIRECT_LANES {lanes}");
+                        }
+                    }
+                    30 if batching => {
+                        let _timer = PhaseTimer::new("direct-batch");
+                        let batch = parse_batch(data, entries, &mut verified_files)?;
+                        let mut jobs = Vec::with_capacity(batch.len());
+                        for (index, data) in batch {
+                            ctl.check()?;
+                            let entry = &entries[index];
+                            let (target, parent) =
+                                output_target(entry, dest, &mut parents, &mut guards)?;
+                            jobs.push(InlineOutput {
+                                entry,
+                                data,
+                                target,
+                                parent,
+                            });
+                        }
+                        policy.validate_output()?;
+                        publish_batch(
+                            &jobs,
+                            ctl,
+                            &journal,
+                            &released,
+                            opts.zone_identifier.as_ref(),
+                            workers,
+                        )?;
+                        count += jobs.len();
+                        written += jobs.iter().map(|job| job.entry.size).sum::<u64>();
+                        decoded = decoded.max(written);
+                        ctl.report_decoding(
+                            &jobs.last().unwrap().entry.name,
+                            count,
+                            file_count,
+                            decoded,
+                            total,
+                        );
+                    }
+                    27 if active.len() < lanes => {
                         let _timer = PhaseTimer::new("direct-open-output");
                         let index = data.u32()? as usize;
                         data.end()?;
                         let entry = entries.get(index).ok_or("invalid direct output index")?;
                         if entry.is_dir
                             || !chosen[index]
+                            || (batching && entry.size <= u64::from(SMALL_LIMIT))
+                            || active.contains_key(&index)
                             || verified_files[index]
                             || completed
                                 .as_ref()
@@ -402,28 +681,15 @@ impl Pending {
                         {
                             return Err("unexpected direct output request".into());
                         }
-                        let target = dest.join(validate_name(&entry.name)?);
-                        let path = target.parent().ok_or("missing direct output parent")?;
-                        if !parents.contains_key(path) {
-                            guards.create_dirs(path)?;
-                            guards.allow_publication(path)?;
-                            let file = checked_parent(path, &mut guards)?;
-                            if parents.len() == 256 {
-                                parents.clear();
-                            }
-                            parents.insert(path.to_owned(), file);
-                        }
-                        // The directory handle cannot be renamed while retained.
-                        // Relative creation also fails if a foreign leaf appeared.
-                        let leaf = target.file_name().ok_or("missing direct output name")?;
-                        let output =
-                            crate::private_stage::create_direct_output(path, &parents[path], leaf)?;
+                        let (target, parent) =
+                            output_target(entry, dest, &mut parents, &mut guards)?;
+                        let output = open_output(&target, &parent)?;
                         let handle = duplicate(
                             &self.session.child,
                             output.as_file().as_raw_handle(),
                             0x100082,
                         )?;
-                        active = Some((index, target, output));
+                        active.insert(index, (target, output));
                         let mut reply = self.nonce.to_vec();
                         reply.extend_from_slice(&(index as u32).to_le_bytes());
                         reply.extend_from_slice(&handle.to_le_bytes());
@@ -432,13 +698,14 @@ impl Pending {
                     29 => {
                         let index = data.u32()? as usize;
                         data.end()?;
-                        let (active_index, target, output) =
-                            active.take().ok_or("unexpected direct output completion")?;
-                        if index != active_index || completed.is_some() {
+                        if completed.is_some() {
                             return Err("direct output completion index mismatch".into());
                         }
+                        let (target, output) = active
+                            .remove(&index)
+                            .ok_or("unexpected direct output completion")?;
                         completed = Some((index, target, output));
-                        if overlap {
+                        if overlap && lanes == 1 {
                             continue;
                         }
                     }
@@ -457,29 +724,21 @@ impl Pending {
                     _ => return Err("unexpected direct extraction frame".into()),
                 }
                 // The worker can decode into the next capability after its
-                // ACK while the verified previous file is finalized. At most
-                // two unpublished outputs are held by the parent.
+                // ACK while the verified previous file is finalized. Parallel
+                // decoders already overlap and can finish in any order.
                 if let Some((index, target, mut output)) = completed.take() {
                     let _timer = PhaseTimer::new("direct-commit-output");
                     let entry = &entries[index];
-                    if output
-                        .as_file()
-                        .metadata()
-                        .map_err(|e| e.to_string())?
-                        .len()
-                        != entry.size
-                    {
-                        return Err(format!("decoded size differs for {}", entry.name));
-                    }
-                    crate::motw::apply_to_file(output.as_file(), opts.zone_identifier.as_ref())?;
-                    restore_open_file_metadata(output.as_file(), entry)?;
+                    finish_output(&mut output, entry, opts.zone_identifier.as_ref())?;
                     ctl.check()?;
                     if count % 256 == 0 {
                         policy.validate_output()?;
                     }
                     drop(output.commit_owned(&target, &journal)?);
                     confirm_encrypted_output(entry, opts.extraction_password_use.as_deref());
-                    released += usize::from(journal.retain_latest(ROLLBACK_FILES));
+                    if journal.retain_latest(ROLLBACK_FILES) {
+                        released.fetch_add(1, Ordering::Relaxed);
+                    }
                     verified_files[index] = true;
                     count += 1;
                     written += entry.size;
@@ -508,7 +767,7 @@ impl Pending {
                 || receipt.written != selected
                 || receipt.code != -1
                 || count != file_count
-                || active.is_some()
+                || !active.is_empty()
                 || completed.is_some()
             {
                 if receipt.code == 9
@@ -541,7 +800,10 @@ impl Pending {
                 .collect::<Result<Vec<_>, String>>()?;
             for (path, _) in &directories {
                 ctl.check()?;
-                guards.create_dirs(path)?;
+                // Restore below rechecks every component of a pinned path.
+                if !guards.pinned(path) {
+                    guards.create_dirs(path)?;
+                }
             }
             directories.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
             for (path, entry) in directories {
@@ -563,6 +825,7 @@ impl Pending {
         drop(self); // Reap the decoder before abandoning the last writable handle or rolling back.
         drop(active);
         drop(completed);
+        let released = released.into_inner();
         match result {
             Ok(count) => {
                 if PhaseTimer::enabled() {
