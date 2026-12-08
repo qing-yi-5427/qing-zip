@@ -2020,7 +2020,20 @@ fn choose_target_reserving(
     }
 }
 fn path_key(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/").to_lowercase()
+    let mut key = path.to_string_lossy().replace('\\', "/");
+    if key.is_ascii() {
+        key.make_ascii_lowercase();
+        key
+    } else {
+        key.to_lowercase()
+    }
+}
+
+#[test]
+fn path_keys_keep_separator_and_unicode_case_rules() {
+    for raw in [r"Dir\FILE.txt", "Dir/File.txt", r"資料\İΣ", "Ä/FILE.☃"] {
+        assert_eq!(path_key(Path::new(raw)), raw.replace('\\', "/").to_lowercase());
+    }
 }
 
 // Include implicit directories and reject file/directory aliases before allowing

@@ -13,6 +13,10 @@ use std::{
 };
 
 fn is_device_name(part: &str) -> bool {
+    // All reserved names below start with one of these ASCII letters.
+    if !matches!(part.as_bytes().first().map(u8::to_ascii_uppercase), Some(b'A' | b'C' | b'L' | b'N' | b'P')) {
+        return false;
+    }
     let stem = part.split('.').next().unwrap_or_default();
     if ["CON", "PRN", "AUX", "NUL"].iter().any(|dev| stem.eq_ignore_ascii_case(dev))
         || part.eq_ignore_ascii_case("CONIN$") || part.eq_ignore_ascii_case("CONOUT$") {
@@ -60,7 +64,7 @@ pub fn member_path(name: &str) -> Result<PathBuf, String> {
     {
         return Err("unsafe archive path".into());
     }
-    let mut path = PathBuf::new();
+    let mut path = PathBuf::with_capacity(name.len());
     for part in name.trim_end_matches(['/', '\\']).split(['/', '\\']) {
         if part.is_empty() || part == "." || part == ".." || part.chars().any(char::is_control) {
             return Err(format!("unsafe archive path: {}", name.replace('\\', "/")));
@@ -95,6 +99,7 @@ fn member_paths_preserve_mapping_and_rejection() {
         ("folder/read me.txt", "read me.txt"), ("folder/文件.txt", "文件.txt"),
         ("folder/CON.txt", "_CON.txt"), ("folder/Lpt¹.log", "_Lpt¹.log"),
         ("folder/prn", "_prn"), ("folder/CONOUT$", "_CONOUT$"),
+        ("folder/AuX", "_AuX"), ("folder/nul.txt", "_nul.txt"),
         ("folder/a<>:\"|?*z", "a_______z"), ("folder/end. ", "end__"),
     ] {
         assert_eq!(member_path(name).unwrap(), Path::new("folder").join(expected));
