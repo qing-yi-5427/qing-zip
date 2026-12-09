@@ -16,7 +16,7 @@ const icon=n=>{const paths={archive:'<rect x="4" y="3" width="16" height="18" rx
 
 const btn=(label,action,cls='',ico='')=>`<button type="button" class="qa-button ${cls}" data-action="${action}" ${label?'':'aria-label="上级目录"'}>${ico?icon(ico):''}${label}</button>`;
 const opts=(values,value)=>values.map(([v,l])=>`<option value="${v}" ${String(v)===String(value)?'selected':''}>${l}</option>`).join('');
-const formats=[['zip','ZIP'],['7z','7z'],['zipx','ZIPX · XZ'],['tar','TAR'],['tgz','TAR.GZ'],['tbz2','TAR.BZ2'],['txz','TAR.XZ'],['gzip','GZip'],['bzip2','BZip2'],['xz','XZ'],['zstd','Zstandard（单文件）'],['brotli','Brotli（单文件）'],['lz4','LZ4（单文件）'],['lz5','LZ5（单文件）'],['lizard','Lizard（单文件）'],['wim','WIM'],['sfx','EXE 自解压'],['iso','ISO'],['lzh','LZH']];
+const formats=[['zip','ZIP'],['7z','7z'],['zipx','ZIPX · XZ'],['tar','TAR'],['tgz','TAR.GZ'],['tbz2','TAR.BZ2'],['txz','TAR.XZ'],['tzst','TAR.ZST'],['gzip','GZip'],['bzip2','BZip2'],['xz','XZ'],['zstd','Zstandard（单文件）'],['brotli','Brotli（单文件）'],['lz4','LZ4（单文件）'],['lz5','LZ5（单文件）'],['lizard','Lizard（单文件）'],['wim','WIM'],['sfx','EXE 自解压'],['iso','ISO'],['lzh','LZH']];
 const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}};
 let appVersion='',folderMenuEnabled=false,fileMenuEnabled=false;const pendingFolders=[],pendingFileGroups=[];
 const pref=load('qing-preferences',{}),s={page:'files',view:'home',collapsed:new Set(),theme:QingAppearance.preferredMode(pref.theme),material:pref.material||'acrylic',density:pref.density||'relaxed',overwrite:pref.overwrite||'error',sameFolder:pref.sameFolder!==false,openAfter:!!pref.openAfter,closeAfter:!!pref.closeAfter,archive:'',entries:[],folder:'',flatView:false,search:'',sort:'name',reverse:false,selected:new Set(),jobs:[],active:null,password:'',recent:load('qing-recent',[]),profiles:load('qing-profiles',[]),batchStop:false};
@@ -1441,6 +1441,8 @@ async function openArchive(path,password='',{refresh=false,nested=null,folder=''
 
 
 function archiveDirectoryError(message){
+ const firstVolume=/^(?:Error:\s*)?open the first archive volume: (.+)$/.exec(message);
+ if(firstVolume)return `请打开同一文件夹里的第一卷 ${firstVolume[1]}。`;
  const missingVolume=/^(?:Error:\s*)?missing archive volume: (.+)$/.exec(message);
  if(missingVolume)return `分卷不完整，缺少：${missingVolume[1]}\n请把全部分卷放在同一文件夹后重试。`;
  const lastVolume=/^(?:Error:\s*)?archive volumes may be incomplete after: (.+)$/.exec(message);
@@ -1661,13 +1663,13 @@ function acceptDroppedPaths(paths) {
   enqueueArchives(paths);
 }
 const compressionExtensions=Object.freeze({
- zip:'.zip','7z':'.7z',zipx:'.zipx',tar:'.tar',tgz:'.tar.gz',tbz2:'.tar.bz2',txz:'.tar.xz',
+ zip:'.zip','7z':'.7z',zipx:'.zipx',tar:'.tar',tgz:'.tar.gz',tbz2:'.tar.bz2',txz:'.tar.xz',tzst:'.tar.zst',
  gzip:'.gz',bzip2:'.bz2',xz:'.xz',zstd:'.zst',brotli:'.br',lz4:'.lz4',lz5:'.lz5',
  lizard:'.liz',wim:'.wim',sfx:'.exe',iso:'.iso',lzh:'.lzh'
 });
 const compressionSuffixes=[
  ...Object.entries(compressionExtensions),
- ['tgz','.tgz'],['tbz2','.tbz2'],['tbz2','.tbz'],['txz','.txz'],
+ ['tgz','.tgz'],['tbz2','.tbz2'],['tbz2','.tbz'],['txz','.txz'],['tzst','.tzst'],['tzst','.tar.zstd'],
  ['gzip','.gzip'],['zstd','.zstd'],['brotli','.brotli'],['lizard','.lizard'],
 ].sort((a,b)=>b[1].length-a[1].length);
 const compressionCanEncrypt=format=>['zip','7z','zipx','sfx'].includes(format);
@@ -2237,7 +2239,7 @@ function archiveParent(path){
 }
 function archiveStem(path){
  const name=filename(path).replace(/\.\d{3,}$/,'');
- return /\.tar\.(gz|bz2|xz|zst)$/i.test(name)?name.replace(/\.tar\.(gz|bz2|xz|zst)$/i,''):name.replace(/(?<=.)\.[^.]+$/,'').replace(/\.part\d+$/i,'');
+ return /\.tar\.(gz|bz2|xz|zst|zstd|lzma)$/i.test(name)?name.replace(/\.tar\.(gz|bz2|xz|zst|zstd|lzma)$/i,''):name.replace(/(?<=.)\.[^.]+$/,'').replace(/\.part\d+$/i,'');
 }
 function joinExtractionPath(base,name){
  if(!base||!name)return base||name;
@@ -4081,7 +4083,7 @@ async function drainNativeArchives(){if(drainingNativeQueue){nativeDrainAgain=tr
 
 let pendingNestedOpen=null,pendingNestedClose=null;
 function selectedNestedMember(){if(!s.archive||tabBusy()||s.selected.size!==1)return null;const name=[...s.selected][0];return visibleEntries().some(e=>e.name===name&&!e.is_dir)?name:null;}
-function isNestedArchive(name){return /\.(?:zip|zipx|7z|rar|tar|tgz|gz|bz2|xz|zst|cab|iso|wim|001)$/i.test(name);}
+function isNestedArchive(name){return /\.(?:zip|zipx|7z|rar|tar|tgz|gz|bz2|xz|zst|zstd|tzst|tlz|cab|iso|wim|001)$/i.test(name);}
 function nestedBanner(){return s.nestedId?`<div class="qa-path oa-nested-bar"><span>${s.conflict?'外层已改变，工作副本已保留':s.dirty?'更改尚未写回外层压缩包':'内层压缩包'} · ${esc(filename(s.parentArchive||''))}</span><span style="flex:1"></span>${btn('保存至外层','save-nested','quiet')}${btn('另存为…','save-as','quiet')}</div>`:'';}
 async function syncNestedSessions(){if(!archiveTabs.some(t=>t.nestedId))return;const sessions=await invoke('nested_sessions');for(const tab of archiveTabs){const state=sessions.find(v=>v.id===tab.nestedId);if(state){tab.dirty=state.dirty;tab.conflict=state.conflict;if(tab.id===currentTabId){s.dirty=state.dirty;s.conflict=state.conflict;}}}renderArchiveTabs();}
 async function openNestedEntry(member){if(tabBusy())throw Error('请先等待当前任务完成。');const existing=archiveTabs.find(t=>archiveKey(t.parentArchive||'')===archiveKey(s.archive)&&t.nestedMember===member);if(existing){switchArchiveTab(existing.id);return;}const context={parent:s.archive,member,options:{password:s.password||null,codepage:s.codepage||null},session:null,stage:'outer'};if(visibleEntries().find(e=>e.name===member)?.encrypted&&!context.options.password){showNestedPassword(context,'请输入外层压缩包密码。');return;}await continueNestedOpen(context,'');}

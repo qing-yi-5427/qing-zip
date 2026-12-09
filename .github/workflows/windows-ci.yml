@@ -259,6 +259,27 @@ jobs:
           if ($cli.Count -ne 1) { throw 'Expected one packaged CLI' }
           python scripts/check-parallel-zip-test.py --cli $cli[0].FullName --require-parallel
           exit $LASTEXITCODE
+      - name: Verify archive compatibility with Windows and independent tools
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $cli = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter obz.exe)
+          if ($cli.Count -ne 1) { throw 'Expected one packaged CLI' }
+          $seven = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          $zstd = (Get-Command zstd.exe -CommandType Application -ErrorAction Stop).Source
+          $tar = Join-Path $env:SystemRoot 'System32/tar.exe'
+          $cargoRoot = $env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')
+          $rar50 = Get-Item (Join-Path $cargoRoot 'registry/src/*/rars-0.11.0/tests/fixtures/rar50') -ErrorAction Stop | Select-Object -First 1
+          python -B scripts/check-release-compatibility.py --cli $cli[0].FullName --sevenzip $seven --tar $tar --zstd $zstd --rar50 $rar50.FullName --receipt "$env:RUNNER_TEMP/compatibility.json"
+          exit $LASTEXITCODE
+      - name: Save archive compatibility receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x64-archive-compatibility
+          path: ${{ runner.temp }}/compatibility.json
+          if-no-files-found: warn
       - name: ZIP AES independent 7-Zip interoperability
         shell: pwsh
         run: |

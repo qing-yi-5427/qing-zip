@@ -1,7 +1,7 @@
 (()=>{'use strict';
 function compressionLevels(format,method=''){
  if(format==='lzh')return [[0,'仅存储'],[5,'标准（推荐）']];
- const key=(method||format).toLowerCase(),levels=key==='lizard'?[10,19,29,49]:key==='lz4'?[1,5,9,12]:key==='lz5'?[1,5,9,15]:key==='brotli'?[0,1,5,9,11]:[0,1,5,9],extended=['zstd','brotli','lz4','lz5','lizard','kanzi'].includes(key);
+ const key=(method||format).toLowerCase(),levels=key==='lizard'?[10,19,29,49]:key==='lz4'?[1,5,9,12]:key==='lz5'?[1,5,9,15]:key==='brotli'?[0,1,5,9,11]:[0,1,5,9],extended=['zstd','brotli','lz4','lz5','lizard','kanzi','tzst'].includes(key);
  if(key==='lizard')return levels.map(value=>[value,value===10?'10 · 默认':value===49?'49 · 最大压缩':String(value)]);
  return levels.map((value,index)=>[value,`${value} · ${index===levels.length-1?'最大压缩':value===0&&!extended?'仅存储':value===5?'标准（推荐）':index<2?'快速':'高压缩'}`]);
 }
@@ -34,7 +34,7 @@ function profileLevel(format,value,levelVersion){
 }
 const rawFormats=['zstd','brotli','lz4','lz5','lizard'];
 function singleFile(format){return ['gzip','bzip2','xz',...rawFormats].includes(format);}
-function volumeSupported(format){return !['tgz','tbz2','txz','iso','lzh',...rawFormats].includes(format);}
+function volumeSupported(format){return !['tgz','tbz2','txz','tzst','iso','lzh',...rawFormats].includes(format);}
 // A named encoder overrides -mx in 7-Zip. Keep the two controls in
 // agreement so that "only store" really produces uncompressed entries, and a
 // compressing level never silently keeps the store method selected for 0,

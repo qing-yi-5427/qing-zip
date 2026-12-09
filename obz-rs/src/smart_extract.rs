@@ -8,7 +8,7 @@ pub(crate) fn archive_name(path: &str) -> Result<String,String> {
         if tail.len()>=3 && tail.bytes().all(|b|b.is_ascii_digit()){name=base.to_owned();}
     }
     let lower=name.to_ascii_lowercase();
-    for suffix in [".tar.gz",".tar.bz2",".tar.xz",".tar.zst"] {
+    for suffix in [".tar.gz",".tar.bz2",".tar.xz",".tar.zst",".tar.zstd",".tar.lzma"] {
         if lower.ends_with(suffix){name.truncate(name.len()-suffix.len());return Ok(name);}
     }
     name=Path::new(&name).file_stem().and_then(|s|s.to_str()).ok_or("invalid archive filename")?.to_owned();

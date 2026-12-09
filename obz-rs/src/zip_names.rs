@@ -2,8 +2,9 @@
 //!
 //! macOS Archive Utility, Java and many Linux tools write UTF-8 names without
 //! setting general-purpose bit 11. Use UTF-8 when the central directory has
-//! unflagged non-ASCII names and all of them decode as UTF-8. Some legacy byte
-//! sequences are valid UTF-8 too, so the explicit code-page choice takes priority.
+//! unflagged non-ASCII names that need a code page and all of them decode as
+//! UTF-8. Members with a valid Info-ZIP Unicode Path already have a name.
+//! Some legacy byte sequences are valid UTF-8 too, so an explicit choice wins.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -80,8 +81,27 @@ fn le64(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
-/// Decide from the full set of central-directory member names, retaining only
-/// one name at a time. Extra fields and file comments do not need to be decoded.
+/// APPNOTE 4.6.9. Only disregard the raw name if the decoder can use the
+/// Unicode Path field instead. A stale CRC, for instance, needs a code page.
+fn has_unicode_path(mut extra: &[u8], name: &[u8]) -> bool {
+    while extra.len() >= 4 {
+        let tag = u16::from_le_bytes([extra[0], extra[1]]);
+        let len = usize::from(u16::from_le_bytes([extra[2], extra[3]]));
+        let Some((value, rest)) = extra[4..].split_at_checked(len) else {
+            return false;
+        };
+        if tag == 0x7075 {
+            return value.len() > 5
+                && value[0] == 1
+                && value[1..5] == crc32fast::hash(name).to_le_bytes()
+                && std::str::from_utf8(&value[5..]).is_ok();
+        }
+        extra = rest;
+    }
+    false
+}
+
+/// Read at most one member's name and extra fields at a time.
 fn decide(
     mut central: BufReader<impl Read + Seek>,
     mut remaining: u64,
@@ -90,6 +110,7 @@ fn decide(
     let mut found = false;
     let mut header = [0u8; 46];
     let mut name = Vec::new();
+    let mut extra = Vec::new();
     for _ in 0..entries {
         if remaining < header.len() as u64 {
             return Ok(false);
@@ -100,24 +121,30 @@ fn decide(
         }
         let u16_at = |i: usize| u16::from_le_bytes([header[i], header[i + 1]]);
         let name_len = u16_at(28) as usize;
-        let skipped = u64::from(u16_at(30)) + u64::from(u16_at(32));
-        let record_size = header.len() as u64 + name_len as u64 + skipped;
+        let extra_len = usize::from(u16_at(30));
+        let comment_len = usize::from(u16_at(32));
+        let record_size = (header.len() + name_len + extra_len + comment_len) as u64;
         if record_size > remaining {
             return Ok(false);
         }
+        let mut skip = name_len + extra_len + comment_len;
         if u16_at(8) & 0x800 == 0 {
             name.resize(name_len, 0);
             central.read_exact(&mut name)?;
+            skip -= name_len;
             if !name.is_ascii() {
-                if std::str::from_utf8(&name).is_err() {
-                    return Ok(false);
+                extra.resize(extra_len, 0);
+                central.read_exact(&mut extra)?;
+                skip -= extra_len;
+                if !has_unicode_path(&extra, &name) {
+                    if std::str::from_utf8(&name).is_err() {
+                        return Ok(false);
+                    }
+                    found = true;
                 }
-                found = true;
             }
-            central.seek_relative(skipped as i64)?;
-        } else {
-            central.seek_relative((name_len as u64 + skipped) as i64)?;
         }
+        central.seek_relative(skip as i64)?;
         remaining -= record_size;
     }
     Ok(found && remaining == 0)
@@ -158,6 +185,21 @@ mod tests {
         assert!(!detected(&[(utf8, 0x800)]));
         assert!(detected(&[(utf8, 0x800), ("日本.txt".as_bytes(), 0)]));
         assert!(!detected(&[(utf8, 0x800), (gbk, 0)]));
+    }
+
+    #[test]
+    fn unicode_path_requires_version_one_and_original_name_crc() {
+        let name = b"caf\x82.txt";
+        let unicode = "café.txt".as_bytes();
+        let mut field = vec![0x75, 0x70];
+        field.extend((5 + unicode.len() as u16).to_le_bytes());
+        field.push(1);
+        field.extend(crc32fast::hash(name).to_le_bytes());
+        field.extend(unicode);
+        assert!(has_unicode_path(&field, name));
+        assert!(!has_unicode_path(&field, b"renamed.txt"));
+        field[4] = 2;
+        assert!(!has_unicode_path(&field, name));
     }
 
     #[test]

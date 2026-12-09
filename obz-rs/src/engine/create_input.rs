@@ -219,11 +219,17 @@ pub(super) fn prepare(paths:&[PathBuf],parent:&Path,opts:&EngineOptions,ctl:&Job
 #[cfg(test)]
 thread_local! {static BEFORE_TIME_VOLUME_PUBLISH:std::cell::RefCell<Option<Box<dyn FnMut(usize,&Path)>>> = std::cell::RefCell::new(None);}
 
-// Only the explicit-time route uses this journaled multi-name publication.
 // All parts exist and are verified before any destination name becomes visible.
 // NTFS cannot atomically expose multiple unrelated filenames; rollback receipts
 // protect competitors and report any owned output that could not be removed.
-pub(super) fn split_and_publish(archive:&Path,output:&Path,bytes:u64,opts:&EngineOptions,ctl:&JobControl)->Result<Vec<String>,String>{
+pub(super) fn split_and_publish(
+    archive: &Path,
+    archive_stage: Option<tempfile::TempDir>,
+    output: &Path,
+    bytes: u64,
+    opts: &EngineOptions,
+    ctl: &JobControl,
+) -> Result<Vec<String>, String> {
     if bytes==0 {return Err("volume size must be positive".into());}
     let parent=output.parent().ok_or("output has no parent")?;
     let parts=ShellDragDirectory::create_named_in(parent,"qing-zip-time-volumes-")?;
@@ -250,6 +256,12 @@ pub(super) fn split_and_publish(archive:&Path,output:&Path,bytes:u64,opts:&Engin
         pins.push(file);
     }
     if whole.finalize()!=verified.finalize(){return Err("private volume content verification failed".into());}
+    // The pinned, verified parts now own all bytes needed to publish. Release
+    // the private whole TAR before allocating space for the destination parts.
+    if let Some(stage) = archive_stage {
+        drop(input);
+        stage.close().map_err(|error| format!("cannot release the temporary archive: {error}"))?;
+    }
     let mut guards=CheckedDirectories::default();guards.check(parent)?;guards.allow_publication(parent)?;
     for (name,_,_) in &produced {let target=parent.join(name);no_links(&target)?;if target.try_exists().map_err(|e|e.to_string())? {return Err(format!("output exists: {}",target.display()));}}
     let journal=PublicationJournal::default();let mut results=Vec::new();
@@ -357,10 +369,31 @@ mod tests {
         let when=std::time::UNIX_EPOCH+Duration::from_secs(1641081600);
         file.set_times(std::fs::FileTimes::new().set_modified(when)).unwrap();drop(file);
         let opts=EngineOptions{archive_timestamp:ArchiveTimestamp::Latest,..Default::default()};
-        let outputs=split_and_publish(&archive,&dir.path().join("输出.7z"),128,&opts,&JobControl::new()).unwrap();
+        let outputs=split_and_publish(&archive,None,&dir.path().join("输出.7z"),128,&opts,&JobControl::new()).unwrap();
         assert_eq!(outputs.len(),5);let mut actual=Vec::new();
         for path in outputs {actual.extend(fs::read(&path).unwrap());assert_eq!(fs::metadata(path).unwrap().modified().unwrap(),when);}
         assert_eq!(actual,bytes);assert_eq!(fs::read(archive).unwrap(),bytes);
+    }
+    #[test]
+    fn private_whole_archive_is_released_before_the_first_volume_is_published() {
+        let destination = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir_in(destination.path()).unwrap();
+        let stage_path = stage.path().to_owned();
+        let archive = stage_path.join("archive.tar");
+        let payload = (0..513).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        fs::write(&archive, &payload).unwrap();
+        BEFORE_TIME_VOLUME_PUBLISH.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |_, _| assert!(!stage_path.exists())));
+        });
+        let result = split_and_publish(
+            &archive, Some(stage), &destination.path().join("out.tar"), 128,
+            &EngineOptions::default(), &JobControl::new(),
+        );
+        BEFORE_TIME_VOLUME_PUBLISH.with(|hook| hook.borrow_mut().take());
+        let parts = result.unwrap();
+        assert_eq!(parts.len(), 5);
+        let bytes: Vec<u8> = parts.into_iter().flat_map(|part| fs::read(part).unwrap()).collect();
+        assert_eq!(bytes, payload);
     }
     #[test]
     fn snapshot_volume_cancel_and_late_conflict_roll_back_owned_names() {
@@ -371,7 +404,7 @@ mod tests {
             BEFORE_TIME_VOLUME_PUBLISH.with(|hook|*hook.borrow_mut()=Some(Box::new(move |index,path|{
                 if index==1 {if conflict {fs::write(path,b"competitor").unwrap();} else {cancel.cancel();}}
             })));
-            let result=split_and_publish(&archive,&dir.path().join("output.zip"),128,&EngineOptions::default(),&ctl);
+            let result=split_and_publish(&archive,None,&dir.path().join("output.zip"),128,&EngineOptions::default(),&ctl);
             BEFORE_TIME_VOLUME_PUBLISH.with(|hook|hook.borrow_mut().take());
             assert!(result.is_err());assert!(!dir.path().join("output.zip.001").exists());
             if conflict {assert_eq!(fs::read(dir.path().join("output.zip.002")).unwrap(),b"competitor");}

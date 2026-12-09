@@ -477,16 +477,17 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
 }
 
 fn infer_format(path: &str) -> Result<&str, String> {
-    if path.to_lowercase().ends_with(".tar.gz") { return Ok("tgz"); }
-    if path.to_lowercase().ends_with(".tar.bz2") { return Ok("tbz2"); }
-    if path.to_lowercase().ends_with(".tar.xz") { return Ok("txz"); }
-    let lower=path.to_lowercase();
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".tar.gz") { return Ok("tgz"); }
+    if lower.ends_with(".tar.bz2") { return Ok("tbz2"); }
+    if lower.ends_with(".tar.xz") { return Ok("txz"); }
+    if lower.ends_with(".tar.zst") || lower.ends_with(".tar.zstd") { return Ok("tzst"); }
     match std::path::Path::new(&lower).extension().and_then(|v| v.to_str()) {
         Some("zip") => Ok("zip"), Some("7z") => Ok("7z"), Some("tar") => Ok("tar"),
         Some("gz") => Ok("gzip"), Some("bz2") => Ok("bzip2"), Some("xz") => Ok("xz"),
         Some("br" | "brotli") => Ok("brotli"), Some("lz4") => Ok("lz4"), Some("lz5") => Ok("lz5"),
         Some("liz" | "lizard") => Ok("lizard"), Some("zst" | "zstd") => Ok("zstd"),
-        Some("lzh") | Some("lha") => Ok("lzh"), Some("wim") => Ok("wim"), Some("iso") => Ok("iso"), Some("zipx") => Ok("zipx"), Some("exe") => Ok("sfx"), Some("tgz") => Ok("tgz"), Some("tbz") | Some("tbz2") => Ok("tbz2"), Some("txz") => Ok("txz"),
+        Some("lzh") | Some("lha") => Ok("lzh"), Some("wim") => Ok("wim"), Some("iso") => Ok("iso"), Some("zipx") => Ok("zipx"), Some("exe") => Ok("sfx"), Some("tgz") => Ok("tgz"), Some("tbz") | Some("tbz2") => Ok("tbz2"), Some("txz") => Ok("txz"), Some("tzst") => Ok("tzst"),
         _ => Err("specify format explicitly".into()),
     }
 }

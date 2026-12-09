@@ -231,8 +231,10 @@ fn stream_name(path: &Path) -> Result<String, String> {
         Some((4, ".tar"))
     } else if lower.ends_with(".tbz2") {
         Some((5, ".tar"))
-    } else if lower.ends_with(".txz") {
+    } else if lower.ends_with(".txz") || lower.ends_with(".tlz") {
         Some((4, ".tar"))
+    } else if lower.ends_with(".tzst") {
+        Some((5, ".tar"))
     } else {
         None
     };
@@ -251,6 +253,7 @@ fn extension_hint(path: &Path) -> bool {
     let lower = ordinary_name(path).to_ascii_lowercase();
     [
         ".zip", ".7z", ".rar", ".tar", ".gz", ".gzip", ".bz2", ".xz", ".tgz", ".tbz2", ".txz",
+        ".zst", ".zstd", ".tzst", ".tar.lzma", ".tlz",
     ]
     .iter()
     .any(|s| lower.ends_with(s))
@@ -268,6 +271,9 @@ fn signature(header: &[u8]) -> Option<Kind> {
     }
     if header.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
         return Some(Kind::Stream("xz"));
+    }
+    if header.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        return Some(Kind::Stream("zstd"));
     }
     if header.starts_with(b"PK\x03\x04")
         || header.starts_with(b"PK\x05\x06")
@@ -310,6 +316,11 @@ fn sniff(path: &Path) -> Result<Option<Kind>, String> {
         {
             return Ok(Some(Kind::Archive));
         }
+    }
+    // LZMA-alone has no fixed magic. Only a declared TAR.LZMA suffix selects
+    // this decoder, whose success and expansion limits are checked as usual.
+    if compressed_tar::codec(&ordinary_name(path)) == Some("lzma") {
+        return Ok(Some(Kind::Stream("lzma")));
     }
     Ok(extension_hint(path).then_some(Kind::Archive))
 }

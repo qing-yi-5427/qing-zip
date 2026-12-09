@@ -50,7 +50,8 @@ pub fn plan_compression_outputs(paths: &[String], format: &str, volume_bytes: Op
             "tgz" | "tar.gz" => Some(".tar.gz"),
             "tbz2" | "tar.bz2" => Some(".tar.bz2"),
             "txz" | "tar.xz" => Some(".tar.xz"),
-            "tar.zst" => Some(".tar.zst"),
+            "tzst" | "tar.zst" | "tar.zstd" if filename.to_ascii_lowercase().ends_with(".tar.zstd") => Some(".tar.zstd"),
+            "tzst" | "tar.zst" | "tar.zstd" => Some(".tar.zst"),
             _ => None,
         };
         let split = compound.filter(|suffix| filename.to_ascii_lowercase().ends_with(suffix))

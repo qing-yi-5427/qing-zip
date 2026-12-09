@@ -1,4 +1,4 @@
-//! Explain failures of split archives whose volumes are missing.
+//! Explain split archive failures when a volume is missing or a later one was opened.
 //!
 //! The engines only report "Unexpected end of archive" or "Cannot open the file
 //! as archive" for a set like `photos.zip.001` .. `.004` with `.002` absent.
@@ -83,6 +83,13 @@ pub fn problem(path: &str) -> Option<String> {
         }
         return None;
     }
+    // Raw numbered ZIP/7z chunks have no individual volume ID. Keep the file the
+    // user selected and suggest the first one only after the engine fails.
+    let numbered_archive = path.file_stem().and_then(|stem| Path::new(stem).extension())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z"));
+    if numbered_archive && suffix.is_empty() && current > 1 && present.contains(&current) {
+        return Some(format!("open the first archive volume: {}", name(&prefix, &suffix, 1, width)));
+    }
     Some(format!("archive volumes may be incomplete after: {}", name(&prefix, &suffix, last, width)))
 }
 
@@ -100,7 +107,7 @@ pub fn explain(path: &str, error: String) -> String {
     match problem(path) {
         // A gap in the numbering explains any damage report.
         Some(problem) if problem.starts_with("missing") => problem,
-        // Without a gap only a truncation report points at a missing last volume.
+        // Without a gap, report a first-volume hint or possible truncation only on an open/truncation error.
         Some(problem) if truncated => problem,
         _ => error,
     }
@@ -109,6 +116,26 @@ pub fn explain(path: &str, error: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn later_numbered_zip_and_7z_name_the_first_volume_on_open_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        for stem in ["假期.ZIP", "backup.7z"] {
+            let first = format!("{stem}.001");
+            let path = dir.path().join(format!("{stem}.002"));
+            std::fs::write(&path, b"chunk").unwrap();
+            let selected = path.to_str().unwrap();
+            let failure = "Cannot open the file as archive";
+            assert_eq!(explain(selected, failure.into()), format!("missing archive volume: {first}"));
+            std::fs::write(dir.path().join(&first), b"first chunk").unwrap();
+            assert_eq!(explain(selected, failure.into()), format!("open the first archive volume: {first}"));
+            for other in ["CRC Failed", "incorrect password or damaged encrypted archive", "operation cancelled"] {
+                assert_eq!(explain(selected, other.into()), other);
+            }
+            std::fs::write(dir.path().join(format!("{stem}.004")), b"chunk").unwrap();
+            assert_eq!(explain(selected, failure.into()), format!("missing archive volume: {stem}.003"));
+        }
+    }
 
     #[test]
     fn names_missing_middle_and_possibly_missing_last_volumes() {

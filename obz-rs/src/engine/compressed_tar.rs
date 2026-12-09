@@ -9,6 +9,10 @@ pub(super) fn codec(path: &str) -> Option<&'static str> {
         Some("bzip2")
     } else if lower.ends_with(".tar.xz") || lower.ends_with(".txz") {
         Some("xz")
+    } else if [".tar.zst", ".tar.zstd", ".tzst"].iter().any(|s| lower.ends_with(s)) {
+        Some("zstd")
+    } else if lower.ends_with(".tar.lzma") || lower.ends_with(".tlz") {
+        Some("lzma")
     } else {
         None
     }
@@ -106,10 +110,6 @@ pub(super) fn create_stream(
     reject_output_in_inputs(parent, &paths)?;
     let stage = tempfile::tempdir_in(parent).map_err(|error| error.to_string())?;
     let candidate = stage.path().join(output.file_name().ok_or("output has no filename")?);
-    let mut tar = base("a", opts)?;
-    compression(&mut tar, "tar", opts)?;
-    tar.extend(["-so".into(), "--".into(), stage.path().join("contents.tar").display().to_string()]);
-    tar.extend(paths.iter().map(|path| path.display().to_string()));
 
     let mut compressor = base("a", opts)?;
     compression(&mut compressor, codec, opts)?;
@@ -120,7 +120,7 @@ pub(super) fn create_stream(
         if let Some(hook) = hook.borrow_mut().take() { hook(); }
     });
     thread::scope(|scope| -> Result<(), String> {
-        let encoder = scope.spawn(move || run(&tar, None, opts, Some(writer)));
+        let encoder = scope.spawn(move || tar_paths::encode_tar_output(&paths, opts, writer));
         let compressed = run_program_log_with_directory(
             executable()?, &compressor, None, opts, None, false, false, None, Some(reader), EngineLifetime::Ordinary,
         ).and_then(|(log, _)| read_engine_output(log));
@@ -156,15 +156,23 @@ fn scan_stream(reader: impl Read, ctl: &JobControl, request: Request<'_>) -> Res
     let mut bytes = None;
     let mut metadata_bytes = 0usize;
     let mut seen = HashSet::new();
-    // Raw iteration keeps PAX/GNU extension bodies from being loaded into
-    // memory. Legacy encodings, sparse files and extension headers use the
-    // existing format-aware engine path.
+    // Only a bounded, single PAX path may be interpreted here. Unknown keys,
+    // sparse records and legacy encodings use the format-aware engine.
+    let mut next_path: Option<Vec<u8>> = None;
     for item in archive.entries().map_err(|error| error.to_string())?.raw(true) {
         ctl.check()?;
         let mut item = item.map_err(|error| format!("invalid TAR: {error}"))?;
         let header = item.header();
         let kind = header.entry_type();
-        let path = item.path_bytes();
+        if kind.is_pax_local_extensions() {
+            if next_path.is_some() || item.size() > 128 * 1024 { return Ok(None); }
+            let Some(mut fields) = item.pax_extensions().map_err(|error| error.to_string())? else { return Ok(None); };
+            let (Some(Ok(field)), None) = (fields.next(), fields.next()) else { return Ok(None); };
+            if field.key_bytes() != b"path" { return Ok(None); }
+            next_path = Some(field.value_bytes().to_vec());
+            continue;
+        }
+        let path = next_path.take().map(std::borrow::Cow::Owned).unwrap_or_else(|| item.path_bytes());
         let Ok(name) = std::str::from_utf8(&path) else { return Ok(None) };
         let size = item.size();
         if !(kind.is_file() || (kind.is_dir() && size == 0))
@@ -219,6 +227,7 @@ fn scan_stream(reader: impl Read, ctl: &JobControl, request: Request<'_>) -> Res
             }
         }
     }
+    if next_path.is_some() { return Ok(None); }
     // Finish the compressed stream and require zero padding after TAR's end.
     // The decoder's exit code then checks the outer trailer and CRC.
     let mut raw = archive.into_inner();
@@ -260,6 +269,75 @@ mod tests {
             builder.append_data(&mut header, name, body).unwrap();
         }
         builder.into_inner().unwrap()
+    }
+
+    #[test]
+    fn portable_tar_preserves_unicode_paths_and_can_stream_its_own_pax_records() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("中文");
+        let name = format!("{}.txt", "长文件名".repeat(12));
+        fs::create_dir_all(folder.join("空目录")).unwrap();
+        fs::write(folder.join(&name), b"hello").unwrap();
+        let archive = root.path().join("portable.tar");
+        let opts = EngineOptions::default();
+        create(archive.to_str().unwrap(), &[folder.display().to_string()], "tar", &opts).unwrap();
+
+        let mut source = tar::Archive::new(File::open(&archive).unwrap());
+        let mut paths = Vec::new();
+        for item in source.entries().unwrap() {
+            let mut item = item.unwrap();
+            let path = item.path_bytes().into_owned();
+            let fields = item.pax_extensions().unwrap().expect("explicit UTF-8 PAX header");
+            let value = fields.map(Result::unwrap).find(|field| field.key_bytes() == b"path")
+                .unwrap().value_bytes().to_owned();
+            assert_eq!(value, path);
+            paths.push(String::from_utf8(path).unwrap().trim_end_matches('/').to_owned());
+        }
+        for expected in ["中文".to_owned(), "中文/空目录".to_owned(), format!("中文/{name}")] {
+            assert!(paths.contains(&expected), "{expected}");
+        }
+        let preview = validate_name(&format!("中文/{name}")).unwrap();
+        let read = scan_stream(File::open(archive).unwrap(), &JobControl::new(), Request::Preview(&preview, 5))
+            .unwrap().expect("path-only PAX records should stream");
+        assert_eq!(read.bytes.unwrap(), b"hello");
+    }
+
+    #[test]
+    fn ordinary_tar_edits_keep_unicode_names_and_posix_timestamp_precision() {
+        let root = tempfile::tempdir().unwrap();
+        let archive = root.path().join("source.tar");
+        let mut tar = tar::Builder::new(File::create(&archive).unwrap());
+        tar.append_pax_extensions([("mtime", b"1701000000.375".as_slice())]).unwrap();
+        let mut header = tar::Header::new_ustar();
+        header.set_mode(0o644);
+        header.set_size(3);
+        header.set_mtime(1_701_000_000);
+        tar.append_data(&mut header, "old.txt", b"old".as_slice()).unwrap();
+        drop(tar.into_inner().unwrap());
+        let new_file = root.path().join("新增.txt");
+        fs::write(&new_file, b"new").unwrap();
+        let path = archive.to_str().unwrap();
+        let opts = EngineOptions::default();
+        update(path, "add", &[new_file.display().to_string()], &opts).unwrap();
+        update(path, "rename", &["old.txt".into(), "报告.txt".into()], &opts).unwrap();
+        let mut read = tar::Archive::new(File::open(&archive).unwrap());
+        let mut names = Vec::new();
+        for source in read.entries().unwrap() {
+            let mut entry = source.unwrap();
+            let name = String::from_utf8(entry.path_bytes().into_owned()).unwrap();
+            let fields: std::collections::HashMap<_, _> = entry.pax_extensions().unwrap().unwrap()
+                .map(|field| { let field = field.unwrap(); (field.key().unwrap().to_owned(), field.value_bytes().to_vec()) }).collect();
+            assert_eq!(fields["path"], name.as_bytes());
+            if name == "报告.txt" { assert_eq!(fields["mtime"], b"1701000000.375"); }
+            names.push(name);
+        }
+        names.sort();
+        assert_eq!(names, ["报告.txt", "新增.txt"]);
+        drop(read);
+        let replace = root.path().join("报告.txt");
+        fs::write(&replace, b"replacement").unwrap();
+        update(path, "add", &[replace.display().to_string()], &opts).unwrap();
+        assert_eq!(preview(path, "报告.txt", &opts).unwrap(), b"replacement");
     }
 
     #[test]

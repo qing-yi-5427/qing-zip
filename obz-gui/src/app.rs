@@ -207,7 +207,7 @@ fn pick_folder() -> String {
 
 #[tauri::command]
 fn pick_archive_save(format: String, suggestion: Option<String>) -> String {
-    let ext=match format.as_str(){"7z"=>"7z","tar"=>"tar","tgz"=>"tar.gz","tbz2"=>"tar.bz2","txz"=>"tar.xz","gzip"=>"gz","xz"=>"xz","bzip2"=>"bz2","wim"=>"wim","sfx"=>"exe","iso"=>"iso","zipx"=>"zipx","lzh"=>"lzh","zstd"=>"zst","brotli"=>"br","lz4"=>"lz4","lz5"=>"lz5","lizard"=>"liz",_=>"zip"};
+    let ext=match format.as_str(){"7z"=>"7z","tar"=>"tar","tgz"=>"tar.gz","tbz2"=>"tar.bz2","txz"=>"tar.xz","tzst"=>"tar.zst","gzip"=>"gz","xz"=>"xz","bzip2"=>"bz2","wim"=>"wim","sfx"=>"exe","iso"=>"iso","zipx"=>"zipx","lzh"=>"lzh","zstd"=>"zst","brotli"=>"br","lz4"=>"lz4","lz5"=>"lz5","lizard"=>"liz",_=>"zip"};
     let suggestion = suggestion.as_deref().map(std::path::Path::new);
     let name = suggestion.and_then(|p| p.file_name()).and_then(|n| n.to_str())
         .map(str::to_owned).unwrap_or_else(|| format!("archive.{ext}"));

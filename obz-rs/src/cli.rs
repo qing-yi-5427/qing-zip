@@ -18,7 +18,7 @@ USAGE:
   obz setup plan    <setup.exe>
   obz list|test      <archive> [options]
   obz extract       <archive> <dest> [--include entry] [--smart] [options]
-  obz create        <out> <path...> [--format zip|7z|zipx|tar|tgz|tbz2|txz|gzip|xz|bzip2|wim|sfx|iso|lzh]
+  obz create        <out> <path...> [--format zip|7z|zipx|tar|tgz|tbz2|txz|tzst|gzip|xz|bzip2|wim|sfx|iso|lzh]
   obz add|delete    <archive> <paths...>
   obz rename        <archive> <old> <new> ...
   obz preview       <archive> <entry>       (image data URL as JSON)

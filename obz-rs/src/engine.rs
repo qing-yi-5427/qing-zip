@@ -1,6 +1,7 @@
 //! Multi-format operations through bundled NanaZip with official 7-Zip fallback.
 //! No shell is used. Eligible archives decode through checked output handles.
 mod compressed_tar;
+mod tar_paths;
 #[cfg(nana_selected_worker)]
 pub mod selected_worker;
 #[cfg(nana_selected_worker)]
@@ -516,7 +517,7 @@ pub fn capabilities() -> Capabilities {
       backend:if extended {"NanaZip"} else {"7-Zip"}.into(),
       version:if extended {"7.0.1882.0 (core 26.05)"} else {"bundled 26.06 or installed fallback"}.into(),
       read_formats:["7z","zip","zipx (supported methods)","rar","rar5","tar","gzip","bzip2","xz","zstd","iso","udf","cab","wim","msi","nsis","arj","lzh","deb","rpm","dmg","vhd","vhdx","sfx","split"].iter().chain(extended_read_formats.iter()).map(|s|s.to_string()).collect(),
-      write_formats:["zip","7z","tar","gzip","bzip2","xz","wim","sfx","tgz","tbz2","txz","zipx"].iter().map(|s|s.to_string()).collect(),
+      write_formats:["zip","7z","tar","gzip","bzip2","xz","wim","sfx","tgz","tbz2","txz","tzst","zipx"].iter().map(|s|s.to_string()).collect(),
       features:["AES-256 ZIP/7z","optional encrypted 7z headers","split volumes","ZIP64","compression/extraction thread limits","7z dictionary and solid settings","selected extraction","archive integrity test","add/delete/rename","bounded preview","cancel/progress","codepage override","overwrite policies","source Zone.Identifier propagation"].iter().map(|s|s.to_string()).collect(),
       limitations:["RAR/LZH creation and arbitrary ZIPX codecs are unsupported by this engine; separate adapters handle some legacy formats","Selected extraction verifies all entries. Eligible ZIPs discard unselected data after verification. On Windows x64 or ARM64 with the matching NanaZip runtime, eligible split 7z archives also stage only selected files for unencrypted non-solid Copy, or single-coder LZMA and LZMA2 (solid or non-solid, optionally with 7z AES). Other layouts may require full temporary staging","Full ZIP/7z extraction and eligible selected split 7z extraction can claim a new directory after verification and publish verified files individually in their actual destination parents. Existing-directory moves require known sizes, serial publication, sufficient fallback space, ordinary NTFS storage/ACLs and exact metadata; unsupported cases retain copy publication","Archive symbolic links, hard links and alternate streams are rejected","NanaZip extended codecs require the bundled NanaZip runtime; official 7-Zip fallback and SFX support a smaller method set. Codec discovery does not imply every archive variant or encryption write method is supported","WASM, ROMFS, UFS and .NET bundle support requires bundled NanaZip. Verified .NET single-file bundle format v6: uncompressed entries can be extracted; compressed bundles are listing-only; standalone integrity test is unsupported for both","Passwords reach the main archive engine through an anonymous input pipe, not command arguments"].iter().map(|s|s.to_string()).collect() }
 }
@@ -5870,10 +5871,14 @@ pub fn create(
     if format == "zipx" {
         return create_libarchive(out, inputs, format, opts);
     }
-    if matches!(
-        format,
-        "tgz" | "tar.gz" | "tbz2" | "tar.bz2" | "txz" | "tar.xz"
-    ) {
+    let tar_codec = match format {
+        "tgz" | "tar.gz" => Some("gzip"),
+        "tbz2" | "tar.bz2" => Some("bzip2"),
+        "txz" | "tar.xz" => Some("xz"),
+        "tzst" | "tar.zst" | "tar.zstd" => Some("zstd"),
+        _ => None,
+    };
+    if let Some(codec) = tar_codec {
         if opts.password.is_some() || opts.volume_bytes.is_some() {
             return Err("compressed TAR does not support password or split creation".into());
         }
@@ -5884,19 +5889,22 @@ pub fn create(
         let output = absolute(out)?;
         no_links(&output)?;
         reject_output_in_inputs(output.parent().ok_or("output has no parent")?, &paths)?;
-        let codec = if matches!(format, "tgz" | "tar.gz") {
-            "gzip"
-        } else if matches!(format, "tbz2" | "tar.bz2") {
-            "bzip2"
-        } else {
-            "xz"
-        };
         if let Some(result) = compressed_tar::create_stream(&output, inputs, codec, opts)? {
             return Ok(result);
         }
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let tar = temp.path().join("contents.tar").display().to_string();
         create(&tar, inputs, "tar", opts)?;
+        if codec == "zstd" {
+            // Stage the frame under the raw encoder's canonical .zst suffix.
+            let parent = output.parent().ok_or("output has no parent")?;
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+            let frame = stage.path().join("contents.zst");
+            create(frame.to_str().ok_or("invalid temporary path")?, &[tar], codec, opts)?;
+            policy.validate_output()?;
+            return compression_outputs::publish(&[(frame, output)], &control(opts), false);
+        }
         return create(out, &[tar], codec, opts);
     }
     let ctl = control(opts);
@@ -5930,6 +5938,24 @@ pub fn create(
     let input_stage=if opts.store_atime==Some(true) || opts.preserve_input_atime {Some(create_input::prepare(&paths,parent,opts,&ctl)?)}else{None};
     #[cfg(windows)]
     let paths=input_stage.as_ref().map(|s|s.roots.clone()).unwrap_or(paths);
+    #[cfg(windows)]
+    if format == "tar" {
+        let mut tar_opts = opts.clone();
+        tar_opts.volume_bytes = None;
+        ctl.set("compressing", None, "Creating TAR archive");
+        let output = File::create(&staged).map_err(|error| error.to_string())?;
+        tar_paths::encode_tar_output(&paths, &tar_opts, output)?;
+        ctl.check()?;
+        policy.validate_output()?;
+        let result = if let Some(bytes) = opts.volume_bytes {
+            compression_outputs::require_free_volume_base(&out, &ctl)?;
+            create_input::split_and_publish(&staged, Some(temp), &out, bytes, opts, &ctl)?
+        } else {
+            compression_outputs::publish(&[(staged, out)], &ctl, false)?
+        };
+        ctl.set("complete", Some(100), "Archive created");
+        return Ok(result);
+    }
     let mut a = base("a", opts)?;
     compression(&mut a, format, opts)?;
     a.push("--".into());
@@ -5954,7 +5980,7 @@ pub fn create(
     if input_stage.is_some() {
         if let Some(bytes)=opts.volume_bytes {
             compression_outputs::require_free_volume_base(&out, &ctl)?;
-            let result=create_input::split_and_publish(&staged,&out,bytes,opts,&ctl)?;
+            let result=create_input::split_and_publish(&staged,None,&out,bytes,opts,&ctl)?;
             ctl.set("complete",Some(100),"Archive created");
             return Ok(result);
         }
@@ -6174,6 +6200,8 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     #[cfg(windows)]
     let source = edit_source::EditSource::open_controlled(&locked_path,&control(opts))?;
     let zip_layout = zip_volume_view::require_editable(&locked_path)?;
+    let edit_tar = zip_layout.is_none() && locked_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tar"));
+    let tar_layout = if edit_tar { tar_paths::edit_layout_if_tar(&locked_path, &control(opts))? } else { None };
     #[cfg(nana_selected_worker)]
     let mut verified_console = None;
     #[cfg(not(nana_selected_worker))]
@@ -6322,6 +6350,13 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     let names = match &prepared { Some(p) => p.names.clone(), None => ordinary_names()? };
     #[cfg(not(windows))]
     let names = ordinary_names()?;
+    #[cfg(windows)]
+    let tar_cwd = prepared.as_ref().map(|p| p.cwd.as_path());
+    #[cfg(not(windows))]
+    let tar_cwd = None;
+    let tar_replacements = if let Some(layout) = tar_layout.as_ref().filter(|_| action == "add") {
+        layout.replacements(&names, tar_cwd)?
+    } else { HashSet::new() };
     let ctl = control(opts);
     ctl.set("updating", None, "Updating a temporary archive copy");
     #[cfg(nana_selected_worker)]
@@ -6366,6 +6401,9 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         if let Some(candidate) = candidate {
             candidate.finish()?;
         }
+    }
+    if let Some(original) = tar_layout.as_ref() {
+        tar_paths::finish_edit(&staged, original, action, inputs, &tar_replacements, opts, &ctl)?;
     }
     #[cfg(test)]
     update_modes_tests::AFTER_ENGINE.with(|hook| {
@@ -6728,13 +6766,8 @@ pub fn standalone_7z_source(mut file: &File) -> Result<bool, String> {
         && offset.checked_add(size).and_then(|end| end.checked_add(32)) == Some(length))
 }
 
-fn compound_tar(path: &str) -> bool {
-    let p = path.to_ascii_lowercase();
-    [
-        ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tbz2", ".tar.xz", ".txz",
-    ]
-    .iter()
-    .any(|suffix| p.ends_with(suffix))
+pub(crate) fn compound_tar(path: &str) -> bool {
+    compressed_tar::codec(path).is_some()
 }
 fn unpack_tar(path: &str, opts: &EngineOptions) -> Result<(tempfile::TempDir, String), String> {
     control(opts).check()?;

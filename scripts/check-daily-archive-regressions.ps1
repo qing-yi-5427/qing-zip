@@ -24,6 +24,7 @@ $suites = @(
         Target = @('--test', 'zip_names')
         Cases = @(
             'macos_zip_names_are_listed_and_extracted_as_utf8'
+            'unicode_path_member_and_unflagged_utf8_neighbour_roundtrip'
             'legacy_gbk_names_keep_the_system_code_page'
             'windows_invalid_member_names_are_mapped_like_7zip'
         )

@@ -50,12 +50,15 @@ test('auto names and format switches preserve the basename and replace composite
 test('supported alternate suffixes are preserved and directory values stay intact during format changes', () => {
   const {context} = fixture();
   for (const [input, format] of [
-    ['样本.TGZ', 'tgz'], ['backup.tbz', 'tbz2'], ['part.txz', 'txz'],
+    ['样本.TGZ', 'tgz'], ['backup.tbz', 'tbz2'], ['part.txz', 'txz'], ['assets.tzst', 'tzst'],
     ['picture.ZSTD', 'zstd'], ['loose.gzip', 'gzip'],
   ]) {
     assert.equal(context.applyCompressionExtension(input, format), input);
     assert.equal(context.applyCompressionExtension(input, '7z'), input.replace(/\.[^.]+$/, '.7z'));
   }
+  assert.equal(context.applyCompressionExtension('archive.tar.zst', 'zip'), 'archive.zip');
+  assert.equal(context.applyCompressionExtension('archive.TAR.ZSTD', 'zip'), 'archive.zip');
+  assert.equal(context.applyCompressionExtension('archive.zip', 'tzst'), 'archive.tar.zst');
   for (const directory of ['C:\\temp\\', 'C:', '.', '..']) {
     assert.equal(context.applyCompressionExtension(directory, 'zip'), directory);
     assert.equal(context.validCompressionFilename(directory), false);

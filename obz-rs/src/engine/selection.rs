@@ -1,6 +1,14 @@
 use std::{borrow::Cow, collections::HashSet};
 
 fn normalized(path: &str) -> Cow<'_, str> {
+    // POSIX tar -C folder . stores ordinary members as ./name. Preserve the
+    // engine's exact member name for extraction, but compare relative names.
+    let mut relative = path;
+    while let Some(tail) = relative.strip_prefix("./").or_else(|| relative.strip_prefix(".\\")) {
+        if tail.is_empty() || tail.starts_with(['/', '\\']) { break; }
+        relative = tail;
+    }
+    let path = relative;
     if path.contains('\\') {
         Cow::Owned(path.replace('\\', "/"))
     } else {
@@ -59,6 +67,15 @@ impl<'a> Selection<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn posix_current_directory_prefix_matches_children_in_either_direction() {
+        for (selected, member) in [("src", r".\src\one.txt"), ("./src", "src/one.txt"), ("one.txt", "././one.txt")] {
+            let names = [selected.to_owned()];
+            assert!(Selection::new(&names).contains(member));
+        }
+        assert!(!Selection::new(&["src".to_owned()]).contains("./src2/one.txt"));
+    }
 
     #[test]
     fn index_matches_original_exact_and_descendant_rules() {

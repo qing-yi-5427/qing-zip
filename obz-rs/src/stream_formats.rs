@@ -49,7 +49,7 @@ pub(crate) fn canonical_raw_format(format: &str) -> Option<&'static str> {
     }
 }
 pub(crate) fn raw_format(path: &str) -> Option<&'static str> {
-    canonical_raw_format(&extension(path))
+    canonical_raw_format(&extension(path)).filter(|_| !engine::compound_tar(path))
 }
 pub(crate) fn validate_raw_options(opts: &EngineOptions) -> Result<(), String> {
     check(opts)?;

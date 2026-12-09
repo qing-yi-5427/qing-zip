@@ -15,6 +15,13 @@ test('ordinary corruption and cancellation errors remain visible',()=>{
  for(const message of ['CRC failed','operation cancelled','Cannot open C:\\password.zip as archive'])
   assert.equal(context.archiveOpenMessage('Error: '+message),message);
 });
+test('opening a later numbered archive names the first volume and distinguishes a missing one',()=>{
+ vm.runInContext(source.slice(source.indexOf('function taskError('),source.indexOf('function showPreservationNotice(')),context);
+ for(const translate of [context.archiveOpenMessage,context.taskError]){
+  assert.equal(translate('Error: open the first archive volume: 假期.ZIP.001'),'请打开同一文件夹里的第一卷 假期.ZIP.001。');
+  assert.match(translate('missing archive volume: 假期.7z.001'),/缺少：假期\.7z\.001/);
+ }
+});
 test('corrupt ZIP recovery targets the failed path and clears an obsolete offer',()=>{
  const button={hidden:true,dataset:{}};
  context.overlay={querySelector:()=>button};

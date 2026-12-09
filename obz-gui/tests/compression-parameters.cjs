@@ -10,9 +10,11 @@ test('word range follows the actual encoder and ZIP PPMd limit',()=>{
 test('single-file requirements and split availability are independent',()=>{
  const {singleFile,volumeSupported}=ctx.window.qingCompression;
  for(const format of ['gzip','bzip2','xz','zstd','brotli','lz4','lz5','lizard'])assert.equal(singleFile(format),true);
- for(const format of ['zstd','brotli','lz4','lz5','lizard','tgz','tbz2','txz','iso','lzh'])assert.equal(volumeSupported(format),false);
+ for(const format of ['zstd','brotli','lz4','lz5','lizard','tgz','tbz2','txz','tzst','iso','lzh'])assert.equal(volumeSupported(format),false);
  for(const format of ['zip','zipx','7z','tar','gzip'])assert.equal(volumeSupported(format),true);
  assert.equal(singleFile('tgz'),false);
+ assert.equal(singleFile('tzst'),false);
+ assert.match(ctx.window.qingCompression.levels('tzst')[0][1],/快速/);
 });
 test('store level and explicit methods stay consistent in both directions',()=>{
  const reconcile=ctx.window.qingCompression.reconcileStore;

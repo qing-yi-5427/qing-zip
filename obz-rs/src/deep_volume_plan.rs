@@ -22,7 +22,7 @@ fn numeric(name: &str) -> Option<(&str, &str, u32)> {
     let (base, digits, number) = numbered(name)?;
     [
         ".7z", ".zip", ".rar", ".tar", ".gz", ".gzip", ".bz2", ".xz", ".tgz", ".tbz2", ".txz",
-        ".zst",
+        ".zst", ".zstd", ".tzst", ".tar.lzma", ".tlz",
     ]
     .iter()
     .any(|suffix| base.ends_with(suffix))
