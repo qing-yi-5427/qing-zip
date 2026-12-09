@@ -746,7 +746,7 @@ use verification_sink::HashSink;
 mod worker_ack;
 #[cfg(test)]
 thread_local! {static HASH_GRANTS:std::cell::RefCell<Vec<(usize,usize,usize)>>=const{std::cell::RefCell::new(Vec::new())};}
-enum OutputPlan<'a> { Requested, None, Hashes(&'a mut HashSink) }
+enum OutputPlan<'a> { Requested, None, ParallelZipTest, Hashes(&'a mut HashSink) }
 #[allow(clippy::too_many_arguments)]
 fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&EngineOptions,
     root:&Path,guards:&mut CheckedDirectories,ctl:&JobControl,stats:&mut Stats,
@@ -760,6 +760,8 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
     let mut accepted: Option<Vec<Member>> = None;
     let mut files = BTreeMap::new();
     let mut terminal: Option<Result<bool, String>> = None;
+    let parallel_zip = matches!(&output, OutputPlan::ParallelZipTest);
+    let mut parallel_lanes = None;
     loop {
         let frame = match initial.take() {Some(frame)=>Some(frame),None=>session.next(ctl)?};
         let Some((kind,body))=frame else {break};
@@ -771,7 +773,9 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
             2 if accepted.is_none() => {
                 if data.u32()? as usize != entries.len(){return Err("archive manifest changed before extraction".into());}
                 let mut members = acknowledge_mode(&mut data, entries, opts,verification)?;
-                if matches!(&output,OutputPlan::None){for member in &mut members{member.chosen=false;}}
+                if matches!(&output, OutputPlan::None | OutputPlan::ParallelZipTest) {
+                    for member in &mut members { member.chosen = false; }
+                }
                 if let OutputPlan::Hashes(sink)=&output{for member in &mut members{member.chosen=sink.wanted(member.entry);}}
                 if !matches!(&output,OutputPlan::Hashes(_)) && members.iter().filter(|m|m.chosen && !entries[m.entry].is_dir).count()>MAX_OUTPUT_HANDLES {
                     return Err("verification output handle budget exceeded".into());
@@ -803,6 +807,15 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
                 session.send(3, ack, ctl)?;
                 accepted = Some(members);
             }
+            31 if parallel_zip && accepted.is_some() && parallel_lanes.is_none() => {
+                let lanes = data.u32()?;
+                data.end()?;
+                if !(2..=16).contains(&lanes) || lanes as usize > entries.len() {
+                    return Err("invalid parallel ZIP verification lane count".into());
+                }
+                parallel_lanes = Some(lanes);
+                if PhaseTimer::enabled() { eprintln!("OA_ZIP_VERIFY lanes={lanes}"); }
+            }
             12|14|16 if accepted.is_some()=>{
                 let OutputPlan::Hashes(sink)=&mut output else{return Err("unexpected proof stream".into());};
                 let (reply,body)=sink.frame(kind,&mut data,nonce)?;ctl.check()?;ack_writer.as_mut().ok_or("missing hash ACK writer")?.send(reply,body,ctl)?;
@@ -819,7 +832,7 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
                     return Err("invalid selected worker progress".into());
                 }
                 ctl.set(
-                    "decoding",
+                    if parallel_zip { "testing" } else { "decoding" },
                     Some((decoded.saturating_mul(100) / total.max(1)) as u8),
                     "Verifying all archive entries",
                 );
@@ -841,9 +854,19 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
                 }
                 let reason =
                     std::str::from_utf8(data.take(length)?).map_err(|_| "invalid worker reason")?;
+                let crc_member = if parallel_zip && !data.0.is_empty() {
+                    if hr == 0 || (stats.item_errors == 0 && stats.block_errors == 0) || parallel_lanes.is_none() {
+                        return Err("unexpected ZIP CRC member report".into());
+                    }
+                    let index = data.u32()? as usize;
+                    let member = accepted.as_ref().and_then(|items| items.get(index))
+                        .ok_or("invalid ZIP CRC member index")?;
+                    Some(&entries[member.entry].name)
+                } else { None };
                 data.end()?;
                 let selected_bytes=accepted.as_ref().map_or(0,|members|members.iter().filter(|m|m.chosen).map(|m|entries[m.entry].size).sum::<u64>());
                 let valid = accepted.is_some()
+                    && (!parallel_zip || parallel_lanes.is_some())
                     && hr == 0
                     && outcome == 2
                     && count as usize == entries.len()
@@ -872,10 +895,12 @@ fn consume_session(session: &mut Session, nonce:[u8;16], entries:&[Entry],opts:&
                     Ok(true)
                 } else if ineligible {
                     Ok(false)
+                } else if let Some(name) = crc_member {
+                    Err(format!("ZIP CRC verification failed: {name}"))
                 } else if stats.code == 9 || (password.is_some() && matches!(stats.code, 2 | 3)) {
                     Err("incorrect password or damaged encrypted archive".into())
                 } else if stats.code == 3 {
-                    Err("7z CRC verification failed".into())
+                    Err(if parallel_zip { "ZIP CRC verification failed" } else { "7z CRC verification failed" }.into())
                 } else {
                     Err(format!("selected worker failed ({hr:#010x}): {reason}"))
                 });

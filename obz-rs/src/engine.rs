@@ -2518,6 +2518,12 @@ fn ordinary_zip_file_layout_count(
     entry_count: usize,
     ctl: &JobControl,
 ) -> Result<bool, String> {
+    check_ordinary_zip_file_layout(source, entry_count, ctl, false)
+}
+
+fn check_ordinary_zip_file_layout(
+    source: &mut File, entry_count: usize, ctl: &JobControl, parallel_test: bool,
+) -> Result<bool, String> {
     fn at(source: &mut File, offset: u64, len: usize) -> Result<Vec<u8>, String> {
         source
             .seek(SeekFrom::Start(offset))
@@ -2550,6 +2556,7 @@ fn ordinary_zip_file_layout_count(
         return Ok(false);
     }
     let directory = at(source, central, length)?;
+    let (mut unpacked, mut medium, mut large) = (0u64, 0, 0);
     let mut cursor = 0;
     let mut ranges = Vec::with_capacity(entry_count);
     for _ in 0..entry_count {
@@ -2569,6 +2576,12 @@ fn ordinary_zip_file_layout_count(
             || zip_u32(c, 24) == u32::MAX
         {
             return Ok(false);
+        }
+        if parallel_test {
+            let size = zip_u32(c, 24);
+            unpacked += u64::from(size);
+            medium += usize::from(size >= 128 * 1024);
+            large += usize::from(size >= 512 * 1024);
         }
         let local = zip_u32(c, 42) as u64;
         if local + 30 > central {
@@ -2594,6 +2607,12 @@ fn ordinary_zip_file_layout_count(
         }
         ranges.push((local, data_end));
         cursor = next;
+    }
+    // For an ordinary ZIP every member is an independent decoder group.
+    // Mirror the native decoder_count size gates before loading the worker.
+    if parallel_test && (unpacked < 8 * 1024 * 1024
+        || (large < 3 && !(medium >= 32 && unpacked >= 16 * 1024 * 1024 && entry_count <= 1024))) {
+        return Ok(false);
     }
     if cursor != length {
         return Ok(false);
@@ -5417,6 +5436,13 @@ fn test_raw(path: &str, opts: &EngineOptions) -> Result<(), String> {
         return Ok(());
     }
     if verified_empty_zip(path, opts, &mut source_guard, &ctl)? {
+        ctl.set("complete", Some(100), "Archive integrity verified");
+        return Ok(());
+    }
+    #[cfg(nana_selected_worker)]
+    if selected_worker::full_worker::try_parallel_zip_test(path, &mut source_guard, opts, &ctl)? {
+        ctl.check()?;
+        policy.unchanged()?;
         ctl.set("complete", Some(100), "Archive integrity verified");
         return Ok(());
     }

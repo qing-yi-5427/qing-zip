@@ -1,6 +1,9 @@
 // Native one-job child. A separate private input frame carries the optional password.
 // The decoder reads pinned volume handles and writes private output handles.
 #include "bridge_contract.h"
+#include <objidl.h>
+#include <propidl.h>
+#include "7zip/Archive/IArchive.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -93,6 +96,7 @@ struct Worker {
   std::mutex source_lock;
   std::atomic<bool> failed{false}, header_notified{false};
   std::atomic<int32_t> operation_error{-1};
+  std::atomic<uint32_t> zip_crc_member{no_index};
   std::atomic<ULONGLONG> last_progress{0};
   HANDLE parent{};
   std::vector<wchar_t> password;
@@ -176,6 +180,11 @@ struct Worker {
         if (verification) {
           single_mode -= hashing ? 6 : 4; cp_present=r.get<uint32_t>(); codepage=r.get<uint32_t>();
           if(cp_present>1 || (!cp_present && codepage)) throw std::runtime_error("invalid codepage field");
+          if (r.at != r.bytes.size()) {
+            parallel = r.get<uint32_t>();
+            if (parallel != 2 || single_mode != 2 || hashing || thread_limit || units || cp_present || count != 1)
+              throw std::runtime_error("invalid parallel ZIP verification request");
+          }
         }
       }
     }
@@ -304,6 +313,7 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
     for (uint32_t i = 0; i < count; ++i) {
       auto selected = r.get<uint8_t>(); auto handle = reinterpret_cast<HANDLE>(r.get<uint64_t>());
       if (selected > 1 || bool(handle) != bool(selected && !items[i].is_dir && !w.hashing && !w.direct)) return E_FAIL;
+      if (w.verification && w.parallel && (selected || handle)) return E_FAIL;
       if (handle) {
         BY_HANDLE_FILE_INFORMATION info{};
         if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &info) ||
@@ -322,7 +332,7 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
       for (uint32_t i = 0; i < count; ++i) w.sizes.push_back(items[i].size);
     }
     r.end();
-    if (w.direct && w.single_mode == 2 && w.sources.size() == 1 &&
+    if ((w.direct || (w.verification && w.parallel)) && w.single_mode == 2 && w.sources.size() == 1 &&
         public_zip && w.password.empty()) {
       std::lock_guard<std::mutex> lock(w.source_lock);
       w.zip_read_ahead.reset(new (std::nothrow) uint8_t[zip_read_ahead_size]);
@@ -443,7 +453,7 @@ void __stdcall progress(void *p, uint64_t decoded, uint64_t total) {
     Bytes msg = w.message(); put(msg, decoded); put(msg, total); w.channel.send(4, msg); return S_OK;
   });
 }
-HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t, int32_t result, uint64_t value) {
+HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t index_type, int32_t result, uint64_t value) {
   auto &w = *static_cast<Worker *>(p);
   if (event == QZ_TRACE_DIRECT_LANES) {
     return guarded(w, [&]() -> HRESULT {
@@ -463,6 +473,12 @@ HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t, int3
     });
   }
   if ((event == 22 || event == 23) && result != 0) w.operation_error = result;
+  if (w.verification && w.parallel && result == NArchive::NExtract::NOperationResult::kCRCError &&
+      (event == 22 || (event == 23 && index_type == NArchive::NEventIndexType::kInArcIndex)) &&
+      index < w.selected.size()) {
+    uint32_t first = no_index;
+    w.zip_crc_member.compare_exchange_strong(first, index);
+  }
   if (event == 22 && result == 0 && w.direct) {
     return guarded(w, [&]() -> HRESULT {
       std::lock_guard<std::mutex> lock(w.stream_lock);
@@ -491,6 +507,7 @@ static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
     QzSelectedReceipt result{};
     const auto units = static_cast<uint32_t>(w.password.size());
     HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel)
+        : w.verification && w.parallel ? qz_verify_parallel_zip(&req, &result)
         : single ? (w.verification ? qz_verify_single_with_threads(&req, &result, w.thread_limit, w.password.data(), units, w.cp_present, w.codepage)
                                    : qz_extract_single_with_threads(&req, &result, w.thread_limit))
                  : qz_extract_selected_reusing_verified(&req, &result, w.password.data(), units, w.reuse ? 1 : 0);
@@ -500,7 +517,10 @@ static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
     put(msg, result.streams_open); put(msg, result.decoded_bytes); put(msg, result.selected_bytes);
     put(msg, w.operation_error.load());
     auto reason_length = uint32_t(strnlen_s(result.reason, sizeof(result.reason)));
-    put(msg, reason_length); append(msg, result.reason, reason_length); w.channel.send(5, msg);
+    put(msg, reason_length); append(msg, result.reason, reason_length);
+    const auto crc_member = w.zip_crc_member.load();
+    if (crc_member != no_index) put(msg, crc_member);
+    w.channel.send(5, msg);
     return hr == S_OK && (result.outcome == QZ_SELECTED_DECODED_PRIVATE || result.outcome == QZ_SELECTED_UNSUPPORTED_LAYOUT)
         && !w.failed ? 0 : 2;
   } catch (...) { return 3; }

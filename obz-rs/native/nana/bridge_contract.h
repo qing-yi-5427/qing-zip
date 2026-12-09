@@ -116,6 +116,9 @@ HRESULT __stdcall qz_extract_single_with_threads(
 // output permitted. Ordinary extraction continues to reject empty selections.
 HRESULT __stdcall qz_verify_single_with_threads(
     const struct QzSelectedRequest *, struct QzSelectedReceipt *, uint32_t, const wchar_t *, uint32_t, uint32_t, uint32_t);
+// Ordinary single ZIP only. Qualifies before the manifest acknowledgement and
+// requires a zero-output acknowledgement for every member.
+HRESULT __stdcall qz_verify_parallel_zip(const struct QzSelectedRequest *, struct QzSelectedReceipt *);
 
 // Borrowed only until return. Decoders may request a caller-owned BSTR.
 HRESULT __stdcall qz_extract_selected_with_password(

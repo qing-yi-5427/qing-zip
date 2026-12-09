@@ -18,13 +18,32 @@ thread_local! {
         std::cell::RefCell::new(None);
 }
 
+#[cfg(test)]
 fn manifest_entries(body:&[u8],nonce:&[u8;16])->Result<Vec<Entry>,String> {
     manifest_entries_mode(body,nonce,false)
 }
+#[cfg(test)]
 fn manifest_entries_mode(body:&[u8],nonce:&[u8;16],verification:bool)->Result<Vec<Entry>,String> {
     parse_manifest(body, nonce, verification, false)
 }
 pub(super) fn parse_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool) -> Result<Vec<Entry>,String> {
+    read_manifest(body, nonce, verification, direct).map_err(ManifestFailure::message)
+}
+// Integrity testing can accept archives whose names cannot be projected
+// onto a Windows output tree. Keep malformed worker messages distinct.
+enum ManifestFailure { Protocol(String), Projection(String) }
+impl ManifestFailure {
+    fn message(self) -> String {
+        match self { Self::Protocol(e) | Self::Projection(e) => e }
+    }
+}
+impl From<String> for ManifestFailure {
+    fn from(s: String) -> Self { Self::Protocol(s) }
+}
+impl From<&str> for ManifestFailure {
+    fn from(s: &str) -> Self { Self::Protocol(s.into()) }
+}
+fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool) -> Result<Vec<Entry>, ManifestFailure> {
     let mut data=Fields(body);
     if data.take(16)? != nonce {return Err("full worker nonce mismatch".into());}
     let count=data.u32()? as usize;
@@ -34,17 +53,17 @@ pub(super) fn parse_manifest(body: &[u8], nonce: &[u8;16], verification: bool, d
     for _ in 0..count {
         let name=data.wide()?.replace('\\',"/");
         units=units.checked_add(name.encode_utf16().count()).filter(|n|*n<=max_names).ok_or("full worker name budget")?;
-        let key=path_key(&validate_name(&name)?);
-        if !names.insert(key) {return Err(format!("duplicate or case-colliding archive names: {name}"));}
+        let key=path_key(&validate_name(&name).map_err(ManifestFailure::Projection)?);
+        if !names.insert(key) {return Err(ManifestFailure::Projection(format!("duplicate or case-colliding archive names: {name}")));}
         let size=data.u64()?;total=total.checked_add(size).ok_or("full worker size overflow")?;
         let is_dir=data.bit()?;let present=data.bit()?;let attrs=data.u32()?;
         let crc_present=data.bit()?;let crc=data.u32()?;
         let encrypted=if verification || direct {data.bit()?}else{false};
         let times=[data.time()?,data.time()?,data.time()?];let kind=(attrs>>16)&0xf000;
         if (is_dir && size!=0) || attrs&0x400!=0 || !matches!(kind,0|0x4000|0x8000) ||
-            (kind!=0 && (kind==0x4000)!=is_dir) {return Err("unsafe full worker member metadata".into());}
+            (kind!=0 && (kind==0x4000)!=is_dir) {return Err(ManifestFailure::Projection("unsafe full worker member metadata".into()));}
         let modified=match times[2] {
-            Some(ticks)=> {let time=system_time(ticks).ok_or("invalid full worker timestamp")?;
+            Some(ticks)=> {let time=system_time(ticks).ok_or_else(|| ManifestFailure::Projection("invalid full worker timestamp".into()))?;
                 chrono::DateTime::<chrono::Utc>::from(time).format("%Y-%m-%d %H:%M:%S%.9fZ").to_string()},
             None=>String::new(),
         };
@@ -58,7 +77,7 @@ pub(super) fn parse_manifest(body: &[u8], nonce: &[u8;16], verification: bool, d
             method:String::new(),comment:String::new(),attributes:format!("{}{}",if is_dir{"D"}else{"A"},if present && attrs&1!=0{"R"}else{""})});
     }
     data.end()?;
-    if !direct { expected_tree(&entries)?; }
+    if !direct { expected_tree(&entries).map_err(ManifestFailure::Projection)?; }
     Ok(entries)
 }
 
@@ -72,19 +91,56 @@ fn acknowledge_threads(body:&[u8],nonce:&[u8;16],requested:Option<u32>,already_a
 
 pub(in crate::engine) fn prepare(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl)
     ->Result<Option<(Vec<Entry>,Option<Pending>)>,String> {
-    prepare_impl(path,source,opts,ctl,false,false)
+    prepare_impl(path,source,opts,ctl,Operation::Extract)
 }
 // Verification grants capabilities only after the complete manifest is checked.
 // Unlike full extraction, its handle budget depends on requested outputs, not
 // total entries. Password, policy, format and inventory limits remain unchanged.
 pub(in crate::engine) fn prepare_verification(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl)
     ->Result<Option<(Vec<Entry>,Option<Pending>)>,String> {
-    prepare_impl(path,source,opts,ctl,true,false)
+    prepare_impl(path,source,opts,ctl,Operation::Verify)
 }
 pub(in crate::engine) fn prepare_hash_verification(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl)
-    ->Result<Option<(Vec<Entry>,Option<Pending>)>,String> {prepare_impl(path,source,opts,ctl,true,true)}
-fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,verification:bool,hashing:bool)
+    ->Result<Option<(Vec<Entry>,Option<Pending>)>,String> {prepare_impl(path,source,opts,ctl,Operation::Hash)}
+
+enum Operation { Extract, Verify, Hash, ParallelZipTest }
+
+pub(in crate::engine) fn try_parallel_zip_test(
+    path: &str, source: &mut File, opts: &EngineOptions, ctl: &JobControl,
+) -> Result<bool, String> {
+    if opts.password.is_some() || opts.threads.is_some() || opts.codepage.is_some()
+        || !opts.selected.is_empty() || !Path::new(path).extension().is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+        || crate::machine_policy::scope().restricted() || !using_process_token()
+    {
+        return Ok(false);
+    }
+    // Avoid starting a worker for small archives, long directories of tiny
+    // files, single streams, or layouts that the existing test supports more broadly.
+    let size = source.metadata().map_err(|e| e.to_string())?.len();
+    if !(1024 * 1024..u64::from(u32::MAX)).contains(&size) { return Ok(false); }
+    let Some(end) = zip_volume_view::single_disk_record(source)? else { return Ok(false) };
+    if end.zip64 || !(3..=4096).contains(&end.entries)
+        || size / u64::from(end.entries) < 4096 || end.directory_size > 8 * 1024 * 1024
+        || u64::from(end.directory) + u64::from(end.directory_size) != end.end_record
+    {
+        return Ok(false);
+    }
+    let ordinary = check_ordinary_zip_file_layout(source, usize::from(end.entries), ctl, true)?;
+    source.rewind().map_err(|e| e.to_string())?;
+    if !ordinary { return Ok(false); }
+    if let Some((entries, Some(pending))) = prepare_impl(path, source, opts, ctl, Operation::ParallelZipTest)? {
+        pending.decode_impl(&entries, opts, Path::new(""), &mut CheckedDirectories::default(),
+            ctl, OutputPlan::ParallelZipTest)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,operation:Operation)
     ->Result<Option<(Vec<Entry>,Option<Pending>)>,String> {
+    let verification = !matches!(operation, Operation::Extract);
+    let hashing = matches!(operation, Operation::Hash);
+    let parallel_zip = matches!(operation, Operation::ParallelZipTest);
     if opts.threads==Some(0) {return Err("invalid compression settings".into());}
     if !opts.selected.is_empty() || (!verification && (opts.password.is_some() || opts.codepage.is_some())) ||
         crate::machine_policy::scope().restricted() {return Ok(None);}
@@ -92,7 +148,11 @@ fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,verif
     let mut probe=source.try_clone().map_err(|e|e.to_string())?;
     let mut magic=[0u8;4];probe.rewind().map_err(|e|e.to_string())?;
     if probe.read_exact(&mut magic).is_err(){return Ok(None);}
-    let mode:u32=if magic==*b"PK\x03\x04" || magic==*b"PK\x05\x06" {
+    let mode:u32=if parallel_zip {
+        // try_parallel_zip_test has already checked the complete ordinary layout.
+        if magic != *b"PK\x03\x04" { return Ok(None); }
+        2
+    } else if magic==*b"PK\x03\x04" || magic==*b"PK\x05\x06" {
         // Exclusion only: this EOCD count grants no payload or output access.
         // Ineligible jobs retain the original complete listing and CRC checks;
         // avoid rewalking every central/local header solely to decline them.
@@ -144,17 +204,27 @@ fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,verif
     let units=opts.password.as_ref().map_or(0,|p|p.encode_utf16().count() as u32);
     request.extend_from_slice(&units.to_le_bytes());request.extend_from_slice(&(mode+if hashing{6}else if verification{4}else{0}).to_le_bytes());request.extend_from_slice(&opts.threads.unwrap_or(0).to_le_bytes());
     if verification{request.extend_from_slice(&u32::from(opts.codepage.is_some()).to_le_bytes());request.extend_from_slice(&opts.codepage.unwrap_or(0).to_le_bytes());}
+    if parallel_zip { request.extend_from_slice(&2u32.to_le_bytes()); }
     session.send(11,request,ctl)?;
     if let Some(password)=opts.password.as_deref(){session.send(6,SecretFrame::new(password),ctl)?;}
     let mut encrypted_header=false;
     let mut threads_applied=opts.threads.is_none();
     loop {
-        let frame=session.next(ctl)?.ok_or("full worker ended before manifest")?;
+        let Some(frame) = session.next(ctl)? else {
+            // Previous helpers reject the trailing extension before approving
+            // a manifest. No decoder has been authorized at this point.
+            if parallel_zip && session.wait_exit(ctl)? == 3 { return Ok(None); }
+            return Err("full worker ended before manifest".into());
+        };
         if frame.1.get(..16)!=Some(nonce.as_slice()){return Err("full worker response identity mismatch".into());}
         match frame.0 {
             2=> {
                 if !threads_applied {return Err("worker did not confirm decoder thread limit".into());}
-                let entries=manifest_entries_mode(&frame.1,&nonce,verification)?;
+                let entries = match read_manifest(&frame.1, &nonce, verification, false) {
+                    Ok(entries) => entries,
+                    Err(ManifestFailure::Projection(_)) if parallel_zip => return Ok(None),
+                    Err(error) => return Err(error.message()),
+                };
                 if !verification && entries.iter().filter(|e|!e.is_dir).count()>MAX_OUTPUT_HANDLES {
                     // No output capability was granted. Session Drop reaps the waiting child.
                     return Ok(Some((entries,None)));

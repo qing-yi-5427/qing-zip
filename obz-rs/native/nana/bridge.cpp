@@ -638,20 +638,22 @@ static_assert(!verification_method(L"BCJ2 LZMA2:19 7zAES:19", false, false));
 
 // ZIP general-purpose bits 1 and 2 describe the Deflate encoder's level.
 // The official handler exposes them as a suffix, not a separate coder.
-constexpr bool direct_zip_method(std::wstring_view method) {
-  if (method == L"Store" || method == L"BZip2") return true;
+constexpr bool direct_zip_method(std::wstring_view method, bool extended = true) {
+  if (method == L"Store" || (extended && method == L"BZip2")) return true;
   const auto colon = method.find(L':');
   const auto coder = method.substr(0, colon);
-  if (coder != L"Deflate" && coder != L"Deflate64") return false;
+  if (coder != L"Deflate" && !(extended && coder == L"Deflate64")) return false;
   if (colon == method.npos) return true;
   const auto level = method.substr(colon + 1);
   return level == L"Maximum" || level == L"Fast" || level == L"Fastest";
 }
 static_assert(direct_zip_method(L"Deflate:Maximum") && direct_zip_method(L"Deflate64"));
 static_assert(!direct_zip_method(L"Deflate:") && !direct_zip_method(L"Deflate:Fast Other"));
+static_assert(direct_zip_method(L"Deflate:Fast", false) && !direct_zip_method(L"Deflate64", false) &&
+              !direct_zip_method(L"BZip2", false));
 void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t single_mode = 0,
               bool verification = false, const VolumeMap *rar = nullptr, bool direct = false,
-              const Shared *approved = nullptr, bool plain_direct = false) {
+              const Shared *approved = nullptr, bool plain_direct = false, bool plain_zip_test = false) {
   // Only the new single-archive fast path declines wrappers/tails. The original
   // listing and complete decoder retain authority over their compatibility;
   // no output handle has been requested. Split and post-decode health stay strict.
@@ -687,6 +689,8 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   { Variant v; exact(arc->GetArchiveProperty(kpidSolid, &v.v), "archive solid flag");
     solid = boolean(v.v, single_mode == 2 || rar); }
   UInt32 n = 0; exact(arc->GetNumberOfItems(&n), "manifest item count");
+  if (plain_zip_test && (n < 2 || n > 4096))
+    throw UnsupportedLayout{"ZIP member count outside parallel verification range"};
   if (approved && (solid != approved->solid || n != approved->items.size())) fail("decoder layout changed");
   state.solid = solid;
   if (!n && single_mode && !verification) throw UnsupportedLayout{"empty single archive"};
@@ -698,7 +702,16 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   for (UInt32 i = 0; i < n; ++i) {
     exact(state.check(), "cancelled");
     Item item; item.value.index = i;
-    { Variant v; exact(arc->GetProperty(i, kpidPath, &v.v), "item path"); item.name = text(v.v); }
+    { Variant v; exact(arc->GetProperty(i, kpidPath, &v.v), "item path");
+      if (plain_zip_test) {
+        if (v.v.vt != VT_BSTR || !v.v.bstrVal) throw UnsupportedLayout{"ZIP member without a name"};
+        std::wstring_view name(v.v.bstrVal, SysStringLen(v.v.bstrVal));
+        if (name.empty() || name.size() > 32767 || name.size() > 1024 * 1024 - name_units ||
+            name.find(L'\0') != name.npos || (!approved && !WideCharToMultiByte(
+                CP_UTF8, WC_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()), nullptr, 0, nullptr, nullptr)))
+          throw UnsupportedLayout{"ZIP member names outside parallel verification range"};
+      }
+      item.name = text(v.v); }
     if (direct && item.name.size() > name_limit - name_units)
       throw UnsupportedLayout{"direct manifest names limit"};
     if (item.name.empty() || item.name.size() > name_limit - name_units) fail("manifest names limit");
@@ -706,14 +719,23 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
     { Variant v; exact(arc->GetProperty(i, kpidIsDir, &v.v), "item type"); item.value.is_dir = boolean(v.v); }
     { Variant v; exact(arc->GetProperty(i, kpidSize, &v.v), "item size");
       item.value.size = number(v.v, item.value.is_dir != 0);
-      if (item.value.is_dir && item.value.size) fail("directory has payload"); }
+      if (item.value.is_dir && item.value.size) {
+        if (plain_zip_test) throw UnsupportedLayout{"directory with payload"};
+        fail("directory has payload");
+      } }
     for (PROPID id : {kpidIsAnti, kpidIsAltStream, kpidIsAux, kpidIsDeleted}) {
       Variant v; exact(arc->GetProperty(i, id, &v.v), "item safety property");
-      if (boolean(v.v)) fail("item is outside safe supported method set");
+      if (boolean(v.v)) {
+        if (plain_zip_test) throw UnsupportedLayout{"special ZIP item"};
+        fail("item is outside safe supported method set");
+      }
     }
     for (PROPID id : {kpidSymLink, kpidHardLink, kpidNtReparse}) {
       Variant v; exact(arc->GetProperty(i, id, &v.v), "item link or security property");
-      if (v.v.vt != VT_EMPTY) fail("link or security metadata outside subset");
+      if (v.v.vt != VT_EMPTY) {
+        if (plain_zip_test) throw UnsupportedLayout{"ZIP item with link metadata"};
+        fail("link or security metadata outside subset");
+      }
     }
     { Variant v; exact(arc->GetProperty(i, kpidNtSecure, &v.v), "item security property");
       if (v.v.vt != VT_EMPTY) throw UnsupportedLayout{"archived security descriptor"}; }
@@ -730,6 +752,11 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
       } else {
       Variant v; exact(arc->GetProperty(i, kpidMethod, &v.v), "item method");
       auto method = text(v.v, item.value.is_dir || item.value.size == 0);
+      // This opt-in verifier splits only the two ordinary independent ZIP
+      // methods. The normal test operation handles other members as a whole.
+      if (plain_zip_test && (encrypted || !(direct_zip_method(method, false) ||
+          (method.empty() && !item.value.size))))
+        throw UnsupportedLayout{"ZIP method outside parallel verification subset"};
       if (single_mode && encrypted && !verification && !direct) throw UnsupportedLayout{"encrypted single archive"};
       if (verification || (direct && encrypted)) {
         if (encrypted && state.operation->password.empty()) {
@@ -770,13 +797,16 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
       if (v.v.vt != VT_EMPTY) {
         if (v.v.vt != VT_UI4) fail("invalid attributes type");
         item.value.attrs_present = 1; item.value.attrs = v.v.ulVal;
-        if (item.value.attrs & FILE_ATTRIBUTE_REPARSE_POINT) fail("reparse attribute");
+        if (item.value.attrs & FILE_ATTRIBUTE_REPARSE_POINT) {
+          if (plain_zip_test) throw UnsupportedLayout{"ZIP item with reparse attributes"};
+          fail("reparse attribute");
+        }
       } }
     { Variant v; exact(arc->GetProperty(i, kpidCRC, &v.v), "item CRC property");
       if (v.v.vt != VT_EMPTY) {
         if (v.v.vt != VT_UI4) fail("invalid CRC property type");
         item.value.crc_present = 1; item.value.crc = v.v.ulVal;
-      } }
+      } else if (plain_zip_test && !item.value.is_dir) throw UnsupportedLayout{"ZIP member without CRC"}; }
     { Variant v; exact(arc->GetProperty(i, kpidCTime, &v.v), "item creation time"); item.value.ctime = time_value(v.v); }
     { Variant v; exact(arc->GetProperty(i, kpidATime, &v.v), "item access time"); item.value.atime = time_value(v.v); }
     { Variant v; exact(arc->GetProperty(i, kpidMTime, &v.v), "item modification time"); item.value.mtime = time_value(v.v); }
@@ -796,6 +826,10 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
     throw UnsupportedLayout{"unsupported 7z method combination"};
   if (approved) return; // No second manifest ACK or output capability.
   state.total = total;
+}
+
+void approve_manifest(Shared &state, bool verification) {
+  auto n = static_cast<uint32_t>(state.items.size());
   state.gotten.resize(n); state.prepared.resize(n); state.done.resize(n); state.bytes.resize(n);
   std::vector<QzSelectedItem> values; values.reserve(n);
   for (auto &item : state.items) {
@@ -962,7 +996,7 @@ bool decode_groups(IInArchive *arc, const Shared &state, uint32_t mode, std::vec
 }
 
 uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
-                       uint32_t version, std::vector<DecodeGroup> &groups) {
+                       uint32_t version, std::vector<DecodeGroup> &groups, bool verifying = false) {
   const auto total = state.total.load();
   // A BZip2 handler manages its own codec workers and memory. A direct
   // stream avoids staging unselected members without multiplying decoders.
@@ -971,7 +1005,7 @@ uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
   for (size_t i = 0; i < state.items.size(); ++i) {
     const auto &item = state.items[i];
     names += item.name.size();
-    if (!state.selected[i] || item.value.encrypted || names > mib) return 0;
+    if ((!verifying && !state.selected[i]) || item.value.encrypted || names > mib) return 0;
   }
   if (mode == 3 && state.solid && version < 2) return 0;
   if (!decode_groups(arc, state, mode, groups)) return 0;
@@ -1023,7 +1057,7 @@ bool single_thread_7z(IInArchive *archive) {
 
 void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
                       const std::shared_ptr<Shared> &state, uint32_t mode, uint32_t lanes,
-                      std::vector<DecodeGroup> &groups) {
+                      std::vector<DecodeGroup> &groups, bool verifying) {
   const bool rar = mode >= 3;
   struct Decoder {
     Ref<IInStream> stream;
@@ -1046,7 +1080,8 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
     exact(d.archive->Open(d.stream.get(), &start, d.open.get()), "partition archive Open failed");
     Shared check(state->operation);
     try {
-      manifest(d.archive.get(), check, map.total, mode, false, rar ? &map : nullptr, true, state.get(), true);
+      manifest(d.archive.get(), check, map.total, mode, verifying, rar ? &map : nullptr,
+               !verifying, state.get(), !verifying, verifying);
       if (mode == 1 || mode == 3) {
         std::vector<DecodeGroup> observed;
         if (!decode_groups(d.archive.get(), *state, mode, observed) || observed != groups)
@@ -1106,6 +1141,9 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     if (!request || request->abi_version != 1 || request->struct_bytes != sizeof(QzSelectedRequest) || !request->host)
       fail("invalid request ABI");
     if (verification && request->reserved != 1 && request->reserved != 2) fail("verification requires single archive mode");
+    const bool verify_zip = verification && parallel;
+    if (verify_zip && (request->reserved != 2 || thread_limit || units || cp_present || direct || reuse))
+      fail("invalid parallel ZIP verification request");
     const auto host_snapshot = *request->host;
     const auto &host = host_snapshot;
     if (host.abi_version != 1 || host.struct_bytes != sizeof(QzSelectedHost) || !host.read_volume_at ||
@@ -1169,15 +1207,23 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     state->reuse=reuse; state->direct=direct;
     if(reuse && (verification || request->reserved || units)) fail("invalid reuse configuration");
     manifest(inner.get(), *state, map.total, request->reserved, verification, rar ? &map : nullptr, direct,
-             nullptr, direct && !thread_limit && !units && map.sizes.size() == 1);
+             nullptr, direct && !thread_limit && !units && map.sizes.size() == 1, verify_zip);
     exact(state->check(), "cancelled");
-    exact(host.prepare_private_tree(host.context), "private selected directory preparation");
     std::vector<DecodeGroup> groups;
-    const auto lanes = parallel && direct && !thread_limit && !units && request->reserved && map.sizes.size() == 1
-        ? decoder_count(inner.get(), *state, request->reserved, parallel, groups) : 0;
+    uint32_t lanes = 0;
+    if (verify_zip) {
+      lanes = decoder_count(inner.get(), *state, 2, parallel, groups, true);
+      if (!lanes) throw UnsupportedLayout{"ZIP has insufficient independent verification work"};
+    }
+    approve_manifest(*state, verification);
+    if (verify_zip && std::find(state->selected.begin(), state->selected.end(), 1) != state->selected.end())
+      fail("parallel verification cannot accept output handles");
+    exact(host.prepare_private_tree(host.context), "private selected directory preparation");
+    if (parallel && direct && !thread_limit && !units && request->reserved && map.sizes.size() == 1)
+      lanes = decoder_count(inner.get(), *state, request->reserved, parallel, groups);
     std::vector<UInt32> indices;
     if (lanes && (request->reserved != 1 || single_thread_7z(inner.get()))) {
-      extract_parallel(runtime, inner.get(), map, state, request->reserved, lanes, groups);
+      extract_parallel(runtime, inner.get(), map, state, request->reserved, lanes, groups, verify_zip);
     } else {
       Ref<ExtractCallback> callback(new ExtractCallback(state));
       if(reuse){for(UInt32 i=0;i<state->selected.size();++i)if(state->selected[i])indices.push_back(i);if(indices.empty())fail("empty reuse selection");}
@@ -1226,6 +1272,9 @@ extern "C" HRESULT __stdcall qz_extract_selected_with_password(const QzSelectedR
 }
 extern "C" HRESULT __stdcall qz_verify_single_with_threads(const QzSelectedRequest *request, QzSelectedReceipt *receipt, uint32_t threads, const wchar_t *password, uint32_t units, uint32_t cp_present, uint32_t codepage) {
   return extract_selected_impl(request, receipt, password, units, threads, true, cp_present, codepage);
+}
+extern "C" HRESULT __stdcall qz_verify_parallel_zip(const QzSelectedRequest *request, QzSelectedReceipt *receipt) {
+  return extract_selected_impl(request, receipt, nullptr, 0, 0, true, 0, 0, false, false, 2);
 }
 extern "C" HRESULT __stdcall qz_extract_single_with_threads(const QzSelectedRequest *request, QzSelectedReceipt *receipt, uint32_t threads) {
   return extract_selected_impl(request, receipt, nullptr, 0, threads);

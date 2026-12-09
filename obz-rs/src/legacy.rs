@@ -315,10 +315,17 @@ pub fn is_supported(path: &str) -> bool {
     let Ok(n) = file.read(&mut data) else {
         return false;
     };
-    data[..n]
-        .windows(7)
-        .position(|w| w == b"**ACE**")
-        .is_some_and(|p| p >= 7)
+    let prefix = &data[..n];
+    // A stored ZIP member may contain an entire ACE header. Recognize the
+    // outer local record even when its central directory is incomplete.
+    if prefix.len() >= 30 && prefix.starts_with(b"PK\x03\x04") {
+        let name_len = usize::from(u16::from_le_bytes([prefix[26], prefix[27]]));
+        let extra_len = usize::from(u16::from_le_bytes([prefix[28], prefix[29]]));
+        if name_len != 0 && 30 + name_len + extra_len <= prefix.len() {
+            return false;
+        }
+    }
+    prefix.windows(7).position(|w| w == b"**ACE**").is_some_and(|p| p >= 7)
 }
 fn settings(opts: &EngineOptions) -> Result<ArchiveOptions, String> {
     check(opts)?;
