@@ -48,7 +48,7 @@
           name.textContent = item.member;
           const existingTime = item.existing_modified_ms == null ? '未知时间' : new Date(item.existing_modified_ms).toLocaleString();
           const size = value => value == null ? '—' : bytes(value);
-          info.textContent = '包内 ' + size(item.archive_size) + ' · ' + (date(item.archive_modified) || '未知时间') +
+          info.textContent = item.target + ' · 包内 ' + size(item.archive_size) + ' · ' + (date(item.archive_modified) || '未知时间') +
             ' ／ 已有 ' + size(item.existing_size) + ' · ' + existingTime;
           row.append(name, info);
           if (item.kind !== 'file') {
@@ -95,10 +95,8 @@
       sync();
       if (running) throw Error('请等待预览完成。');
       if (!reviewed && !requested && !required) return undefined;
-      if (!reviewed) { await refresh(); throw Error('请查看清单后再次确认。'); }
-      if (confirm && !confirm.checked) { confirm.focus(); throw Error('请确认同步预览。'); }
       if (kind === 'extract') {
-        const previous = reviewed.revision;
+        const previous = reviewed?.revision;
         const previousDecision = decision?.(), previousPassword = request()?.options.password;
         const dialog = host.closest('.qa-dialog');
         const controls = dialog?.querySelectorAll('.oa-dialog-body,.qa-dialog-footer [data-action=startextract],.qa-dialog-footer [data-action=extract-retry-submit]') || [];
@@ -110,11 +108,22 @@
         } finally {
           snapshot.forEach(([control, inert]) => { control.inert = inert; });
         }
-        if (!current || current.revision !== previous) throw Error('清单已更新，请查看后重新确认。');
+        if (!current || (previous !== undefined && current.revision !== previous)) {
+          throw Error('清单已更新，请查看后重新确认。');
+        }
         if (decision?.() !== previousDecision || request()?.options.password !== previousPassword) {
           throw Error('解压选项已变化，请确认当前选择后重新开始。');
         }
+        if (previous === undefined && !(required === 'replace' && current.conflicts.length === 0)) {
+          host.scrollIntoView?.({block:'nearest'});
+          throw Error('请查看清单后再次确认。');
+        }
+      } else if (!reviewed) {
+        await refresh();
+        host.scrollIntoView?.({block:'nearest'});
+        throw Error('请查看清单后再次确认。');
       }
+      if (confirm && !confirm.checked) { confirm.focus(); throw Error('请确认同步预览。'); }
       return reviewed.revision;
     }
     button.addEventListener('click', refresh);

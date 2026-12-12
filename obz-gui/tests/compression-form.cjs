@@ -314,3 +314,42 @@ test('ZIP and ZIPX names notice belongs to the password disclosure and follows t
   assert.equal(visible(), true);
   assert.equal(context.validateCompressionPassword('zip'), 'test-only');
 });
+
+test('full paths typed or pasted without blur use the intended folder and archive format',()=>{
+  const {fields,context}=fixture();
+  Object.assign(fields,{
+    'qa-save':{value:'D:\\目标\\项目.zip',dataset:{}},
+    'oa-save-folder':{value:'C:\\原始',dataset:{}},
+    'oa-separate':{checked:false},
+  });
+  fields['qa-format'].removeAttribute=()=>{};
+  let refreshes=0;
+  Object.assign(context,{
+    clearCompressionPlan(){},methodOptions(){},refreshSources(){refreshes++;},
+    archiveParent:path.win32.dirname,
+  });
+  const save=fields['qa-save'];
+  context.syncPendingSave(save,false);
+  assert.equal(save.value,'项目.zip');
+  assert.equal(fields['oa-save-folder'].value,'D:\\目标');
+  assert.equal(context.compressionOutputPath(),'D:\\目标\\项目.zip');
+  assert.equal(fields['oa-save-folder'].dataset.explicit,'true');
+  save.value='E:\\备份\\样例';
+  context.syncPendingSave(save,true);
+  assert.equal(save.value,'样例');
+  assert.equal(context.compressionOutputPath(),'E:\\备份\\样例');
+  save.value='新建.7z';
+  context.syncPendingSave(save,true);
+  assert.equal(fields['qa-format'].value,'7z');
+  assert.equal(refreshes,1);
+  assert.equal(context.compressionOutputPath(),'E:\\备份\\新建.7z');
+});
+
+test('pasted Explorer paths strip surrounding quotes and only coalesce the same path',()=>{
+  const {context}=fixture();
+  const input={id:'qa-inputs',value:'"D:\\a b\\1"\nd:/a b/1/\nD:/a b/2\nD:/A B/1'};
+  context.QingIntake=require('../frontend/intake.js');
+  context.lines=()=>input.value.split('\n');
+  context.refreshPastedSources(input);
+  assert.equal(input.value,'D:\\a b\\1\nD:/a b/2\nD:/A B/1');
+});

@@ -130,13 +130,40 @@ def interop(cli, reference, work):
     add_file(selection, selected, original)
     add_file(selection, "untouched.txt", b"unrelated existing file")
     selection_before = manifest(selection)
-    qingzip(cli, work, "extract", python_zip, selection,
-            "--include", selected, "--overwrite", "skip")
+    skipped, _ = qingzip(cli, work, "extract", python_zip, selection,
+                          "--include", selected, "--overwrite", "skip")
+    require(skipped["files"] == 0 and skipped["skipped"] == 1 and
+            [Path(p) for p in skipped["skipped_paths"]] == [selection / selected],
+            "Skip receipt did not match the existing file")
     require(manifest(selection) == selection_before, "Skip changed destination content")
     qingzip(cli, work, "extract", python_zip, selection,
             "--include", selected, "--overwrite", "overwrite")
     require(manifest(selection) == {**selection_before, selected: expected[selected]},
             "Selective overwrite affected unexpected destination paths")
+
+    renamed, _ = qingzip(cli, work, "extract", python_zip, selection,
+                          "--include", selected, "--overwrite", "rename")
+    require(renamed["files"] == 1 and renamed["renamed"] == 1, "Missing rename receipt")
+    pair = renamed["renamed_paths"][0]
+    target = selection / selected
+    require(Path(pair["from"]) == target and Path(pair["to"]) != target
+            and Path(pair["to"]).parent == target.parent and file_digest(Path(pair["to"])) == expected[selected],
+            "Reported new filename does not match the extracted file")
+
+    # The Windows-safe output name must never be mistaken for the original member.
+    mapped = work / "mapped.zip"
+    with zipfile.ZipFile(mapped, "x") as archive:
+        archive.writestr("docs/a?.txt", b"mapped")
+        archive.writestr("keep.txt", b"other")
+    retry_root = work / "retry"
+    add_file(retry_root, "docs/a_.txt", b"keep")
+    outcome, _ = qingzip(cli, work, "extract", mapped, retry_root, "--overwrite", "skip")
+    require([name.replace(chr(92), "/") for name in outcome["skipped_members"]] == ["docs/a?.txt"],
+            "Skip receipt lost the original member name")
+    retry, _ = qingzip(cli, work, "extract", mapped, retry_root,
+                       "--include", outcome["skipped_members"][0], "--overwrite", "rename")
+    require(retry["files"] == 1 and (retry_root / "docs/a_ (1).txt").read_bytes() == b"mapped"
+            and (retry_root / "docs/a_.txt").read_bytes() == b"keep", "Retry changed existing content")
 
     q7z = work / "qing.7z"
     create(cli, source, q7z, "7z", volume=65536)
@@ -162,7 +189,7 @@ def interop(cli, reference, work):
             "archives_sha256": {path.name: value for path, value in archive_hashes.items()},
             "zip_directions": ["qing-zip to Python", "Python to qing-zip"],
             "sevenz_directions": ["qing-zip split to 7-Zip", "7-Zip solid to qing-zip"],
-            "selected_overwrite_policies": ["skip", "overwrite"]}
+            "selected_overwrite_policies": ["skip", "overwrite", "rename"]}
 
 
 def populate(source, profile):

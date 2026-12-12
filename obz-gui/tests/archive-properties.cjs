@@ -2,6 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { describe } = require('../frontend/archive-properties.js');
 const entry = (name, size, extra = {}) => ({name, size, size_known:true, packed_size:0, is_dir:false, encrypted:false, ...extra});
+test('compressed TAR identifies a selected POSIX relative path and shared compression',()=>{
+ const member=entry('.\\docs\\file.txt',1048576,{method:'TAR + zstd'});
+ const properties=Object.fromEntries(describe([member],['docs/file.txt'],'archive.tar.zst').rows);
+ assert.equal(properties['压缩后大小'],'共享压缩');
+ assert.equal(properties['压缩方法'],'TAR + zstd');
+});
 test('unknown member length and omitted packed sizes are never displayed as zero', () => {
   const result = Object.fromEntries(describe([entry('a',0,{size_known:false})],['a'],'archive').rows);
   assert.equal(result['大小'],'未知'); assert.equal(result['压缩后大小'],'未提供');

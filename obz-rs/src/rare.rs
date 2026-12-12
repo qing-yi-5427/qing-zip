@@ -417,7 +417,7 @@ pub fn extract(path: &str, dest: &str, o: &EngineOptions) -> Result<usize, Strin
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
             continue;
         }
-        let Some(p) = engine::choose_target(p, &o.overwrite)? else {
+        let Some(p) = engine::choose_target(p, &e.name, o)? else {
             continue;
         };
         let parent = p.parent().ok_or("missing parent")?;
@@ -437,7 +437,7 @@ pub fn extract(path: &str, dest: &str, o: &EngineOptions) -> Result<usize, Strin
         check(o)?;
         engine::no_links(&p)?;
         crate::motw::apply_to_file(tmp.as_file(), o.zone_identifier.as_ref())?;
-        if o.overwrite == "overwrite" {
+        if engine::replace_target(&p, o)? {
             tmp.persist(&p).map_err(|e| e.error.to_string())?;
         } else {
             tmp.persist_noclobber(&p).map_err(|e| e.error.to_string())?;

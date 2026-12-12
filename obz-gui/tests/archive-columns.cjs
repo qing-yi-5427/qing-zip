@@ -1,5 +1,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {normalize,move,packedKnown}=require('../frontend/archive-columns.js');
+test('shared TAR members never report independent compressed bytes',()=>{
+ const {packedLabel}=require('../frontend/archive-columns.js');
+ for (const method of ['gzip','bzip2','xz','zstd','lzma']) {
+  for(const size of [0,1048576]){
+   const entry={size,packed_size:0,method:'TAR + '+method};
+   assert.equal(packedKnown(entry),false);
+   assert.equal(packedLabel(entry,String),'共享压缩');
+  }
+ }
+});
 test('untrusted stored settings normalize without losing mandatory name or admitting unknown keys',()=>{const c=normalize([{id:'crc',visible:true,width:99999},{id:'crc',width:2},{id:'name',visible:false,width:'NaN'},{id:'bad',visible:true}]);assert.equal(c.length,12);assert.equal(c[0].width,800);assert.equal(c.find(x=>x.id==='name').visible,true);assert.ok(!c.find(x=>x.id==='bad'));assert.deepEqual(normalize(c),c);});
 test('defaults and ordering roundtrip preserve hidden metadata columns',()=>{const c=normalize(null);assert.deepEqual(c.filter(x=>x.visible).map(x=>x.id),['name','packed_size','size','type','modified']);const m=move(c,'packed_size',-1);assert.equal(m[0].id,'packed_size');assert.deepEqual(normalize(JSON.parse(JSON.stringify(m))),m);assert.deepEqual(move(m,'packed_size',-1),m);});
 test('omitted packed sizes are not known zeroes',()=>{assert.equal(packedKnown({size:9,packed_size:0}),false);assert.equal(packedKnown({size:0,size_known:false,packed_size:0}),false);assert.equal(packedKnown({size:0,packed_size:0}),true);assert.equal(packedKnown({size:9,packed_size:3}),true);});

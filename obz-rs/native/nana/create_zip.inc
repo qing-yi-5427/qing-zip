@@ -282,13 +282,16 @@ public:
     if ((i.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
         (!direct && !(i.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) || GetFileType(root)!=FILE_TYPE_DISK)
       fail("invalid source root");
+    // A direct root already has a handle. The optional parent component is
+    // logical only and must never become a relative filesystem lookup.
+    const auto leaf = direct ? name.substr(name.find_last_of(L'\\') + 1) : name;
     if (direct && !(i.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-      append({name,name,nullptr,(uint64_t(i.nFileIndexHigh)<<32)|i.nFileIndexLow,
+      append({leaf,name,nullptr,(uint64_t(i.nFileIndexHigh)<<32)|i.nFileIndexLow,
         (uint64_t(i.nFileSizeHigh)<<32)|i.nFileSizeLow,ticks(i.ftLastWriteTime),ticks(i.ftCreationTime),ticks(i.ftLastAccessTime),i.dwFileAttributes});
       items.back().direct_root=root;items.back().volume=i.dwVolumeSerialNumber;
       return;
     }
-    append({name, name, nullptr,
+    append({leaf, name, nullptr,
             (uint64_t(i.nFileIndexHigh) << 32) | i.nFileIndexLow, 0,
             ticks(i.ftLastWriteTime), ticks(i.ftCreationTime),
             ticks(i.ftLastAccessTime), i.dwFileAttributes});
@@ -956,9 +959,13 @@ extern "C" HRESULT qz_create_direct(const wchar_t *runtime,HANDLE owner,HANDLE r
    std::vector<std::pair<HANDLE,std::wstring>> roots;roots.reserve(count);
    for(uint32_t i=0;i<count;++i) {
      uint64_t handle;memcpy(&handle,take(8),8);uint32_t units=u32();
-     if(!units || units>255)fail("invalid source root projection");
+     if(!units || units>511)fail("invalid source root projection");
      std::wstring name(units,L'\0');memcpy(name.data(),take(size_t(units)*2),size_t(units)*2);
-     if(!zip_create::valid_leaf(name) || !handle)fail("invalid source root");
+     const auto split = name.find(L'\\');
+     const std::wstring_view projection(name);
+     if (!handle || !zip_create::valid_leaf(projection.substr(0,split)) ||
+         (split != name.npos && !zip_create::valid_leaf(projection.substr(split+1))))
+       fail("invalid source root");
      roots.emplace_back(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(handle)),std::move(name));
    }
    zip_create::SnapshotOptions options(snapshot,snapshot_size);

@@ -131,6 +131,8 @@ pub struct Session {
     publish_error: Option<String>,
     serial: usize,
     passwords: Vec<String>,
+    // Consent belongs to the individual password, including later retries.
+    password_saving: std::collections::HashSet<String>,
     used_passwords: Vec<(String, String)>,
     probes: HashMap<PathBuf, Option<Kind>>,
     verified_bytes: u64,
@@ -149,6 +151,7 @@ impl Drop for Session {
         }
         self.options.password = None;
         self.passwords.clear();
+        self.password_saving.clear();
     }
 }
 fn string(path: &Path) -> Result<String, String> {
@@ -804,6 +807,8 @@ impl Session {
         if let Some(password) = options.password.as_deref() {
             crate::engine_password::validate(password)?;
         }
+        let password_saving = options.password.iter()
+            .filter(|_| options.extraction_password_use.is_some()).cloned().collect();
         let passwords = options.password.take().into_iter().collect();
         Ok(Self {
             stage: Some(stage),
@@ -824,6 +829,7 @@ impl Session {
             publish_error: None,
             serial: 0,
             passwords,
+            password_saving,
             used_passwords: Vec::new(),
             probes: HashMap::new(),
             verified_bytes: 0,
@@ -839,6 +845,17 @@ impl Session {
         skip: bool,
         password: Option<String>,
         settings: Option<Settings>,
+    ) -> Result<(), String> {
+        self.resume_with_password_choice(node, skip, password, settings, self.options.extraction_password_use.is_some())
+    }
+
+    pub fn resume_with_password_choice(
+        &mut self,
+        node: usize,
+        skip: bool,
+        password: Option<String>,
+        settings: Option<Settings>,
+        remember: bool,
     ) -> Result<(), String> {
         if let Some(password) = password.as_ref() {
             crate::engine_password::validate(password)?;
@@ -862,9 +879,16 @@ impl Session {
         }
         // Only retain the supplied password during this drive, and clear it afterwards.
         if let Some(password) = password {
+            if remember {
+                self.password_saving.insert(password.clone());
+            } else {
+                self.password_saving.remove(&password);
+                self.used_passwords.retain(|(_, value)| value != &password);
+            }
             self.passwords.retain(|p| p != &password);
             self.passwords.insert(0, password);
             self.passwords.truncate(16);
+            self.password_saving.retain(|value| self.passwords.contains(value));
             // A newly supplied credential also retries other password-paused branches once.
             for (id, item) in self.plan.nodes.iter_mut().enumerate() {
                 if id != node
@@ -918,7 +942,7 @@ impl Session {
             return Err(error.clone());
         }
         let mut opts = self.options.clone();
-        opts.extraction_password_use = (opts.extraction_password_use.is_some() && opts.password.is_some())
+        opts.extraction_password_use = opts.password.as_ref().is_some_and(|password| self.password_saving.contains(password))
             .then(|| Arc::new(ExtractionPasswordUse::default()));
         opts.control = Some(ctl.clone());
         opts.overwrite = "error".into();

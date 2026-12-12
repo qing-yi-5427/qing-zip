@@ -78,6 +78,29 @@ async fn plan_compression_outputs(paths: Vec<String>, format: String, volume_byt
 }
 
 #[tauri::command]
+fn project_extraction(path: String, smart: bool, roots: Vec<(String, bool)>, member: Option<String>) -> Result<String, String> {
+    obz_core::operations::projected_extraction_location(&path, smart, &roots, member.as_deref())
+}
+
+#[tauri::command]
+async fn preview_archive_names(path: String, options: EngineOptions) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = obz_core::operations::list_archive_once(&path, &options)?;
+        let mut names = Vec::new();
+        for entry in &entries {
+            if !entry.name.is_ascii() {
+                names.push(entry.name.clone());
+                if names.len() == 8 { break; }
+            }
+        }
+        if names.is_empty() {
+            names.extend(entries.into_iter().take(8).map(|e| e.name));
+        }
+        Ok::<_, String>(names)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn preview_extract_conflicts(path: String, dest: String, smart: bool, options: EngineOptions) -> Result<engine::operation_preview::ConflictPreview, String> {
     tauri::async_runtime::spawn_blocking(move || engine::operation_preview::conflicts(&path, &dest, smart, &options))
         .await.map_err(|e| e.to_string())?
@@ -324,12 +347,12 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![browse_local, probe_local_directory, plan_compression_outputs, local_streams,
-            preview_extract_conflicts, preview_sync_deletions,
+            preview_extract_conflicts, preview_sync_deletions, project_extraction, preview_archive_names,
             password_book::password_book_list, password_book::password_book_get, password_book::password_book_save, password_book::password_book_delete,
             open_archive,
             extract_archive,
             create_zip,
-            pick_files, home_intake::inspect_home_archive, home_intake::pick_home_files,
+            pick_files, home_intake::inspect_home_archive, home_intake::pick_home_files, home_intake::source_kinds,
             pick_folder,
             pick_save, pick_copy_save,
             pick_files_for_zip, start_operation, startup_listing::start_queued_archive_listing,

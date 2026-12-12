@@ -366,9 +366,17 @@ pub(super) fn encode_tar_output(
     paths: &[PathBuf],
     opts: &EngineOptions,
     output: File,
+    parent: &Path,
 ) -> Result<(), String> {
     let mut args = base("a", opts)?;
     compression(&mut args, "tar", opts)?;
+    #[cfg(windows)]
+    if !opts.input_aliases.is_empty() {
+        if opts.codepage.is_some_and(|cp| cp != 65001) {
+            return Err("自定义 TAR 包内名称仅支持 UTF-8。".into());
+        }
+        return input_aliases::encode_tar(paths, opts, output, parent);
+    }
     // Respect an explicitly requested legacy filename encoding.
     let utf8 = opts.codepage.is_none_or(|page| page == 65001);
     if utf8 {

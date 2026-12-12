@@ -2,6 +2,7 @@
 //! No shell is used. Eligible archives decode through checked output handles.
 mod compressed_tar;
 mod tar_paths;
+mod input_aliases;
 #[cfg(nana_selected_worker)]
 pub mod selected_worker;
 #[cfg(nana_selected_worker)]
@@ -48,6 +49,7 @@ mod zip_preview;
 #[cfg(windows)]
 mod update_list;
 mod edit_verify;
+mod edit_members;
 mod update_encryption;
 mod compression_outputs;
 #[cfg(windows)]
@@ -199,6 +201,10 @@ pub struct EngineOptions {
     pub reviewed_conflicts: Option<String>,
     #[serde(skip)]
     pub publication_conflicts: Option<String>,
+    #[serde(skip)]
+    pub verified_replacements: Option<Arc<HashMap<String, [u8; 32]>>>,
+    #[serde(skip)]
+    pub extraction_outcomes: Option<Arc<ExtractionOutcomes>>,
     pub password: Option<String>,
     pub codepage: Option<u32>,
     pub threads: Option<u32>,
@@ -211,6 +217,9 @@ pub struct EngineOptions {
     pub solid: Option<bool>,
     pub header_encryption: Option<bool>,
     pub volume_bytes: Option<u64>,
+    /// Optional ZIP/7z/TAR member roots, in the exact order of creation inputs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input_aliases: Vec<String>,
     pub selected: Vec<String>,
     /// error (default), overwrite, skip, rename.
     pub overwrite: String,
@@ -242,6 +251,8 @@ impl Default for EngineOptions {
             reviewed_sync: None,
             reviewed_conflicts: None,
             publication_conflicts: None,
+            verified_replacements: None,
+            extraction_outcomes: None,
             password: None,
             codepage: None,
             threads: None,
@@ -254,6 +265,7 @@ impl Default for EngineOptions {
             solid: None,
             header_encryption: None,
             volume_bytes: None,
+            input_aliases: Vec::new(),
             selected: Vec::new(),
             overwrite: "error".into(),
             control: None,
@@ -1275,8 +1287,14 @@ fn read_directory(
             opts,
             Some(temp.try_clone().map_err(|e| e.to_string())?),
         )?;
-        let name = Path::new(path)
-            .file_stem()
+        // Empty-name streams derive their name from the logical archive.
+        // A numbered .xz.001 or .bz2.001 must lose both transport suffixes.
+        let stream = Path::new(path);
+        let stem = stream.file_stem().map(Path::new).ok_or("stream has no name")?;
+        let numbered = stream.extension().is_some_and(|ext| ext == "001")
+            && stem.extension().is_some_and(|ext| ["xz", "bz2", "bzip2", "gz", "gzip", "zst", "zstd"]
+                .iter().any(|known| ext.eq_ignore_ascii_case(known)));
+        let name = (if numbered { stem } else { stream }).file_stem()
             .ok_or("stream has no name")?
             .to_string_lossy()
             .into_owned();
@@ -1973,8 +1991,59 @@ impl CheckedDirectories {
     }
 }
 
-pub(crate) fn choose_target(path: PathBuf, policy: &str) -> Result<Option<PathBuf>, String> {
-    choose_target_checked(path, policy, &mut no_links)
+/// Collect exceptions only. Unchanged outputs incur no per-member logging.
+/// A receipt is sent only after the entire extraction has succeeded.
+#[derive(Default)]
+pub struct ExtractionOutcomes {
+    skipped: Mutex<Vec<(PathBuf, String)>>,
+    renamed: Mutex<Vec<(PathBuf, PathBuf)>>,
+}
+
+impl ExtractionOutcomes {
+    fn record(&self, member: &str, requested: &Path, actual: Option<&Path>) {
+        match actual {
+            None => self.skipped.lock().unwrap_or_else(|e| e.into_inner()).push((requested.to_owned(), member.to_owned())),
+            Some(path) if path != requested => self.renamed.lock().unwrap_or_else(|e| e.into_inner())
+                .push((requested.to_owned(), path.to_owned())),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn append_to(&self, result: &mut serde_json::Value) {
+        let mut skipped = std::mem::take(&mut *self.skipped.lock().unwrap_or_else(|e| e.into_inner()));
+        let renamed = std::mem::take(&mut *self.renamed.lock().unwrap_or_else(|e| e.into_inner()));
+        skipped.sort_unstable();
+        result["skipped"] = skipped.len().into();
+        result["renamed"] = renamed.len().into();
+        let (paths, members) = skipped.into_iter().map(|(path, member)| (
+            serde_json::Value::String(path.to_string_lossy().into_owned()),
+            serde_json::Value::String(member),
+        )).unzip();
+        result["skipped_paths"] = serde_json::Value::Array(paths);
+        result["skipped_members"] = serde_json::Value::Array(members);
+        result["renamed_paths"] = serde_json::Value::Array(renamed.into_iter()
+            .map(|(from,to)| serde_json::json!({"from":from.to_string_lossy(),"to":to.to_string_lossy()})).collect());
+    }
+}
+
+pub(crate) fn replace_target(path: &Path, opts: &EngineOptions) -> Result<bool, String> {
+    if opts.overwrite != "overwrite" { return Ok(false); }
+    #[cfg(windows)]
+    if let Some(approved) = &opts.verified_replacements {
+        return operation_preview::reviewed_replace(path, approved);
+    }
+    Ok(true)
+}
+
+pub(crate) fn choose_target(path: PathBuf, member: &str, opts: &EngineOptions) -> Result<Option<PathBuf>, String> {
+    track_target(path, member, opts, |p| choose_target_checked(p, &opts.overwrite, &mut no_links))
+}
+fn track_target(path: PathBuf, member: &str, opts: &EngineOptions,
+    choose: impl FnOnce(PathBuf) -> Result<Option<PathBuf>, String>) -> Result<Option<PathBuf>, String> {
+    let Some(outcomes) = &opts.extraction_outcomes else { return choose(path); };
+    let actual = choose(path.clone())?;
+    outcomes.record(member, &path, actual.as_deref());
+    Ok(actual)
 }
 fn choose_target_checked(
     path: PathBuf,
@@ -2045,6 +2114,33 @@ fn expected_tree<'a>(
     inspect_tree(entries, |_, _| {})
 }
 
+fn register_tree_member(
+    tree: &mut BTreeMap<String, (bool, u64)>,
+    rel: &Path,
+    directory: bool,
+    size: u64,
+) -> Result<(), String> {
+    let key = path_key(rel);
+    if let Some((dir, _)) = tree.insert(key, (directory, size)) {
+        if !dir || !directory {
+            return Err("conflicting archive paths".into());
+        }
+    }
+    for parent in rel
+        .ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        if tree
+            .insert(path_key(parent), (true, 0))
+            .is_some_and(|(dir, _)| !dir)
+        {
+            return Err("archive file is also a directory".into());
+        }
+    }
+    Ok(())
+}
+
 fn inspect_tree<'a>(
     entries: impl IntoIterator<Item = &'a Entry>,
     mut visit: impl FnMut(&'a Entry, &Path),
@@ -2052,24 +2148,7 @@ fn inspect_tree<'a>(
     let mut tree = BTreeMap::new();
     for e in entries {
         let rel = validate_name(&e.name)?;
-        let key = path_key(&rel);
-        if let Some((dir, _)) = tree.insert(key, (e.is_dir, e.size)) {
-            if !dir || !e.is_dir {
-                return Err("conflicting archive paths".into());
-            }
-        }
-        for parent in rel
-            .ancestors()
-            .skip(1)
-            .filter(|p| !p.as_os_str().is_empty())
-        {
-            if tree
-                .insert(path_key(parent), (true, 0))
-                .is_some_and(|(dir, _)| !dir)
-            {
-                return Err("archive file is also a directory".into());
-            }
-        }
+        register_tree_member(&mut tree, &rel, e.is_dir, e.size)?;
         visit(e, &rel);
     }
     Ok(tree)
@@ -3295,10 +3374,25 @@ fn extract_raw_to(
     ctl.check()?;
     // Keep both the source and its directory namespace fixed from the typed
     // listing/format guard through decoding and publication.
+    // A selected compressed TAR can produce the inventory and an isolated
+    // projection in one pass. A late unsupported header drops that entire
+    // stage before the original, format-aware decoder is invoked. Deep
+    // recovery must plan disk use before decoding and keeps its own route.
+    let (_outer_source, fallback);
+    let mut tar = None;
+    let path = if !opts.selected.is_empty() && recovery_reserve.is_none() && compound_tar(path) {
+        _outer_source = crate::engine_stream::pin(&absolute(path)?)?;
+        tar = compressed_tar::project(path, opts)?;
+        if tar.is_some() { path } else {
+            fallback = unpack_tar(path, opts)?;
+            fallback.1.as_str()
+        }
+    } else { path };
+    let tar_streamed = tar.is_some();
     let source_path = absolute(path)?;
     let mut source_guard = crate::engine_stream::pin(&source_path)?;
     #[cfg(nana_selected_worker)]
-    let stored_rar = if opts.verification_reuse.is_none() {
+    let stored_rar = if !tar_streamed && opts.verification_reuse.is_none() {
         rar15_stored::Plan::prepare(&source_path, &mut source_guard, opts, &ctl)?
     } else { None };
     #[cfg(windows)]
@@ -3314,21 +3408,25 @@ fn extract_raw_to(
         None
     };
     #[cfg(nana_selected_worker)]
-    let direct = if stored_rar.is_none() && _volume_guards.is_empty() && opts.verification_reuse.is_none()
+    let direct = if !tar_streamed && stored_rar.is_none() && _volume_guards.is_empty() && opts.verification_reuse.is_none()
         && crate::stream_formats::raw_format(path).is_none()
     {
         selected_worker::direct_worker::prepare(&source_path, &mut source_guard, opts, &ctl)?
     } else { None };
     #[cfg(nana_selected_worker)]
-    let prefetched = if stored_rar.is_none() && direct.is_none() && _volume_guards.is_empty() {selected_worker::full_worker::prepare(path,&source_guard,opts,&ctl)?}else{None};
+    let prefetched = if !tar_streamed && stored_rar.is_none() && direct.is_none() && _volume_guards.is_empty() {selected_worker::full_worker::prepare(path,&source_guard,opts,&ctl)?}else{None};
+    let mut inventory = || match &mut tar {
+        Some(projected) => Ok((std::mem::take(&mut projected.entries), PayloadSource::Engine)),
+        None => list_raw_with_source(path, opts, &mut source_guard),
+    };
     #[cfg(nana_selected_worker)]
     let (all_entries,mut payload_source,mut full_worker,mut direct_worker)=match (direct,prefetched) {
         (Some((entries,pending)), _) => (entries,PayloadSource::Engine,None,Some(pending)),
         (None, Some((entries,pending))) => (entries,PayloadSource::Engine,pending,None),
-        (None, None) => {let (entries,payload)=list_raw_with_source(path,opts,&mut source_guard)?;(entries,payload,None,None)},
+        (None, None) => {let (entries,payload)=inventory()?;(entries,payload,None,None)},
     };
     #[cfg(not(nana_selected_worker))]
-    let (all_entries, payload_source) = list_raw_with_source(path, opts, &mut source_guard)?;
+    let (all_entries, payload_source) = inventory()?;
     #[cfg(nana_selected_worker)]
     if let Some(plan) = &stored_rar { plan.verify_manifest(&all_entries)?; }
     let rar = has_rar_signature(&mut source_guard);
@@ -3393,6 +3491,7 @@ fn extract_raw_to(
     } else { dest };
     // Declaration order releases all output locks before TempDir cleanup, also
     // on early errors (the output may share TEMP ancestors).
+    let _tar_parents;
     let mut stage;
     let mut output_guards = CheckedDirectories::default();
     drop(selection_timer);
@@ -3510,7 +3609,7 @@ fn extract_raw_to(
     let safe_projection = opts.selected.is_empty() || projected.is_some();
     // A selected stage may be committed only after the isolated worker verifies
     // the entire fixed archive family and confirms that it wrote this projection.
-    let mut transaction = if memory_attempted && memory.is_some() { None }
+    let mut transaction = if tar_streamed || (memory_attempted && memory.is_some()) { None }
     else if queued_transaction.is_some() { queued_transaction } else if expected.len() <= 65_536 && !skip_selected_transaction {
         new_directory_stage(path, &dest, safe_projection, &mut output_guards,
             projected.as_deref().unwrap_or(&all_entries), projected.is_some() || memory.is_some())?
@@ -3528,7 +3627,12 @@ fn extract_raw_to(
         && entries.iter().all(|e| e.is_dir || e.size <= 8 * 1024 * 1024));
     let mut file_publication_stage = false;
     let mut target_volume_stage = false;
-    stage = if let Some(transaction) = transaction.as_mut() {
+    let mut tar_guards = None;
+    stage = if let Some(projected) = tar {
+        _tar_parents = projected.parents;
+        tar_guards = Some(projected.guards);
+        Some(projected.stage)
+    } else if let Some(transaction) = transaction.as_mut() {
         transaction.stage.take()
     } else if memory.is_none() {
         let preferred = if serial_publication {
@@ -3565,10 +3669,10 @@ fn extract_raw_to(
         let _timer=PhaseTimer::new("deferred-target-preflight");
         preflight_output_targets(&entries, &dest, &opts.overwrite, &mut output_guards)?;
     }
-    let mut stage_guards = stage
+    let mut stage_guards = if tar_streamed { tar_guards } else { stage
         .as_ref()
         .map(|s| s.guards(transaction.as_ref().map(|t| &t.root)))
-        .transpose()?;
+        .transpose()? };
     if let Some(reserve) = recovery_reserve {
         let staged = stage.as_ref().map(|stage| {
             (stage.path(), projected.as_deref().unwrap_or(&all_entries))
@@ -3606,7 +3710,7 @@ fn extract_raw_to(
     if let Some(stage) = &stage {
         let stage_guards = stage_guards.as_mut().unwrap();
         stage_guards.check(stage.path())?;
-        if !split_streamed {
+        if !split_streamed && !tar_streamed {
             let message = match (rar, target_volume_stage) {
                 (true, true) => "Decoding RAR into temporary storage on the output volume",
                 (true, false) => "Decoding RAR into the system temporary directory",
@@ -3625,7 +3729,7 @@ fn extract_raw_to(
         } else { false };
         #[cfg(not(nana_selected_worker))]
         let stored_rar_streamed = false;
-        let streamed = stored_rar_streamed || full_streamed || split_streamed || (!unencrypted_projection && memory.is_none() && decode_selected_zip(
+        let streamed = tar_streamed || stored_rar_streamed || full_streamed || split_streamed || (!unencrypted_projection && memory.is_none() && decode_selected_zip(
             selected_source.take(),
             &all_entries,
             opts,
@@ -3858,7 +3962,7 @@ fn extract_raw_to(
             &ctl,
             &mut output_guards,
             opts.zone_identifier.as_ref(), journal.as_ref(), conflict_policy,
-            opts.threads, opts.extraction_password_use.as_deref(),
+            opts.threads, opts.extraction_password_use.as_deref(), Some(opts),
         )?
     } else {
         let mut count = 0;
@@ -3890,9 +3994,9 @@ fn extract_raw_to(
                 output_guards.create_dirs(&target)?;
                 continue;
             }
-            let Some(target) = choose_target_reserving(
+            let Some(target) = track_target(target, &e.name, opts, |target| choose_target_reserving(
                 target, conflict_policy, &mut |p| output_guards.check(p), reserved,
-            )?
+            ))?
             else {
                 continue;
             };
@@ -3902,7 +4006,7 @@ fn extract_raw_to(
             }
             output_guards.check(parent)?;
             if file_publication_stage && try_publish_staged_file(
-                staged, &rel, e, &target, conflict_policy == "overwrite", &ctl,
+                staged, &rel, e, &target, conflict_policy == "overwrite" && replace_target(&target, opts)?, &ctl,
                 stage_guards.as_mut().ok_or("missing private stage guards")?, &mut output_guards,journal.as_ref(),
             )? {
                 // Content, ADS and exact times preceded the atomic commit;
@@ -3923,7 +4027,7 @@ fn extract_raw_to(
                 restore_open_file_metadata(tmp.as_file(), e).map_err(|e| format!("file metadata: {e}"))?;
                 ctl.check()?;
                 output_guards.check_prepared(&target)?;
-                drop(publish_output_recorded(tmp, &target, conflict_policy == "overwrite",journal.as_ref())?);
+                drop(publish_output_recorded(tmp, &target, conflict_policy == "overwrite" && replace_target(&target, opts)?,journal.as_ref())?);
                 Ok(())
             })?;
             if let Some(receipt) = publication_receipt.as_mut() { receipt[1] += 1; }
@@ -4537,6 +4641,11 @@ fn file_stage_reservation(entries: &[Entry]) -> Option<u64> {
 }
 #[cfg(all(windows, target_pointer_width = "64"))]
 fn has_stage_space(parent: &Path, required: u64) -> bool {
+    available_stage_space(parent).is_some_and(|available| available >= required)
+}
+
+#[cfg(windows)]
+fn available_stage_space(parent: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "Kernel32")]
     extern "system" {
@@ -4545,8 +4654,8 @@ fn has_stage_space(parent: &Path, required: u64) -> bool {
     let wide: Vec<_> = parent.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut available = 0;
     unsafe {
-        GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) != 0
-            && available >= required
+        (GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) != 0)
+            .then_some(available)
     }
 }
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -5100,7 +5209,7 @@ fn copy_pinned_file(source: &Path, destination: &Path, validate: impl FnOnce(&mu
 
 #[cfg(windows)]
 pub(crate) fn publish_adapter_file(
-    source: &Path, destination: &Path, overwrite: bool,
+    source: &Path, destination: &Path, opts: &EngineOptions,
     zone: Option<&crate::motw::ZoneIdentifier>, check: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let mut input = File::open(source).map_err(|e| e.to_string())?;
@@ -5118,7 +5227,7 @@ pub(crate) fn publish_adapter_file(
         check()?;
         guards.check_prepared(destination)?;
         crate::motw::apply_to_file(output.as_file(), zone)?;
-        publish_output(output, destination, overwrite).map(drop)
+        publish_output(output, destination, replace_target(destination, opts)?).map(drop)
     })
 }
 
@@ -5196,7 +5305,7 @@ fn publish_small_files_parallel(
     ctl: &JobControl,
     guards: &mut CheckedDirectories,
 ) -> Result<usize, String> {
-    publish_staged_files_parallel(entries, dest, StagedContents::Disk(stage), ctl, guards, None, None, "error", None, None)
+    publish_staged_files_parallel(entries, dest, StagedContents::Disk(stage), ctl, guards, None, None, "error", None, None, None)
 }
 fn publication_workers(requested: Option<u32>, available: usize, files: usize) -> usize {
     // Keep the measured four-worker ceiling and honor a lower user limit.
@@ -5269,6 +5378,7 @@ fn publish_staged_files_parallel(
     zone: Option<&crate::motw::ZoneIdentifier>,journal:Option<&PublicationJournal>, policy: &str,
     requested_threads: Option<u32>,
     password_evidence: Option<&ExtractionPasswordUse>,
+    options: Option<&EngineOptions>,
 ) -> Result<usize, String> {
     use std::sync::atomic::AtomicUsize;
     for e in entries.iter().filter(|e| e.is_dir) {
@@ -5355,6 +5465,7 @@ fn publish_staged_files_parallel(
                             if choose_target_checked(target.clone(), policy, &mut |p| {
                                 prepared_guards.check_prepared(p)
                             })?.is_none() {
+                                if let Some(report) = options.and_then(|o| o.extraction_outcomes.as_deref()) { report.record(&entry.name, &target, None); }
                                 skipped.fetch_add(1, Ordering::Relaxed);
                                 progress(entry);
                                 continue;
@@ -5372,7 +5483,9 @@ fn publish_staged_files_parallel(
                                 ctl.check()?;
                                 if stopped.load(Ordering::Acquire) { return Ok(false); }
                                 prepared_guards.check_prepared(&target)?;
-                                drop(publish_output_recorded(temp, &target, policy == "overwrite",journal)?);
+                                let replace = policy == "overwrite"
+                                    && options.map(|o| replace_target(&target, o)).transpose()?.unwrap_or(true);
+                                drop(publish_output_recorded(temp, &target, replace,journal)?);
                                 Ok(true)
                             })?;
                             if !committed { return Ok(()); }
@@ -5632,6 +5745,11 @@ impl SourceValidationGuards {
 }
 
 fn checked_input_roots(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
+    projected_roots(inputs, &[])
+}
+
+fn projected_roots(inputs: &[String], aliases: &[String]) -> Result<Vec<PathBuf>, String> {
+    input_aliases::validate(inputs, aliases)?;
     if inputs.is_empty() {
         return Err("no input files".into());
     }
@@ -5648,7 +5766,7 @@ fn checked_input_roots(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
             .ok_or("cannot archive filesystem root")?
             .to_string_lossy()
             .to_lowercase();
-        if !names.insert(name) {
+        if aliases.is_empty() && !names.insert(name) {
             return Err("input root filenames collide".into());
         }
         result.push(p)
@@ -5857,6 +5975,15 @@ pub fn create(
         return Err(format!("{format} creation uses a separate writer and is unavailable under NanaZip machine format policy"));
     }
     let _timer = PhaseTimer::new("create-total");
+    let projected = !opts.input_aliases.is_empty();
+    if projected {
+        if !cfg!(windows) || policy.restricted() || !matches!(format,
+            "zip"|"7z"|"sfx"|"tar"|"tgz"|"tar.gz"|"tbz2"|"tar.bz2"|"txz"|"tar.xz"|"tzst"|"tar.zst"|"tar.zstd"
+        ) {
+            return Err("当前格式或策略不支持修改包内名称，请选择分别压缩。".into());
+        }
+        input_aliases::validate(inputs, &opts.input_aliases)?;
+    }
     let raw_format = crate::stream_formats::canonical_raw_format(format);
     let format = raw_format.unwrap_or(format);
     if raw_format.is_some() {
@@ -5885,7 +6012,7 @@ pub fn create(
         control(opts).check()?;
         // Check final-output containment against the original roots. The TAR
         // creation below validates every descendant immediately before use.
-        let paths = checked_input_roots(inputs)?;
+        let paths = projected_roots(inputs, &opts.input_aliases)?;
         let output = absolute(out)?;
         no_links(&output)?;
         reject_output_in_inputs(output.parent().ok_or("output has no parent")?, &paths)?;
@@ -5895,6 +6022,10 @@ pub fn create(
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let tar = temp.path().join("contents.tar").display().to_string();
         create(&tar, inputs, "tar", opts)?;
+        // The second writer takes only the intermediate TAR, never original aliases.
+        let mut stream = opts.clone();
+        stream.input_aliases.clear();
+        let opts = &stream;
         if codec == "zstd" {
             // Stage the frame under the raw encoder's canonical .zst suffix.
             let parent = output.parent().ok_or("output has no parent")?;
@@ -5910,14 +6041,15 @@ pub fn create(
     let ctl = control(opts);
     ctl.check()?;
     #[cfg(nana_selected_worker)]
-    if (selected_worker::create_zip::eligible(format, inputs, opts)
+    if !projected && (selected_worker::create_zip::eligible(format, inputs, opts)
         || selected_worker::create_zip::eligible_7z(format, inputs, opts))
         && selected_worker::create_zip::try_create_format(out, inputs, format, opts, &ctl)? {
         if PhaseTimer::enabled() { eprintln!("OA_CREATE_WORKER status=complete"); }
         ctl.set("complete",Some(100),"Archive created");
         return Ok(vec![absolute(out)?.display().to_string()]);
     }
-    let paths = if opts.store_atime==Some(true) || opts.preserve_input_atime {checked_input_roots(inputs)?}else{input_paths(inputs)?};
+    let snapshot = opts.store_atime == Some(true) || opts.preserve_input_atime || projected;
+    let paths = if snapshot {projected_roots(inputs, &opts.input_aliases)?} else {input_paths(inputs)?};
     let out = absolute(out)?;
     no_links(&out)?;
     if out.exists() {
@@ -5935,7 +6067,7 @@ pub fn create(
         .path()
         .join(out.file_name().ok_or("output has no filename")?);
     #[cfg(windows)]
-    let input_stage=if opts.store_atime==Some(true) || opts.preserve_input_atime {Some(create_input::prepare(&paths,parent,opts,&ctl)?)}else{None};
+    let input_stage=if snapshot && format != "tar" {Some(create_input::prepare(&paths,parent,opts,&ctl)?)}else{None};
     #[cfg(windows)]
     let paths=input_stage.as_ref().map(|s|s.roots.clone()).unwrap_or(paths);
     #[cfg(windows)]
@@ -5944,7 +6076,7 @@ pub fn create(
         tar_opts.volume_bytes = None;
         ctl.set("compressing", None, "Creating TAR archive");
         let output = File::create(&staged).map_err(|error| error.to_string())?;
-        tar_paths::encode_tar_output(&paths, &tar_opts, output)?;
+        tar_paths::encode_tar_output(&paths, &tar_opts, output, parent)?;
         ctl.check()?;
         policy.validate_output()?;
         let result = if let Some(bytes) = opts.volume_bytes {
@@ -6206,7 +6338,7 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     let mut verified_console = None;
     #[cfg(not(nana_selected_worker))]
     let _ = zip_layout;
-    if action != "add" {
+    let edit = if action != "add" {
         #[cfg(nana_selected_worker)]
         let existing = {
             // Stdout is sequential and can change how newly added members
@@ -6238,8 +6370,9 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         };
         #[cfg(not(nana_selected_worker))]
         let existing = list_as_named(path, opts)?;
-        validate_update_names(existing.into_iter().map(|entry| entry.name).collect(), inputs, action == "rename")?;
-    }
+        Some(edit_members::Plan::new(existing, inputs, action == "rename", &control(opts))?)
+    } else { None };
+    let inputs = edit.as_ref().map_or(inputs, |plan| plan.arguments.as_slice());
     let path = locked_path;
     no_links(&path)?;
     if !path.is_file() {
@@ -6310,6 +6443,12 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     #[cfg(not(windows))]
     let direct = false;
     let mut a = base(command, opts)?;
+    // The console silently drops a leading "./" from delete selectors unless
+    // full path matching is requested. Use this only for member matching,
+    // never for a filesystem read, addition or extraction.
+    if action == "delete" && inputs.iter().any(|name| name.split('/').any(|part| part == ".")) {
+        a.push("-spf".into());
+    }
     if let Some(protection) = &protection {
         protection.add_switches(&mut a);
     }
@@ -6412,7 +6551,8 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     // Move verifies every member again from the exact strongly held candidate
     // after private replacement, including CRC and imported-content SHA. Avoid
     // decoding it a second time here; ordinary Add keeps its existing checks.
-    if move_report.is_none() && !edit_verify::ordinary_zip(&staged, opts)? {
+    let verified_zip = move_report.is_none() && edit_verify::ordinary_zip_edit(&staged, opts, edit.as_ref())?;
+    if move_report.is_none() && !verified_zip {
         test(staged.to_str().ok_or("invalid archive path")?, opts)?;
     }
     if let Some(protection) = &protection {
@@ -6423,6 +6563,9 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         operation_preview::verify_candidate(before, &staged, approved, opts)?;
         let now = operation_preview::SyncSources::read(folder, inputs, opts)?;
         if &now.revision != source_revision { return Err(operation_preview::STALE_SYNC.into()); }
+    }
+    if let Some(plan) = edit.filter(|_| !verified_zip) {
+        plan.verify(&staged, tar_layout.as_ref().map(|_| path.as_path()), opts)?;
     }
     ctl.check()?;
     no_links(&path)?;
@@ -6577,15 +6720,18 @@ pub fn with_preview_batch<T>(
     read: impl FnOnce(&mut dyn FnMut(&str, u64, bool) -> Result<(Vec<u8>, bool), String>) -> Result<T, String>,
 ) -> Result<Option<T>, String> {
     let policy = crate::machine_policy::scope();
+    if compound_tar(path) {
+        return compressed_tar::with_preview_batch(path, names, opts, read);
+    }
     let path_abs = absolute(path)?;
     let extension = path_abs.extension().and_then(|s| s.to_str()).unwrap_or("");
-    if !["zip", "rar", "7z"].iter().any(|ext| extension.eq_ignore_ascii_case(ext)) {
+    if !["zip", "rar", "7z", "tar"].iter().any(|ext| extension.eq_ignore_ascii_case(ext)) {
         return Ok(None);
     }
     with_archive_read_source(path, opts, false, |source_path, opts| {
         let path = absolute(source_path)?;
         let mut source = crate::engine_stream::pin(&path)?;
-        // Only direct ZIP/RAR/7z use this route. A misleading suffix still goes
+        // Only direct ZIP/RAR/7z/TAR use this route. A misleading suffix still goes
         // through the normal format dispatcher.
         let mut magic = [0; 8];
         let size = source.read(&mut magic).map_err(|error| error.to_string())?;
@@ -6594,7 +6740,8 @@ pub fn with_preview_batch<T>(
         let rar = magic.starts_with(b"Rar!\x1a\x07");
         let seven_zip = magic.starts_with(crate::sevenz::MAGIC)
             && zip_input_probe::signature(&mut source)? == Some("7z");
-        if !zip && !rar && !seven_zip {
+        let tar = extension.eq_ignore_ascii_case("tar") && compressed_tar::has_ustar_header(&source)?;
+        if !zip && !rar && !seven_zip && !tar {
             return Ok(None);
         }
         #[cfg(not(nana_selected_worker))]
@@ -6771,7 +6918,7 @@ pub(crate) fn compound_tar(path: &str) -> bool {
 }
 fn unpack_tar(path: &str, opts: &EngineOptions) -> Result<(tempfile::TempDir, String), String> {
     control(opts).check()?;
-    let _source = crate::engine_stream::pin(&absolute(path)?)?;
+    let source = crate::engine_stream::pin(&absolute(path)?)?;
     let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let inner = temp.path().join("contents.tar");
     let mut a = base("x", opts)?;
@@ -6784,13 +6931,16 @@ fn unpack_tar(path: &str, opts: &EngineOptions) -> Result<(tempfile::TempDir, St
         "--".into(),
         absolute(path)?.display().to_string(),
     ]);
-    control(opts).set("decompressing", None, "Opening compressed TAR stream");
+    let notice = compressed_tar::fallback_notice(&source, format, temp.path());
+    control(opts).set("decompressing", None, &notice);
     run(
         &a,
         None,
         opts,
         Some(File::create(&inner).map_err(|e| e.to_string())?),
-    )?;
+    ).map_err(|error| {
+        if error == "operation cancelled" { error } else { format!("{error}\n{notice}") }
+    })?;
     Ok((temp, inner.display().to_string()))
 }
 /// Pin a validated archive and its ancestor names while preparing a desktop listing.
@@ -6833,12 +6983,21 @@ pub fn list(path: &str, opts: &EngineOptions) -> Result<Vec<Entry>, String> {
 
 fn list_as_named(path: &str, opts: &EngineOptions) -> Result<Vec<Entry>, String> {
     let read = || with_zip_source(path, opts, |path| {
-        if compound_tar(path) {
-            if let Some(result) = compressed_tar::scan(path, opts, compressed_tar::Request::List)? {
-                return Ok(result.entries);
+        if let Some(codec) = compressed_tar::codec(path) {
+            let mut entries = if let Some(result) = compressed_tar::scan(path, opts, compressed_tar::Request::List)? {
+                result.entries
+            } else {
+                let (_temp, inner) = unpack_tar(path, opts)?;
+                list_raw(&inner, opts)?
+            };
+            // TAR block padding is not a compressed length. The outer stream
+            // shares a codec across members, including on the fallback path.
+            let method = format!("TAR + {codec}");
+            for entry in &mut entries {
+                entry.packed_size = 0;
+                if !entry.is_dir { entry.method.clone_from(&method); }
             }
-            let (_temp, inner) = unpack_tar(path, opts)?;
-            list_raw(&inner, opts)
+            Ok(entries)
         } else {
             list_raw(path, opts)
         }
@@ -6862,7 +7021,7 @@ pub(crate) fn extract_with_projection(path: &str, dest: &str, opts: &EngineOptio
         opts
     };
     with_archive_read_source(path, opts, true, |path, opts| {
-        if compound_tar(path) {
+        if compound_tar(path) && opts.selected.is_empty() {
             let (_temp, inner) = unpack_tar(path, opts)?;
             extract_raw_with_selection(&inner, dest, opts, allow_unencrypted_projection)
         } else {
@@ -9264,7 +9423,7 @@ mod staging_tests {
         let out = tempfile::tempdir().unwrap();
         assert_eq!(publish_staged_files_parallel(&entries.iter().collect::<Vec<_>>(), out.path(),
             StagedContents::Memory(&files), &JobControl::new(), &mut CheckedDirectories::default(),
-            None, None, "error", Some(1), None).unwrap(), 160);
+            None, None, "error", Some(1), None, None).unwrap(), 160);
         for (i, entry) in entries.iter().filter(|e| !e.is_dir).enumerate() {
             assert_eq!(fs::read(out.path().join(&entry.name)).unwrap(),
                 if i == 0 { vec![] } else { vec![i as u8; 128 * 1024] });
@@ -9353,7 +9512,7 @@ mod staging_tests {
                 StagedContents::Memory(&contents),
                 &JobControl::new(),
                 &mut guard,
-                None, None, "error", Some(2), None
+                None, None, "error", Some(2), None, None
             )
             .unwrap(),
             160

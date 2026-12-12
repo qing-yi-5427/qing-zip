@@ -222,7 +222,7 @@ test('extending a query or backspacing to a cached prefix preserves sorted match
 
 test('ZIPX and TAR gallery thumbnails use the existing bounded batch reader',async()=>{
  const enqueue=source.slice(source.indexOf('function enqueueThumbnail('),source.indexOf('function paintMatchingThumbnails('));
- for(const archive of ['gallery.zipx','gallery.tar']){
+ for(const archive of ['gallery.zipx','gallery.tar','gallery.tar.gz','gallery.tar.zst','gallery.TGZ','gallery.tar.xz','gallery.tbz2','gallery.tlz']){
   const calls=[],painted=[];
   const context={s:{archive},thumbnailQueue:new Map(),thumbnailInflight:new Set(),thumbnailActive:0,thumbnailPumpPending:false,
    thumbnailPolicyRevision:1,previewGeneration:1,thumbnailPolicyToken:'test',queueMicrotask,

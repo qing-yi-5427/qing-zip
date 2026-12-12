@@ -112,6 +112,9 @@ impl Prepared {
     pub(super) fn root_handles(&self)->impl Iterator<Item=(&Path,&File)> {
         self.root_indices.iter().map(|&i| (self.snapshots[i].path.as_path(),&self.snapshots[i].source))
     }
+    pub(super) fn projected_members(&self) -> impl Iterator<Item=(&Path, &File, &fs::Metadata)> {
+        self.snapshots.iter().map(|s|(s.relative.as_path(), &s.source, &s.metadata))
+    }
     pub(super) fn snapshot_manifest(&self,readers:Option<&[u64]>)->Result<Vec<u8>,String>{
         use std::os::windows::ffi::OsStrExt;
         let mut out=Vec::new();
@@ -177,11 +180,15 @@ pub(super) fn prepare(paths:&[PathBuf],parent:&Path,opts:&EngineOptions,ctl:&Job
     }
     let mut snapshots=Vec::new();let mut root_indices=Vec::new();
     let mut first_times=std::collections::HashMap::new();
-    for root in paths {
+    for (index, root) in paths.iter().enumerate() {
         root_indices.push(snapshots.len());
         let parent=root.parent().ok_or("missing source parent")?;
         let parent=ancestors[*held.get(parent).ok_or("source parent pin missing")?].try_clone().map_err(|e|e.to_string())?;
-        let mut pending=vec![(root.to_owned(),PathBuf::from(root.file_name().ok_or("missing source name")?),parent)];
+        let member = match opts.input_aliases.get(index) {
+            Some(alias) => crate::extract::relative_path(alias)?,
+            None => PathBuf::from(root.file_name().ok_or("missing source name")?),
+        };
+        let mut pending=vec![(root.to_owned(),member,parent)];
         while let Some((path,relative,parent_pin))=pending.pop() {
             ctl.check()?;
             budget=budget.checked_add((path.as_os_str().encode_wide().count()+relative.as_os_str().encode_wide().count())*2+256).ok_or("source pin budget overflow")?;

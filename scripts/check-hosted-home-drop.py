@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import time
+import zipfile
 
 
 def until(find, description):
@@ -21,7 +22,7 @@ def until(find, description):
 
 
 def exercise(executable, output, scratch, report, debug):
-    from pywinauto import Desktop, mouse
+    from pywinauto import Desktop, keyboard, mouse
     from win32com.client import Dispatch
     import win32gui
 
@@ -33,6 +34,11 @@ def exercise(executable, output, scratch, report, debug):
     payload = b"Native Windows Explorer drop into qing-zip\n"
     gui["fixture_zip"](source, "parcel/item.txt", payload)
     original = gui["sha"](source)
+    project, bid, notes = folder / "Project", folder / "Quote.zip", folder / "Notes.txt"
+    (project / "empty").mkdir(parents=True)
+    (project / "readme.txt").write_bytes(payload)
+    gui["fixture_zip"](bid, "original.txt", payload)
+    notes.write_bytes(b"notes")
     shell = Dispatch("Shell.Application")
     shell.Open(str(folder))
 
@@ -72,32 +78,67 @@ def exercise(executable, output, scratch, report, debug):
         explorer.Document.CurrentViewMode = 4  # FVM_DETAILS
         xp = desktop.window(handle=explorer_hwnd)
 
-        def fixture_item():
-            return next((item for item in xp.descendants(control_type="ListItem")
-                         if item.element_info.name in (source.name, source.stem) and item.is_visible()), None)
+        def drag(paths, target_id, screenshot, cancel=False):
+            nonlocal pressed
 
-        item = until(fixture_item, "the archive fixture in Explorer")
-        target = desktop.window(handle=app.handle).child_window(auto_id="oa-home-smart-drop", control_type="Button")
-        target.wait("visible", timeout=15)
-        item_rect = item.rectangle()
-        target_rect = target.rectangle()
-        start = (max(8, item_rect.left + 24), (item_rect.top + item_rect.bottom) // 2)
-        finish = (min(width - 8, (target_rect.left + target_rect.right) // 2),
-                  (target_rect.top + target_rect.bottom) // 2)
-        report.update(desktop=[width, height], source_point=start, target_point=finish,
-                      source_is_explorer=owner(start) == explorer_hwnd, target_is_app=owner(finish) == app.handle)
-        if not report["source_is_explorer"] or not report["target_is_app"]:
-            raise RuntimeError(f"Fixture or target is obscured: {report}")
-        pressed = True
-        mouse.press(coords=start)
-        for i in range(1, 25):
-            mouse.move(coords=(start[0] + (finish[0] - start[0]) * i // 24,
-                               start[1] + (finish[1] - start[1]) * i // 24))
-            time.sleep(.075)
-        browser.wait("document.querySelector('#oa-home-smart-drop')?.classList.contains('oa-drop-active')", seconds=7)
-        browser.screenshot(output / "hover.png")
-        mouse.release(coords=finish)
-        pressed = False
+            def fixture_item():
+                return next((item for item in xp.descendants(control_type="ListItem")
+                             if item.element_info.name in (paths[0].name, paths[0].stem) and item.is_visible()), None)
+
+            item = until(fixture_item, "the source in Explorer")
+            for i, path in enumerate(paths):
+                selected = explorer.Document.Folder.ParseName(path.name)
+                # SVSI_SELECT, SVSI_DESELECTOTHERS and SVSI_FOCUSED on the first.
+                explorer.Document.SelectItem(selected, 21 if not i else 1)
+            until(lambda: explorer.Document.SelectedItems().Count == len(paths), "Explorer selection")
+            target = desktop.window(handle=app.handle).child_window(auto_id=target_id)
+            target.wait("visible", timeout=15)
+            item_rect, target_rect = item.rectangle(), target.rectangle()
+            start = (max(8, item_rect.left + 24), (item_rect.top + item_rect.bottom) // 2)
+            finish = (min(width - 8, (target_rect.left + target_rect.right) // 2),
+                      (target_rect.top + target_rect.bottom) // 2)
+            report.update(desktop=[width, height], source_point=start, target_point=finish,
+                          source_is_explorer=owner(start) == explorer_hwnd, target_is_app=owner(finish) == app.handle)
+            if not report["source_is_explorer"] or not report["target_is_app"]:
+                raise RuntimeError(f"Fixture or target is obscured: {report}")
+            pressed = True
+            mouse.press(coords=start)
+            for i in range(1, 25):
+                mouse.move(coords=(start[0] + (finish[0] - start[0]) * i // 24,
+                                   start[1] + (finish[1] - start[1]) * i // 24))
+                time.sleep(.075)
+            browser.wait(f"document.querySelector('#{target_id}')?.classList.contains('oa-drop-active')", seconds=7)
+            browser.screenshot(output / screenshot)
+            if cancel:
+                keyboard.send_keys("{ESC}")
+                browser.wait("!document.querySelector('.oa-drop-active')", seconds=7)
+            mouse.release(coords=finish)
+            pressed = False
+            browser.wait("!document.querySelector('.oa-drop-active')", seconds=7)
+
+        drag([project], "oa-home-create-drop", "cancel.png", cancel=True)
+        if browser.evaluate("!!document.querySelector('#qa-inputs')"):
+            raise AssertionError("Cancelled drag created a dialog")
+        drag([project, bid], "oa-home-create-drop", "hover-pack.png")
+        browser.wait("document.querySelectorAll('[data-oa-source]').length === 2")
+        drag([notes], "oa-sources", "append.png")
+        browser.wait("document.querySelectorAll('[data-oa-source]').length === 3")
+        actual = {Path(p) for p in browser.evaluate("document.querySelector('#qa-inputs').value").splitlines()}
+        if actual != {project, bid, notes} or browser.evaluate("!!document.querySelector('[data-archive-tab]')"):
+            raise AssertionError("Explicit packing did not keep all three sources in one dialog")
+        browser.screenshot(output / "pack-sources.png")
+        browser.click("[data-action=startcompress]")
+        browser.wait("!document.querySelector('#qa-inputs')")
+        browser.wait("!document.querySelector('#oa-task-dismiss').hidden && "
+                     "document.querySelector('#oa-task-content')?.textContent.includes('检查通过')")
+        browser.click("#oa-task-dismiss")
+        packed = folder / "Input.zip"
+        with zipfile.ZipFile(packed) as created:
+            if (created.read("Quote.zip") != bid.read_bytes() or created.read("Project/readme.txt") != payload
+                    or created.read("Notes.txt") != b"notes" or "Project/empty/" not in created.namelist()):
+                raise AssertionError("Incorrect archive contents after mixed drag and append")
+        report.update(cancelled=True, mixed_pack_sha256=gui["sha"](packed))
+        drag([source], "oa-home-smart-drop", "hover.png")
         browser.wait("document.querySelector('#oa-deep-path-0')?.getClientRects().length")
         preview = Path(browser.evaluate("document.querySelector('#oa-deep-path-0').textContent"))
         if preview != folder / "parcel":

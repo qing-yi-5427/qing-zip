@@ -7,7 +7,7 @@ use std::{
 thread_local! {
     static HINTS: RefCell<Vec<(PathBuf, String, Option<u64>)>> = const { RefCell::new(Vec::new()) };
     static ACTIVE: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
-    static VIEWS: RefCell<Vec<(PathBuf, PathBuf)>> = const { RefCell::new(Vec::new()) };
+    static VIEWS: RefCell<Vec<(PathBuf, PathBuf, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Scope;
@@ -41,6 +41,17 @@ pub(super) fn positioned_zip_hint(path: &Path) -> bool {
 }
 pub(super) fn apply_read_hint(args: &mut Vec<String>) {
     if !matches!(args.first().map(String::as_str), Some("l" | "t" | "x" | "e")) { return; }
+    // Match the exact captured family. Explicit choices in the argument
+    // list always win, including a different codepage on a nested read.
+    if let Some(stop) = args.iter().position(|arg| arg == "--") {
+        if !args[..stop].iter().any(|arg| arg.starts_with("-mcp="))
+            && args.get(stop + 1).is_some_and(|path| VIEWS.with(|views| {
+                views.borrow().iter().any(|(_, fixed, utf8)| *utf8 && fixed == Path::new(path))
+            }))
+        {
+            args.insert(1, "-mcp=65001".into());
+        }
+    }
     HINTS.with(|hints| {
         for (path, hint, _) in hints.borrow().iter().rev() {
             let Some(separator) = args.iter().position(|arg| arg == "--") else { break; };
@@ -90,6 +101,12 @@ pub(crate) struct SingleDisk {
 }
 pub(crate) fn single_disk_record(file: &mut File) -> Result<Option<SingleDisk>, String> {
     let length = file.metadata().map_err(|e| e.to_string())?.len();
+    single_disk_record_from(file, length)
+}
+pub(crate) fn single_disk_record_from(
+    file: &mut (impl Read + Seek),
+    length: u64,
+) -> Result<Option<SingleDisk>, String> {
     let tail_len = length.min(22 + 65535 + 20) as usize;
     file.seek(SeekFrom::End(-(tail_len as i64)))
         .map_err(|e| e.to_string())?;
@@ -164,8 +181,8 @@ pub(crate) fn with_source<T>(
     let numeric = numeric_zip(input, ext);
     let input = absolute(path)?;
     if let Some(fixed) = VIEWS.with(|views| {
-        views.borrow().iter().rev().find(|(source, _)| *source == input)
-            .map(|(_, snapshot)| snapshot.clone())
+        views.borrow().iter().rev().find(|(source, _, _)| *source == input)
+            .map(|(_, snapshot, _)| snapshot.clone())
     }) {
         return action(fixed.to_str().ok_or("invalid ZIP snapshot path")?);
     }
@@ -241,9 +258,12 @@ pub(crate) fn with_source<T>(
     // captured family, with no names a concurrent source-directory writer can add.
     let stage = private_family(&input, &mut parts, &ctl)?;
     let fixed = stage.path().join(requested);
+    let utf8 = numeric && opts.codepage.is_none()
+        && crate::zip_names::implicit_utf8_parts(&mut parts, &ctl);
+    ctl.check()?;
     // Re-entrant listing, preview and export calls using either spelling see
     // the same pinned family. The aliases vanish before its stage or pins.
-    VIEWS.with(|views| views.borrow_mut().push((input.clone(), fixed.clone())));
+    VIEWS.with(|views| views.borrow_mut().push((input.clone(), fixed.clone(), utf8)));
     let _view = ViewScope;
     ACTIVE.with(|paths| paths.borrow_mut().push(fixed.clone()));
     let _scope = Scope;

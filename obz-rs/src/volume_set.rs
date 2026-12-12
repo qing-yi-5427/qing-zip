@@ -83,10 +83,12 @@ pub fn problem(path: &str) -> Option<String> {
         }
         return None;
     }
-    // Raw numbered ZIP/7z chunks have no individual volume ID. Keep the file the
-    // user selected and suggest the first one only after the engine fails.
+    // Raw numbered chunks have no individual volume ID. Keep the selected
+    // file, and only suggest the first one after an open failure. Missing
+    // first or interior parts have already been identified above.
     let numbered_archive = path.file_stem().and_then(|stem| Path::new(stem).extension())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z"));
+        .is_some_and(|ext| ["zip", "7z", "tar", "gz", "gzip", "tgz", "xz", "txz", "bz2",
+            "bzip2", "tbz", "tbz2", "zst", "zstd", "tzst"].iter().any(|known| ext.eq_ignore_ascii_case(known)));
     if numbered_archive && suffix.is_empty() && current > 1 && present.contains(&current) {
         return Some(format!("open the first archive volume: {}", name(&prefix, &suffix, 1, width)));
     }
@@ -118,9 +120,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn later_numbered_zip_and_7z_name_the_first_volume_on_open_failure() {
+    fn later_numbered_archives_name_the_first_volume_on_open_failure() {
         let dir = tempfile::tempdir().unwrap();
-        for stem in ["假期.ZIP", "backup.7z"] {
+        for stem in ["假期.ZIP", "backup.7z", "a.tar", "a.tar.gz", "report.txt.xz", "report.txt.bz2", "a.tar.zst"] {
             let first = format!("{stem}.001");
             let path = dir.path().join(format!("{stem}.002"));
             std::fs::write(&path, b"chunk").unwrap();

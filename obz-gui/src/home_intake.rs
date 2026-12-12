@@ -36,6 +36,30 @@ fn review(path: String, reason: impl Into<String>) -> Intake {
     }
 }
 
+/// Visible creation rows need only a type icon. Never parse an input archive
+/// or walk a directory tree while adding it as a compression source.
+#[tauri::command]
+pub async fn source_kinds(paths: Vec<String>) -> Result<Vec<&'static str>, String> {
+    if paths.len() > 128 {
+        return Err("来源信息请求过多".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        paths.into_iter().map(|path| {
+            let source = Path::new(&path);
+            if !source.is_absolute() || path.contains(['\0', '\r', '\n'])
+                || !matches!(source.components().next(), Some(Component::Prefix(prefix))
+                    if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _))) {
+                return "unknown";
+            }
+            match std::fs::symlink_metadata(source) {
+                Ok(m) if m.is_dir() && crate::desktop::canonical_spelling(source, true).is_ok() => "directory",
+                Ok(m) if m.is_file() => "file",
+                _ => "unknown",
+            }
+        }).collect()
+    }).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, String> {
     #[derive(Serialize)]

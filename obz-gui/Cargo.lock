@@ -2937,7 +2937,7 @@ dependencies = [
 
 [[package]]
 name = "obz-gui"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -2957,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "obz-rs"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "aescrypt-rs",
  "blake3",

@@ -12,7 +12,7 @@ function fixture(kind) {
   const host=doc.createElement('section'), confirm=kind==='sync'?doc.createElement('input'):undefined;
   const state={dest:'a', result:null, calls:[]};
   const api=mount(host,{kind, confirm, bytes:n=>n+' B', date:value=>value,decision:()=>state.overwrite,
-    request:()=>({dest:state.dest,options:{}}),
+    request:()=>({dest:state.dest,options:{password:state.password}}),
     invoke:async(command,args)=>{state.calls.push([command,args.dest]);return state.result;}});
   return {state,api,confirm,host};
 }
@@ -72,4 +72,30 @@ test('a pending extraction confirmation rejects repeat submits and a changed dec
   state.overwrite='skip';
   finish(unchanged);
   await assert.rejects(first,/解压选项已变化/);
+});
+
+test('one-shot replace asks to review real conflicts but never silently accepts a changed destination',async()=>{
+ const {state,api}=fixture('extract');
+ state.result={conflicts:[],revision:'clear'};
+ assert.equal(await api.approval('replace'),'clear');
+ api.invalidate();
+ state.result={conflicts:[{member:'a',target:'C:/a',kind:'file'}],revision:'reviewed'};
+ await assert.rejects(api.approval('replace'),/查看清单/);
+ state.result={...state.result,revision:'changed'};
+ await assert.rejects(api.approval('replace'),/清单已更新/);
+ assert.equal(await api.approval('replace'),'changed');
+});
+
+test('first no-conflict approval refuses decision or password changes while checking',async()=>{
+ for(const field of ['overwrite','password']){
+  const {state,api}=fixture('extract');
+  state.overwrite='overwrite, recycle';
+  state.password='a';
+  let finish;
+  state.result=new Promise(resolve=>{finish=resolve;});
+  const pending=api.approval('replace');
+  state[field]=field==='password'?'b':'skip, retain';
+  finish({conflicts:[],revision:'clear'});
+  await assert.rejects(pending,/解压选项已变化/);
+ }
 });

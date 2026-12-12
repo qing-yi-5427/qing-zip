@@ -187,11 +187,12 @@ pub fn execute(
             return Err("同名文件处理方式无效".into());
         }
         if let Some(node) = request.deep_node {
-            state.engine.resume(
+            state.engine.resume_with_password_choice(
                 node,
                 request.deep_skip,
                 request.options.password.take(),
                 request.deep,
+                request.options.extraction_password_use.is_some(),
             )?;
         }
         state.engine.retry_publication(request.options.overwrite)?;

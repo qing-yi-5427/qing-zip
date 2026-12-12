@@ -363,7 +363,13 @@ pub(in crate::engine) fn create_from_snapshot(target:&Path, prepared:&create_inp
         }else{0};
         let (encoded,latest)=encode(&exe,source_path,source,output.file(),format!="zip",opts,ctl,Some(&manifest),output_base,Some(prepared))?;
         drop(stub_pin);
-        if !encoded {return Err("native snapshot writer declined verified input".into());}
+        if !encoded {
+            return Err(if opts.input_aliases.is_empty() {
+                "native snapshot writer declined verified input"
+            } else {
+                "当前来源无法保留上级目录或修改包内名称。请分别压缩，或复制到本机 NTFS 目录后重试。"
+            }.into());
+        }
         prepared.verify(ctl)?;policy.unchanged()?;ctl.check()?;
         output.file().sync_all().map_err(|e|e.to_string())?;
         if let Some(value)=latest {output.set_modified_filetime(value)?;}
@@ -516,9 +522,13 @@ fn encode(
         data.extend_from_slice(&output_base.to_le_bytes());
         if let Some(direct)=direct {
             data.extend_from_slice(&u32::try_from(direct.roots.len()).map_err(|_|"too many source roots")?.to_le_bytes());
-            for (path,file) in direct.root_handles() {
+            for (index, (path,file)) in direct.root_handles().enumerate() {
                 data.extend_from_slice(&duplicate(&session.child,file.as_raw_handle(),0x100081)?.to_le_bytes());
-                wide(&mut data,path.file_name().ok_or("source root name missing")?)?;
+                if let Some(alias) = opts.input_aliases.get(index) {
+                    wide(&mut data, crate::extract::relative_path(alias)?.as_os_str())?;
+                } else {
+                    wide(&mut data,path.file_name().ok_or("source root name missing")?)?;
+                }
             }
         }
         data.extend_from_slice(snapshot);

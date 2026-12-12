@@ -123,6 +123,28 @@ fn engine_tar_and_single_stream_formats() {
     }
 }
 #[test]
+fn multivolume_raw_stream_uses_the_logical_source_stem() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("report.txt");
+    let bytes = (0..4096_u32).flat_map(|i| *blake3::hash(&i.to_le_bytes()).as_bytes()).collect::<Vec<_>>();
+    fs::write(&input, &bytes).unwrap();
+    for (format, extension) in [("xz", "xz"), ("bzip2", "bz2"), ("gzip", "gz")] {
+        let archive = tmp.path().join(format!("report.txt.{extension}"));
+        let opts = EngineOptions { volume_bytes: Some(32768), ..Default::default() };
+        let parts = engine::create(&p(&archive), &[p(&input)], format, &opts).unwrap();
+        assert!(parts.len() >= 4);
+        let read = EngineOptions::default();
+        let list = obz_core::operations::list_archive(&parts[0], &read).unwrap();
+        assert_eq!(list[0].name, "report.txt");
+        let problem = obz_core::operations::list_archive(&parts[1], &read).unwrap_err();
+        assert!(problem.contains(&format!("open the first archive volume: report.txt.{extension}.001")), "{problem}");
+        let out = tmp.path().join(format);
+        engine::extract(&parts[0], &p(&out), &read).unwrap();
+        assert_eq!(fs::read(out.join("report.txt")).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn engine_split_archives() {
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("random.bin");

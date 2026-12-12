@@ -276,3 +276,14 @@ test('ordinary retry keeps the archive and allows a supported conflict strategy 
  assert.equal(calls[0].config.recycle,false);
  assert.equal(calls[0].from,job);
 });
+
+test('smart layout compares POSIX paths after applying the same projection as selection',()=>{
+ const context={filename:s=>s.split('/').pop()};
+ vm.runInNewContext(layout,context);
+ for(const archive of ['project.tar','project.tar.gz','project.tar.zst']){
+  const entries=[{name:'././project/readme.txt'},{name:'./other.txt'}];
+  const output=context.extractionLocation(archive,entries,['project/readme.txt'],true,false);
+  assert.equal(output.relative,'project\\readme.txt');
+  assert.equal(context.extractionLocation(archive,entries,['project/'],true,false).relative,'project');
+ }
+});

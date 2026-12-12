@@ -46,6 +46,7 @@ const QingProgress=(()=>{
   }
   function label(job, amount){
     if(amount==null)return job.cancelRequested?'正在取消':'进度待定';
+    if(job.overall&&job.overall.failed!=null)return `按项进度 ${job.overall.done}/${job.overall.total} · ${amount}% · 失败 ${job.overall.failed}`;
     if(job.overall)return `总进度（步骤） ${job.overall.done}/${job.overall.total} · ${amount}%`;
     return job.status==='running'?`本阶段 ${amount}%`:`${amount}%`;
   }

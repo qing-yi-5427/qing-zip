@@ -14,19 +14,82 @@ use std::path::Path;
 const MAX_DIRECTORY: u64 = 64 * 1024 * 1024;
 
 pub fn implicit_utf8_names(path: &str) -> bool {
-    crate::engine_stream::open_source_leaf(Path::new(path))
+    // The first volume alone cannot describe a split central directory.
+    // zip_volume_view probes the exact captured parts once they are pinned.
+    let path = Path::new(path);
+    if path.extension().is_some_and(|ext| ext == "001")
+        && path.file_stem().and_then(|s| Path::new(s).extension()).is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return false;
+    }
+    crate::engine_stream::open_source_leaf(path)
         .ok()
         .and_then(|mut file| scan(&mut file).ok())
         .unwrap_or(false)
 }
 
 fn scan(file: &mut File) -> std::io::Result<bool> {
+    scan_directory(file, file.metadata()?.len())
+}
+
+// Seek across the original handles without rebuilding or buffering a ZIP.
+// Only the tail, ZIP64 locator and bounded central directory are inspected.
+struct Parts<'a> {
+    files: &'a mut [(std::path::PathBuf, File)],
+    ends: Vec<u64>,
+    offset: u64,
+    ctl: &'a crate::engine::JobControl,
+}
+
+impl Read for Parts<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.ctl.check().map_err(std::io::Error::other)?;
+        let index = self.ends.partition_point(|end| *end <= self.offset);
+        let Some((_, file)) = self.files.get_mut(index) else { return Ok(0) };
+        let start = if index == 0 { 0 } else { self.ends[index - 1] };
+        file.seek(SeekFrom::Start(self.offset - start))?;
+        let size = (self.ends[index] - self.offset).min(buffer.len() as u64) as usize;
+        let n = file.read(&mut buffer[..size])?;
+        self.offset += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Parts<'_> {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        self.offset = match from {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => self.ends.last().and_then(|end| end.checked_add_signed(n)),
+            SeekFrom::Current(n) => self.offset.checked_add_signed(n),
+        }.ok_or_else(|| std::io::Error::other("invalid ZIP part offset"))?;
+        Ok(self.offset)
+    }
+}
+
+pub(crate) fn implicit_utf8_parts(
+    files: &mut [(std::path::PathBuf, File)],
+    ctl: &crate::engine::JobControl,
+) -> bool {
+    let mut ends = Vec::with_capacity(files.len());
+    let mut length = 0u64;
+    for (_, file) in files.iter() {
+        if ctl.check().is_err() { return false; }
+        let Some(end) = file.metadata().ok().and_then(|m| length.checked_add(m.len())) else {
+            return false;
+        };
+        length = end;
+        ends.push(end);
+    }
+    scan_directory(&mut Parts { files, ends, offset: 0, ctl }, length).unwrap_or(false)
+}
+
+fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result<bool> {
     let mut signature = [0u8; 4];
     file.read_exact(&mut signature)?;
     if &signature != b"PK\x03\x04" && &signature != b"PK\x05\x06" {
         return Ok(false);
     }
-    let Ok(Some(end)) = crate::engine::zip_volume_view::single_disk_record(file) else {
+    let Ok(Some(end)) = crate::engine::zip_volume_view::single_disk_record_from(file, length) else {
         return Ok(false);
     };
     let (offset, size, entries, boundary) = if end.zip64 {
@@ -234,6 +297,16 @@ mod tests {
             bytes.extend(comment);
             std::fs::write(&path, &bytes).unwrap();
             assert!(implicit_utf8_names(path.to_str().unwrap()), "zip64={zip64}");
+            // Force the directory and ZIP64 records to cross several chunks.
+            let mut parts = bytes.chunks(13).enumerate().map(|(index, chunk)| {
+                let part = dir.path().join(format!("test-{zip64}.zip.{:03}", index + 1));
+                std::fs::write(&part, chunk).unwrap();
+                (part.clone(), File::open(part).unwrap())
+            }).collect::<Vec<_>>();
+            let ctl = crate::engine::JobControl::new();
+            assert!(implicit_utf8_parts(&mut parts, &ctl), "split zip64={zip64}");
+            parts.pop();
+            assert!(!implicit_utf8_parts(&mut parts, &ctl));
         }
         let other = dir.path().join("not.zip");
         std::fs::write(&other, b"7z\xbc\xaf\x27\x1c").unwrap();

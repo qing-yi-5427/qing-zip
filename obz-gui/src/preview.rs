@@ -955,7 +955,7 @@ mod tests {
             fs::write(&path, data).unwrap();
             path.display().to_string()
         }).collect();
-        for format in ["zipx", "tar"] {
+        for format in ["zipx", "tar", "tgz", "tzst"] {
             let path = temp.path().join(format!("album.{format}")).display().to_string();
             obz_core::engine::create(&path, &inputs, format, &Default::default()).unwrap();
             tauri::async_runtime::block_on(async {

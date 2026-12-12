@@ -254,3 +254,26 @@ button {
   :is(#qing-archive, .qa-tools) button:disabled { opacity: 1; color: GrayText; }
   :is(#qing-archive, .qa-tools) ::placeholder { color: CanvasText; }
 }
+
+#qing-archive .qa-field[hidden] + .oa-save-password { display: none; }
+.oa-save-password { font-size: var(--qa-font-control); color: var(--qa-sub); }
+.oa-output-receipt { margin-block: 6px; }
+.oa-output-receipt ul { padding-inline-start: 20px; overflow-wrap: anywhere; max-height: 200px; overflow: auto; }
+.oa-output-receipt summary { color: var(--qa-accent); }
+
+#qing-archive #oa-task-panel #oa-task-metric {
+  min-width: 0;
+  max-width: 63%;
+  white-space: normal;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #qing-archive .oa-output-receipt[open] ul {
+    animation: qz-receipt-in var(--qa-dur-quick) var(--qa-ease-out);
+  }
+}
+@keyframes qz-receipt-in {
+  from { opacity: .65; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}

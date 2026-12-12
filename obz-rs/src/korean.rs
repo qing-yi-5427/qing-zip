@@ -419,12 +419,12 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
             continue;
         }
-        let Some(p) = engine::choose_target(p, &opts.overwrite)? else {
+        let Some(p) = engine::choose_target(p, &e.name, opts)? else {
             continue;
         };
         let source = stage.path().join(engine::validate_name(&e.name)?);
         #[cfg(windows)]
-        engine::publish_adapter_file(&source, &p, opts.overwrite == "overwrite",
+        engine::publish_adapter_file(&source, &p, opts,
             opts.zone_identifier.as_ref(), || check(opts))?;
         #[cfg(not(windows))]
         {
@@ -442,7 +442,7 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
             check(opts)?;
             engine::no_links(&p)?;
             crate::motw::apply_to_file(tmp.as_file(), opts.zone_identifier.as_ref())?;
-            if opts.overwrite == "overwrite" {
+            if engine::replace_target(&p, opts)? {
                 tmp.persist(p).map_err(|e| e.error.to_string())?;
             } else {
                 tmp.persist_noclobber(p).map_err(|e| e.error.to_string())?;

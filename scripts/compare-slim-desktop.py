@@ -90,7 +90,7 @@ def guard(versions):
             raise ctypes.WinError(ctypes.get_last_error())
 
 
-def environment(work):
+def environment(work, *, reuse=False):
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("WEBVIEW2_", "OPEN_ARCHIVE_", "OA_", "QING_TEST_", "QING_ZIP_"))}
     # WebView2 suppresses the debug endpoint if USERPROFILE disagrees with the logon.
@@ -98,7 +98,7 @@ def environment(work):
     for key, leaf in (("APPDATA", "roaming"), ("LOCALAPPDATA", "local"),
                       ("WEBVIEW2_USER_DATA_FOLDER", "webview"), ("TEMP", "temp")):
         path = work / leaf
-        path.mkdir(parents=True)
+        path.mkdir(parents=True, exist_ok=reuse)
         env[key] = str(path)
     env["TMP"] = env["TEMP"]
     env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
@@ -122,8 +122,8 @@ def owned_window(desktop, pid):
 
 
 @contextmanager
-def private_process(exe, archive, work, versions, row):
-    env = environment(work)
+def private_process(exe, archive, work, versions, row, *, reuse=False):
+    env = environment(work, reuse=reuse)
     name = "QzSlim" + uuid.uuid4().hex
     # No DESKTOP_SWITCHDESKTOP access. Never move the driver's input thread.
     desktop = win32service.CreateDesktop(name, 0, 0x00ff, None)
@@ -160,7 +160,12 @@ def private_process(exe, archive, work, versions, row):
         for handle in (thread, process, job):
             if handle is not None:
                 handle.Close()
-        desktop.CloseDesktop()
+        # PyHDESK.CloseDesktop leaves the native handle in the wrapper on
+        # some pywin32 versions. A later finalizer could close a reused handle.
+        closer = ctypes.WinDLL("user32", use_last_error=True).CloseDesktop
+        closer.argtypes, closer.restype = (wt.HANDLE,), wt.BOOL
+        if not closer(desktop.Detach()):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def endpoint(profile, process):

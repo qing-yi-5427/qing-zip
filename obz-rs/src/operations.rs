@@ -49,6 +49,14 @@ pub fn vault_path() -> Result<PathBuf, String> {
     services::Vault::default_path()
 }
 
+/// Project only the root representatives and optional selected item. The engine
+/// revalidates the complete inventory independently when extracting.
+pub fn projected_extraction_location(
+    path: &str, smart: bool, roots: &[(String, bool)], member: Option<&str>,
+) -> Result<String, String> {
+    crate::smart_extract::projected_location(path, smart, roots, member)
+}
+
 pub fn list_archive(path:&str,opts:&EngineOptions)->Result<Vec<engine::Entry>,String>{
     let result=list_archive_once(path,opts);
     #[cfg(windows)]
@@ -263,12 +271,18 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         if let Some(options)=with_name_codepage(&r.path,&r.options) { r.options=options; }
     }
     let explain_volumes=(r.operation == "extract" && r.smart).then(|| r.path.clone());
+    let outcomes = if r.operation == "extract" && matches!(r.options.overwrite.as_str(), "rename" | "skip") {
+        let outcomes = std::sync::Arc::new(engine::ExtractionOutcomes::default());
+        r.options.extraction_outcomes = Some(outcomes.clone());
+        Some(outcomes)
+    } else { None };
     let mut result=execute_json(r, restricted).map_err(|error| match &explain_volumes {
         Some(path) => crate::volume_set::explain(path, error),
         None => error,
     })?;
     #[cfg(windows)]
     if let Some(report)=atime{let report=report.lock().unwrap_or_else(|e|e.into_inner());result["input_atime"]=serde_json::to_value(&*report).map_err(|e|e.to_string())?;result["input_atime"]["summary"]=report.summary().into();}
+    if let Some(outcomes) = outcomes { outcomes.append_to(&mut result); }
     Ok(OperationResponse::Json(result))
 }
 
@@ -333,6 +347,9 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             if let Some(reviewed) = &r.options.reviewed_conflicts {
                 let current = engine::operation_preview::conflicts(&r.path, &r.dest, r.smart, &r.options)?;
                 if &current.revision != reviewed { return Err(engine::operation_preview::STALE_CONFLICTS.into()); }
+                if r.options.overwrite == "overwrite" {
+                    r.options.verified_replacements = Some(std::sync::Arc::new(current.replacements));
+                }
                 r.options.publication_conflicts = Some(current.destination_revision);
             }
             if r.dest.is_empty() { return Err("extraction destination required".into()); }
@@ -347,7 +364,8 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
                         .and_then(|path| crate::engine_stream::pin(&path).ok())
                         .filter(|pin| engine::standalone_7z_source(pin).unwrap_or(false))
                 } else { None };
-                let (files, layout) = if (seven_zip.is_some() || archive.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("rar")))
+                let (files, layout) = if (seven_zip.is_some() || (!r.options.selected.is_empty() && engine::compound_tar(&r.path))
+                    || archive.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip") || extension.eq_ignore_ascii_case("rar")))
                     && archive.is_file()
                     && (restricted || crate::installer::recognize(&r.path)?.is_none())
                 {
@@ -378,6 +396,9 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             if r.options.preserve_input_atime && !matches!(format,"zip"|"7z"|"sfx"){return Err("此格式尚未覆盖输入访问时间保护，未创建输出".into());}
             engine::compression_times::validate(format, &r.options)?;
             engine::compression_parameters::switches(format, &r.options)?;
+            if matches!(format, "lzh"|"iso") && !r.options.input_aliases.is_empty() {
+                return Err("此格式不能修改包内名称，请选择分别压缩。".into());
+            }
             if format=="lzh" {return Ok(json!({"outputs":crate::legacy::create_lzh(&r.path,&r.inputs,&r.options)?}));}
             if format=="iso" {
                 let cancel=r.options.control.as_ref().map(|c|c.cancelled.clone()).unwrap_or_default();

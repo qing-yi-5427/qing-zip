@@ -263,3 +263,23 @@ test('the file picker opens once and can be reused while a stopped inspection st
  finishInspection({route:'deep',path:file});
  await Promise.all([first,next]);
 });
+
+test('large home drops limit concurrent probes and keep order across a second drop',async()=>{
+ const paths=['C:/one','C:/two','C:/three','C:/four','C:/five','C:/six','C:/seven'];
+ const {calls,context}=fixture({});
+ const finish=new Map(),probed=[];
+ context.invoke=(_command,{path})=>new Promise(resolve=>{
+   probed.push(path);
+   finish.set(path,()=>resolve({route:'review',compression_source:'file',path}));
+ });
+ const pending=context.routeHomeArchives(paths.slice(0,5));
+ await context.routeHomeArchives(paths.slice(4));
+ assert.deepEqual(probed,paths.slice(0,3));
+ for(const start of [0,3,6]){
+   for(const path of paths.slice(start,start+3).reverse())finish.get(path)();
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.deepEqual(probed,paths.slice(0,start+6));
+ }
+ await pending;
+ assert.deepEqual(calls,[['compression',paths]]);
+});

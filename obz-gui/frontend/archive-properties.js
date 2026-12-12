@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const missing = '未提供';
-  const normalize = name => String(name).replaceAll('\\', '/');
+  const normalize = name => String(name).replaceAll('\\', '/').replace(/^(?:\.\/)+/, '');
   function bytes(value) {
     return Number.isSafeInteger(value) && value >= 0
       ? `${value.toLocaleString('zh-CN')} 字节` : '大小超出精确显示范围';
@@ -11,8 +11,9 @@
     const one = names.length === 1 ? entries.find(e => normalize(e.name) === names[0]) : null;
     const rows = [['压缩包路径', archive]];
     if (one && !one.is_dir) {
+      const columns = typeof module === 'object' && module.exports ? require('./archive-columns.js') : root.ArchiveColumns;
       rows.push(['包内路径', one.name], ['大小', one.size_known === false ? '未知' : bytes(one.size)],
-        ['压缩后大小', one.packed_size > 0 || (one.size_known !== false && one.size === 0) ? bytes(one.packed_size) : missing],
+        ['压缩后大小', columns.packedLabel(one,bytes)],
         ['压缩方法', one.method || missing], ['CRC', one.crc || missing],
         ['加密', one.encrypted ? '是' : '否'], ['修改时间', one.modified || missing],
         ['创建时间', one.created || missing], ['访问时间', one.accessed || missing],

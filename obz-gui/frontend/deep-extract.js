@@ -6,7 +6,7 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
  const sessionOptions=new Map();
  const button=(label,action,extra='',variant='')=>`<button type="button" class="qa-button ${variant}" data-deep-action="${action}" ${extra}>${label}</button>`;
  function passwordMarkup(id,text,label='密码'){
-  return `<div id="${id}-reveal" class="qa-actions oa-extract-password" hidden>${button(text,'enter-password',`data-password-input="${id}" aria-controls="${id}"`,'quiet')}</div><label class="qa-field" hidden>${label}<input id="${id}" type="password" autocomplete="off" data-password-book disabled></label>`;
+  return `<div id="${id}-reveal" class="qa-actions oa-extract-password" hidden>${button(text,'enter-password',`data-password-input="${id}" aria-controls="${id}"`,'quiet')}</div><label class="qa-field" hidden>${label}<input id="${id}" type="password" autocomplete="off" data-password-book disabled></label>${passwordBook?.saveOption?.(id==='qa-extract-password'?'oa-save-password':'oa-deep-save-password')||''}`;
  }
  function showPasswordField(input){
   input.disabled=false;
@@ -94,7 +94,7 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
    <details class="oa-extract-advanced"><summary>更多解压选项</summary>
     <label class="oa-switch-row"><span>完成后打开目标文件夹</span><input id="oa-deep-open-after" class="oa-switch" role="switch" type="checkbox" ${s.openAfter?'checked':''}></label>
     <label class="oa-switch-row"><span>完成后关闭窗口</span><input id="oa-deep-close-after" class="oa-switch" role="switch" type="checkbox" ${s.closeAfter?'checked':''}></label>
-    <label class="qa-check"><input id="oa-deep-remember" type="checkbox" checked>记住解压选项</label>
+    <label class="qa-check"><input id="oa-deep-remember" type="checkbox" checked>记住解压选项（不含替换授权和密码）</label>
     <p class="qa-sub">按内容识别压缩包。Office、APK、JAR、EPUB 等容器保持完整。</p>
    </details>
    ${limitsMarkup()}
@@ -292,12 +292,13 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
   const limits=settings(),deep={...limits,dedicated_output:true};
   const smart=$('oa-deep-smart').checked,input=$('oa-deep-password'),password=input.disabled?null:input.value||null;
   const openAfter=$('oa-deep-open-after').checked,closeAfter=$('oa-deep-close-after').checked;
-  if($('oa-deep-remember').checked){
-   Object.assign(s,{deepLimits:limits,sameFolder:smart,overwrite,openAfter,closeAfter});
+  const remember=$('oa-deep-remember').checked,rememberPassword=$('oa-deep-save-password')?.checked;
+  input.value='';
+  const result=await run({operation:'deep-extract',inputs,dest,smart,deep,options:{overwrite,password}},'批量深度解压',{recycleAfter,rememberPassword});
+  if(remember&&result?.finished&&!result.partial&&!result.cancelled){
+   Object.assign(s,{deepLimits:limits,sameFolder:smart,overwrite:overwrite==='overwrite'?'error':overwrite,openAfter,closeAfter});
    appearance();
   }
-  input.value='';
-  const result=await run({operation:'deep-extract',inputs,dest,smart,deep,options:{overwrite,password}},'批量深度解压',{recycleAfter});
   await finish(result,{openAfter,closeAfter,limits,overwrite});
  }
  async function resumeSession(skip){
@@ -305,7 +306,7 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
   const overwrite=$('oa-deep-conflict').value,password=input?.value||null,limits=node?settings():null;
   if(input)input.value='';
   const result=await run({operation:'deep-resume',deep_session:id,deep_node:node?Number(node.value):null,deep_skip:skip,
-   ...(limits?{deep:limits}:{}),options:{password,overwrite}},'继续深度解压');
+   ...(limits?{deep:limits}:{}),options:{password,overwrite}},'继续深度解压',{rememberPassword:$('oa-deep-save-password')?.checked});
   await finish(result,limits?{limits,overwrite}:{overwrite});
  }
  root.addEventListener('click',async e=>{

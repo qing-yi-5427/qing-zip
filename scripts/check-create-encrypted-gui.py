@@ -126,7 +126,7 @@ def run(exe, reference, root, out, scenario):
             page.locator('#oa-password-button').click()
             fill_password(page, '#qa-new-password', secret)
             fill_password(page, '#oa-password-again', secret)
-            masks = [page.locator('#qa-inputs:visible'), page.locator('#qa-save:visible'),
+            masks = [page.locator('#qa-inputs:visible'), page.locator('#qa-save:visible'), page.locator('#oa-save-folder:visible'),
                      page.locator('input[type=password]:visible')]
             if scenario == '7z':
                 page.locator('#qa-format').select_option('tar')

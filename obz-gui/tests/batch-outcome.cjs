@@ -399,3 +399,33 @@ test('non-replacement extraction and batch tests continue without an overwrite p
     assert.equal(current.calls[0].operation,operation);
   }
 });
+
+test('ordinary batch progress counts both failed attempts before the third operation',async()=>{
+ const {context,plan}=scenario([]);
+ const values=[];
+ context.run=async(_request,_label,{batch,onStart})=>{
+  values.push({...batch});
+  onStart({status:'failed',error:'bad archive'});
+  throw Error('bad archive');
+ };
+ await context.runBatch(plan);
+ const last=values.at(-1);
+ assert.deepEqual([last.done,last.failed,last.total],[2,2,3]);
+ assert.equal(require('../frontend/progress.js').value({status:'running',overall:{...last,active:50}}),83);
+});
+test('retry only failed entries with the original destination and without persisting passwords',async()=>{
+ const f=scenario([{status:'complete'},{status:'failed',error:'password required'},{status:'complete'},{status:'complete'}]);
+ await f.context.runBatch(f.plan);
+ const field={value:'sample-test-key'};
+ f.context.conflicts=value=>value;
+ f.context.$=id=>id==='oa-batch-key-0'?field:id==='oa-batch-retry-policy'?{value:'rename'}:null;
+ f.context.showFailedBatch();
+ await f.context.retryFailedBatch();
+ assert.equal(f.calls.length,4);
+ assert.equal(f.calls[3].path,'b.zip');
+ assert.equal(f.calls[3].dest,f.calls[1].dest);
+ assert.equal(f.calls[3].options.password,'sample-test-key');
+ assert.equal(f.calls[3].options.overwrite,'rename');
+ assert.equal(field.value,'');
+ assert.ok(!JSON.stringify(f.s.batchResult).includes('sample-test-key'));
+});

@@ -88,7 +88,10 @@ test('the password book lets users disable automatic saving across windows', () 
     '[data-book-status]':{},
   };
   book.mountPage({querySelector: selector => elements[selector]});
-  assert.equal(toggle.checked,true);
+  assert.equal(toggle.checked,false);
+  toggle.checked = true;
+  toggle.onchange();
+  assert.equal(otherWindow.automaticSavingEnabled(),true);
   toggle.checked = false;
   toggle.onchange();
   assert.equal(otherWindow.automaticSavingEnabled(),false);

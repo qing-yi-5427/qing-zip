@@ -387,7 +387,7 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
     for (e, source) in chosen {
         check(opts)?;
         let Some(target) =
-            engine::choose_target(dest.join(engine::validate_name(&e.name)?), &opts.overwrite)?
+            engine::choose_target(dest.join(engine::validate_name(&e.name)?), &e.name, opts)?
         else {
             continue;
         };
@@ -403,7 +403,7 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
         check(opts)?;
         engine::no_links(&target)?;
         crate::motw::apply_to_file(temp.as_file(), opts.zone_identifier.as_ref())?;
-        if opts.overwrite == "overwrite" {
+        if engine::replace_target(&target, opts)? {
             temp.persist(target).map_err(|e| e.error.to_string())?;
         } else {
             temp.persist_noclobber(target)

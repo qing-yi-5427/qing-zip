@@ -5,7 +5,7 @@ use std::path::Path;
 pub fn track_extraction(request: &mut Request) {
     if (request.operation == "extract"
         && (request.options.password.is_some() || request.password_id.is_some()))
-        || request.operation == "deep-extract"
+        || matches!(request.operation.as_str(), "deep-extract" | "deep-resume")
     {
         request.options.extraction_password_use = Some(Default::default());
     }

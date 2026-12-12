@@ -25,32 +25,80 @@ pub(crate) struct Layout {
 }
 
 pub(crate) fn layout(archive: &str, base: &str, entries: &[Entry], opts: &EngineOptions) -> Result<Layout, String> {
-    let stem=archive_name(archive)?;
-    let folder=crate::extract::relative_path(&stem)?;
-    let mut already_wrapped=true;
     let selection = engine::Selection::new(&opts.selected);
-    let mut matched=false;
-    let mut wrapper = None;
+    let mut roots = Roots::new(archive)?;
     for entry in entries {
-        let safe=engine::validate_name(&entry.name)?;
-        if !selection.contains_entry(entry) { continue; }
-        matched=true;
-        let mut parts=safe.components();
-        let top = parts.next().ok_or("invalid archive entry")?.as_os_str();
-        // An implicit directory (only child entries) counts as a top-level folder too.
-        if !top.to_string_lossy().eq_ignore_ascii_case(&stem) || (!entry.is_dir && parts.next().is_none()) {
-            already_wrapped = false;
-        } else if wrapper.is_none() {
-            wrapper = Some(top.to_os_string());
+        let safe = engine::validate_name(&entry.name)?;
+        if selection.contains_entry(entry) {
+            roots.include(&safe, entry.is_dir)?;
         }
     }
-    if !matched && !opts.selected.is_empty() { return Err("selected archive entries were not found".into()); }
-    already_wrapped &= matched;
-    let base = PathBuf::from(base);
-    let retained_directory = wrapper.filter(|_| already_wrapped)
-        .map(|wrapper| base.join(wrapper).to_string_lossy().into_owned());
-    let directory = if already_wrapped { base } else { base.join(folder) };
-    Ok(Layout { directory: directory.to_string_lossy().into_owned(), retained_directory })
+    if !roots.matched && !opts.selected.is_empty() {
+        return Err("selected archive entries were not found".into());
+    }
+    Ok(roots.finish(base))
+}
+
+// Both the UI projection and publication use this rule. A root-level file or
+// two distinct top-level names are enough to disprove a common wrapper.
+struct Roots {
+    stem: String,
+    folder: PathBuf,
+    matched: bool,
+    wrapped: bool,
+    wrapper: Option<std::ffi::OsString>,
+}
+
+impl Roots {
+    fn new(archive: &str) -> Result<Self, String> {
+        let stem = archive_name(archive)?;
+        let folder = crate::extract::relative_path(&stem)?;
+        Ok(Self { stem, folder, matched: false, wrapped: true, wrapper: None })
+    }
+
+    fn include(&mut self, safe: &Path, directory: bool) -> Result<(), String> {
+        self.matched = true;
+        let mut parts = safe.components();
+        let top = parts.next().ok_or("invalid archive entry")?.as_os_str();
+        if !top.to_string_lossy().eq_ignore_ascii_case(&self.stem) || (!directory && parts.next().is_none()) {
+            self.wrapped = false;
+        } else if self.wrapper.is_none() {
+            self.wrapper = Some(top.to_os_string());
+        }
+        Ok(())
+    }
+
+    fn finish(self, base: &str) -> Layout {
+        let base = PathBuf::from(base);
+        let retained = self.wrapped && self.matched;
+        let retained_directory = self.wrapper.filter(|_| retained)
+            .map(|wrapper| base.join(wrapper).to_string_lossy().into_owned());
+        let directory = if retained { base } else { base.join(self.folder) };
+        Layout { directory: directory.to_string_lossy().into_owned(), retained_directory }
+    }
+}
+
+pub(crate) fn projected_location(
+    archive: &str, smart: bool, representatives: &[(String, bool)], member: Option<&str>,
+) -> Result<String, String> {
+    let mut relative = PathBuf::new();
+    if smart {
+        let mut roots = Roots::new(archive)?;
+        for (name, dir) in representatives {
+            roots.include(&engine::validate_name(name)?, *dir)?;
+        }
+        let plan = roots.finish("");
+        relative = PathBuf::from(plan.directory);
+        if member.is_none() {
+            if let Some(wrapper) = plan.retained_directory {
+                return Ok(wrapper);
+            }
+        }
+    }
+    if let Some(name) = member {
+        relative.push(engine::validate_name(name)?);
+    }
+    Ok(relative.to_string_lossy().into_owned())
 }
 
 pub fn destination(archive: &str, base: &str, entries: &[Entry], opts: &EngineOptions) -> Result<String, String> {
@@ -123,4 +171,14 @@ mod tests {
         }
     }
 
+}
+
+#[test]
+fn projected_paths_use_publication_names_and_retained_roots() {
+    let names = vec![("./book/a?.txt".into(), false)];
+    assert_eq!(projected_location("book.tar.zst", true, &names, None).unwrap(), "book");
+    assert_eq!(PathBuf::from(projected_location("book.tar.zst", true, &names, Some("./book/a?.txt")).unwrap()),
+               Path::new("book").join("a_.txt"));
+    assert_eq!(PathBuf::from(projected_location("other.zip", true, &names, Some("book/")).unwrap()),
+               Path::new("other").join("book"));
 }

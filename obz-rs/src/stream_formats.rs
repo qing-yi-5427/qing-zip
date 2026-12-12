@@ -467,7 +467,7 @@ fn extract_inner(path: &str, dest: &str, opts: &EngineOptions, verify_unselected
                 fs::create_dir_all(target).map_err(|e| e.to_string())?;
                 continue;
             }
-            let Some(target) = engine::choose_target(target, &opts.overwrite)? else {
+            let Some(target) = engine::choose_target(target, &item.entry.name, opts)? else {
                 continue;
             };
             let parent = target.parent().ok_or("missing parent")?;
@@ -488,7 +488,7 @@ fn extract_inner(path: &str, dest: &str, opts: &EngineOptions, verify_unselected
             }
             engine::no_links(&target)?;
             crate::motw::apply_to_file(temp.as_file(), opts.zone_identifier.as_ref())?;
-            if opts.overwrite == "overwrite" {
+            if engine::replace_target(&target, opts)? {
                 temp.persist(target).map_err(|e| e.error.to_string())?;
             } else {
                 temp.persist_noclobber(target)

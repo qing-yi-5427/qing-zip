@@ -30,15 +30,141 @@ pub(super) fn has_ustar_header(mut file: &File) -> Result<bool, String> {
         && tar::Header::from_byte_slice(&block).cksum().is_ok_and(|value| value == checksum))
 }
 
-#[derive(Clone, Copy)]
+// Size fields are advisory only. Gzip stores its final member size modulo 2^32,
+// and concatenated streams can have more data than any individual frame.
+fn inner_size_hint(mut file: &File, codec: &str) -> Option<u64> {
+    file.rewind().ok()?;
+    let mut head = [0; 18];
+    file.read_exact(&mut head).ok()?;
+    match codec {
+        "gzip" if head.starts_with(&[0x1f, 0x8b, 8]) => {
+            file.seek(SeekFrom::End(-4)).ok()?;
+            let mut tail = [0; 4];
+            file.read_exact(&mut tail).ok()?;
+            Some(u64::from(u32::from_le_bytes(tail)))
+        }
+        "zstd" if head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) => {
+            let descriptor = head[4];
+            let single = descriptor & 0x20 != 0;
+            let start = 5 + usize::from(!single) + [0, 1, 2, 4][(descriptor & 3) as usize];
+            let width = [usize::from(single), 2, 4, 8][(descriptor >> 6) as usize];
+            if width == 0 { return None; }
+            let mut bytes = [0; 8];
+            bytes[..width].copy_from_slice(head.get(start..start + width)?);
+            Some(u64::from_le_bytes(bytes) + if width == 2 { 256 } else { 0 })
+        }
+        "lzma" => Some(u64::from_le_bytes(head[5..13].try_into().ok()?)).filter(|n| *n != u64::MAX),
+        _ => None,
+    }
+}
+
+pub(super) fn fallback_notice(file: &File, codec: &str, root: &Path) -> String {
+    let parent = root.parent().unwrap_or(root);
+    #[cfg(windows)]
+    let available = available_stage_space(parent);
+    #[cfg(not(windows))]
+    let available = None;
+    let format = |n: u64| format!("{} MiB", n.div_ceil(1024 * 1024));
+    let need = inner_size_hint(file, codec).filter(|&size| size != 0)
+        .map(|n| format!("预计至少 {}", format(n))).unwrap_or_else(|| "所需空间未知".into());
+    let free = available.map(|n| format!("{} MiB", n / (1024 * 1024))).unwrap_or_else(|| "未知".into());
+    format!("需暂存完整 TAR · {} · {need} · 可用空间 {free}", parent.display())
+}
+
 pub(super) enum Request<'a> {
     List,
     Test,
     Preview(&'a Path, u64),
+    Batch(&'a mut Batch),
+    Selected(&'a Selection<'a>, &'a Path, &'a mut CheckedDirectories),
 }
 pub(super) struct Listing {
     pub(super) entries: Vec<Entry>,
     pub(super) bytes: Option<Vec<u8>>,
+}
+
+/// Keep only selected files in the same protected stage used by the ordinary
+/// publisher. Drop descendant handles before removing the stage, including on
+/// fallback when a late PAX record requires the compatibility decoder.
+pub(super) struct Projection {
+    pub entries: Vec<Entry>,
+    pub guards: CheckedDirectories,
+    pub stage: StagingDir,
+    pub parents: CheckedDirectories,
+}
+
+pub(super) fn project(path: &str, opts: &EngineOptions) -> Result<Option<Projection>, String> {
+    if opts.codepage.is_some() || crate::machine_policy::scope().restricted() {
+        return Ok(None);
+    }
+    let selection = Selection::new(&opts.selected);
+    let mut parents = CheckedDirectories::default();
+    let stage = new_fallback_stage(&std::env::temp_dir(), &mut parents)?;
+    let mut guards = stage.guards(None)?;
+    guards.check(stage.path())?;
+    let request = Request::Selected(&selection, stage.path(), &mut guards);
+    let Some(listing) = scan(path, opts, request)? else { return Ok(None); };
+    Ok(Some(Projection { entries: listing.entries, guards, stage, parents }))
+}
+
+// Up to eight desktop thumbnails share one scan. Spill only requested,
+// individually bounded data beyond 16 MiB into a delete-on-close file.
+const PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) struct Batch {
+    offsets: HashMap<PathBuf, Option<(u64, u64)>>,
+    data: tempfile::SpooledTempFile,
+}
+impl Batch {
+    fn collect(&mut self, path: &Path, size: u64, source: &mut impl Read) -> Result<(), String> {
+        let Some(slot) = self.offsets.get_mut(path) else { return Ok(()) };
+        if slot.is_some() { return Err("duplicate TAR preview member".into()); }
+        let start = self.data.stream_position().map_err(|e| e.to_string())?;
+        let amount = size.min(PREVIEW_BYTES);
+        let read = std::io::copy(&mut source.take(amount), &mut self.data).map_err(|e| e.to_string())?;
+        if read != amount { return Err("TAR preview size mismatch".into()); }
+        *slot = Some((start, size));
+        Ok(())
+    }
+    fn read(&mut self, name: &str, limit: u64, prefix: bool) -> Result<(Vec<u8>, bool), String> {
+        if limit == 0 || limit > PREVIEW_BYTES { return Err("invalid archive preview limit".into()); }
+        let (start, size) = self.offsets.get(&validate_name(name)?).copied().flatten()
+            .ok_or("preview entry not found")?;
+        if size > limit && !prefix { return Err(format!("preview exceeds {limit} byte limit")); }
+        let mut bytes = vec![0; size.min(limit) as usize];
+        self.data.seek(SeekFrom::Start(start)).and_then(|_| self.data.read_exact(&mut bytes))
+            .map_err(|e| e.to_string())?;
+        Ok((bytes, size > limit))
+    }
+}
+
+pub(super) fn with_preview_batch<T>(
+    path: &str, names: &[&str], opts: &EngineOptions,
+    read: impl FnOnce(&mut dyn FnMut(&str, u64, bool) -> Result<(Vec<u8>, bool), String>) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    if names.is_empty() || names.len() > 8 { return Ok(None); }
+    let policy = crate::machine_policy::scope();
+    let _source = crate::engine_stream::pin(&absolute(path)?)?;
+    let mut batch = Batch {
+        offsets: names.iter().filter_map(|name| validate_name(name).ok().map(|path| (path, None))).collect(),
+        data: tempfile::spooled_tempfile(16 * 1024 * 1024),
+    };
+    if scan(path, opts, Request::Batch(&mut batch))?.is_none() {
+        // A late extension can change payload interpretation. Discard every
+        // tentative byte, then share a single verified, seekable inner TAR.
+        drop(batch);
+        let (_temp, inner) = unpack_tar(path, opts)?;
+        return super::with_preview_batch(&inner, names, opts, read);
+    }
+    let ctl = control(opts);
+    ctl.check()?;
+    policy.validate_output()?;
+    let result = read(&mut |name, limit, prefix| {
+        ctl.check()?;
+        batch.read(name, limit, prefix)
+    })?;
+    ctl.check()?;
+    policy.validate_output()?;
+    Ok(Some(result))
 }
 
 pub(super) fn scan(path: &str, opts: &EngineOptions, request: Request<'_>) -> Result<Option<Listing>, String> {
@@ -97,7 +223,8 @@ pub(super) fn create_stream(
         Err(error) if error.kind() == std::io::ErrorKind::Unsupported => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    let paths = input_paths(inputs)?;
+    let paths = if opts.input_aliases.is_empty() { input_paths(inputs)? }
+        else { projected_roots(inputs, &opts.input_aliases)? };
     let ctl = control(opts);
     ctl.check()?;
     no_links(output)?;
@@ -120,7 +247,7 @@ pub(super) fn create_stream(
         if let Some(hook) = hook.borrow_mut().take() { hook(); }
     });
     thread::scope(|scope| -> Result<(), String> {
-        let encoder = scope.spawn(move || tar_paths::encode_tar_output(&paths, opts, writer));
+        let encoder = scope.spawn(move || tar_paths::encode_tar_output(&paths, opts, writer, parent));
         let compressed = run_program_log_with_directory(
             executable()?, &compressor, None, opts, None, false, false, None, Some(reader), EngineLifetime::Ordinary,
         ).and_then(|(log, _)| read_engine_output(log));
@@ -137,97 +264,163 @@ pub(super) fn create_stream(
     Ok(Some(outputs))
 }
 
-struct Counted<R> {
+struct Counted<'a, R> {
     inner: R,
     bytes: u64,
+    ctl: &'a JobControl,
 }
-impl<R: Read> Read for Counted<R> {
+impl<R: Read> Read for Counted<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.ctl.check().map_err(std::io::Error::other)?;
         let count = self.inner.read(buf)?;
         self.bytes = self.bytes.checked_add(count as u64).ok_or(std::io::ErrorKind::InvalidData)?;
         Ok(count)
     }
 }
 
-fn scan_stream(reader: impl Read, ctl: &JobControl, request: Request<'_>) -> Result<Option<Listing>, String> {
-    let mut archive = tar::Archive::new(Counted { inner: reader, bytes: 0 });
+#[derive(Default)]
+struct LocalPax {
+    path: Option<Vec<u8>>,
+    modified: Option<String>,
+    accessed: Option<String>,
+    changed: Option<String>,
+}
+
+// Parse a bounded POSIX decimal timestamp without rounding fractional seconds
+// via floating point. Unsupported precision stays with the compatible reader.
+fn pax_time(value: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(value).ok()?;
+    let (whole, fraction) = match text.split_once('.') {
+        Some((_, "")) => return None,
+        Some(pair) => pair,
+        None => (text, ""),
+    };
+    if fraction.len() > 9 || !fraction.bytes().all(|c| c.is_ascii_digit()) { return None; }
+    let mut seconds = whole.parse::<i64>().ok()?;
+    let mut nanos = fraction.bytes().fold(0u32, |v, c| v * 10 + u32::from(c - b'0'))
+        * 10u32.pow(9 - fraction.len() as u32);
+    if whole.starts_with('-') && nanos != 0 {
+        seconds = seconds.checked_sub(1)?;
+        nanos = 1_000_000_000 - nanos;
+    }
+    Some(chrono::DateTime::from_timestamp(seconds, nanos)?
+        .format("%Y-%m-%d %H:%M:%S%.fZ").to_string())
+}
+
+fn parse_local_pax(data: &[u8]) -> Option<LocalPax> {
+    // PaxExtensions ends on a blank line. Never silently ignore trailing
+    // extension records, such as a size override or sparse-file map.
+    if !data.ends_with(b"\n") || data.starts_with(b"\n") || data.windows(2).any(|s| s == b"\n\n") {
+        return None;
+    }
+    let mut pax = LocalPax::default();
+    for field in tar::PaxExtensions::new(data) {
+        let field = field.ok()?;
+        let value = field.value_bytes();
+        match field.key_bytes() {
+            b"path" if pax.path.is_none() => pax.path = Some(value.to_vec()),
+            b"mtime" if pax.modified.is_none() => pax.modified = Some(pax_time(value)?),
+            b"atime" if pax.accessed.is_none() => pax.accessed = Some(pax_time(value)?),
+            // POSIX ctime describes a metadata change, not creation.
+            b"ctime" if pax.changed.is_none() => pax.changed = Some(pax_time(value)?),
+            _ => return None,
+        }
+    }
+    Some(pax)
+}
+
+fn scan_stream(reader: impl Read, ctl: &JobControl, mut request: Request<'_>) -> Result<Option<Listing>, String> {
+    let mut archive = tar::Archive::new(Counted { inner: reader, bytes: 0, ctl });
     let mut payload_end = 0u64;
     let mut entries = Vec::new();
     let mut bytes = None;
     let mut metadata_bytes = 0usize;
     let mut seen = HashSet::new();
-    // Only a bounded, single PAX path may be interpreted here. Unknown keys,
-    // sparse records and legacy encodings use the format-aware engine.
-    let mut next_path: Option<Vec<u8>> = None;
+    let mut pending = None;
     for item in archive.entries().map_err(|error| error.to_string())?.raw(true) {
         ctl.check()?;
         let mut item = item.map_err(|error| format!("invalid TAR: {error}"))?;
         let header = item.header();
         let kind = header.entry_type();
         if kind.is_pax_local_extensions() {
-            if next_path.is_some() || item.size() > 128 * 1024 { return Ok(None); }
-            let Some(mut fields) = item.pax_extensions().map_err(|error| error.to_string())? else { return Ok(None); };
-            let (Some(Ok(field)), None) = (fields.next(), fields.next()) else { return Ok(None); };
-            if field.key_bytes() != b"path" { return Ok(None); }
-            next_path = Some(field.value_bytes().to_vec());
+            if pending.is_some() || item.size() > 128 * 1024 { return Ok(None); }
+            let mut data = vec![0; item.size() as usize];
+            item.read_exact(&mut data).map_err(|e| e.to_string())?;
+            pending = parse_local_pax(&data);
+            if pending.is_none() { return Ok(None); }
             continue;
         }
-        let path = next_path.take().map(std::borrow::Cow::Owned).unwrap_or_else(|| item.path_bytes());
+        let pax = pending.take().unwrap_or_default();
+        let path = pax.path.map(std::borrow::Cow::Owned).unwrap_or_else(|| item.path_bytes());
         let Ok(name) = std::str::from_utf8(&path) else { return Ok(None) };
         let size = item.size();
         if !(kind.is_file() || (kind.is_dir() && size == 0))
-            || name.is_empty() || name.starts_with("./")
+            || name.is_empty() || (kind.is_file() && name.ends_with('/'))
         {
             return Ok(None);
         }
         if name.contains(['\\', '\r', '\n', '\0']) {
             return Ok(None);
         }
+        let padded = (size.checked_add(511).ok_or("invalid TAR member size")? / 512) * 512;
+        payload_end = item.raw_file_position().checked_add(padded).ok_or("invalid TAR member position")?;
         let name = name.trim_end_matches('/');
+        if kind.is_dir() && name == "." { continue; }
         let relative = validate_name(name)?;
         let name = if cfg!(windows) { name.replace('/', "\\") } else { name.to_owned() };
         validate_listing_member(&name, kind.is_dir(), "", &mut seen)?;
-        let packed_size = (size.checked_add(511).ok_or("invalid TAR member size")? / 512) * 512;
-        payload_end = item.raw_file_position().checked_add(packed_size).ok_or("invalid TAR member position")?;
         // Include the inventory's allocations and the later tree-validation
         // keys when deciding how much metadata can be retained.
         metadata_bytes = metadata_bytes.saturating_add(384 + name.len().saturating_mul(4));
         if metadata_bytes > 128 * 1024 * 1024 {
             return Err("压缩 TAR 目录超过 128 MiB 元数据预算，请拆成较小的归档".into());
         }
-        let modified = header.mtime().ok().and_then(|mtime| i64::try_from(mtime).ok())
+        let modified = pax.modified.or_else(|| header.mtime().ok().and_then(|mtime| i64::try_from(mtime).ok())
             .and_then(|mtime| chrono::DateTime::from_timestamp(mtime, 0))
-            .map(|mtime| mtime.format("%Y-%m-%d %H:%M:%SZ").to_string()).unwrap_or_default();
-        entries.push(Entry {
+            .map(|mtime| mtime.format("%Y-%m-%d %H:%M:%SZ").to_string())).unwrap_or_default();
+        let entry = Entry {
             name,
             size,
             size_known: true,
             is_dir: kind.is_dir(),
-            packed_size,
+            packed_size: 0,
             encrypted: false,
             created: String::new(),
-            accessed: String::new(),
+            accessed: pax.accessed.unwrap_or_default(),
             modified,
             crc: String::new(),
             method: String::new(),
             comment: String::new(),
             attributes: String::new(),
-        });
-        if let Request::Preview(path, limit) = request {
-            if kind.is_file() && relative == path {
-                if size > limit {
+        };
+        match &mut request {
+            Request::Preview(path, limit) if kind.is_file() && relative == *path => {
+                if size > *limit {
                     return Err(format!("preview exceeds {limit} byte limit"));
                 }
                 let mut content = Vec::with_capacity(size as usize);
-                (&mut item).take(limit + 1).read_to_end(&mut content).map_err(|error| error.to_string())?;
+                (&mut item).take(*limit + 1).read_to_end(&mut content).map_err(|error| error.to_string())?;
                 if content.len() as u64 != size {
                     return Err("TAR preview size mismatch".into());
                 }
                 bytes = Some(content);
             }
+            Request::Batch(batch) if kind.is_file() => batch.collect(&relative, size, &mut item)?,
+            Request::Selected(selection, root, guards) if selection.contains_entry(&entry) => {
+                let target = root.join(&relative);
+                if entry.is_dir {
+                    guards.create_dirs(&target)?;
+                } else {
+                    let mut output = create_staged_output(&target, guards)?;
+                    let count = std::io::copy(&mut item, &mut output).map_err(|e| e.to_string())?;
+                    if count != size { return Err("TAR selected member size mismatch".into()); }
+                }
+            }
+            _ => {}
         }
+        entries.push(entry);
     }
-    if next_path.is_some() { return Ok(None); }
+    if pending.is_some() { return Ok(None); }
     // Finish the compressed stream and require zero padding after TAR's end.
     // The decoder's exit code then checks the outer trailer and CRC.
     let mut raw = archive.into_inner();
@@ -269,6 +462,133 @@ mod tests {
             builder.append_data(&mut header, name, body).unwrap();
         }
         builder.into_inner().unwrap()
+    }
+
+    fn pax_fixture(extra: Option<(&str, &[u8])>) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (index, (name, data, kind)) in [
+            ("./", &b""[..], tar::EntryType::Directory),
+            ("./docs/first.txt", &b"hello"[..], tar::EntryType::Regular),
+            ("./ignore.bin", &vec![0x4a; 1024 * 1024][..], tar::EntryType::Regular),
+            ("./docs/empty/", &b""[..], tar::EntryType::Directory),
+        ].into_iter().enumerate() {
+            let mut fields = vec![
+                ("path", name.as_bytes()), ("mtime", b"1701000000.125"),
+                ("atime", b"1701000000.5"), ("ctime", b"1701000000"),
+            ];
+            if index == 2 { fields.extend(extra); }
+            builder.append_pax_extensions(fields).unwrap();
+            let mut header = tar::Header::new_ustar();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(1_000);
+            header.set_entry_type(kind);
+            builder.append_data(&mut header, format!("placeholder-{index}"), data).unwrap();
+        }
+        builder.into_inner().unwrap()
+    }
+
+    #[test]
+    fn selected_tar_retains_only_requested_files_and_checks_tail_before_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("docs.tar");
+        fs::write(&source, pax_fixture(None)).unwrap();
+        let opts = EngineOptions { selected: vec!["docs/".into()], ..Default::default() };
+        for codec in ["gzip", "zstd"] {
+            let raw = dir.path().join(if codec == "gzip" { "frame.gz" } else { "frame.zst" });
+            create(raw.to_str().unwrap(), &[source.display().to_string()], codec, &Default::default()).unwrap();
+            let archive = dir.path().join(if codec == "gzip" { "docs.tar.gz" } else { "docs.tar.zst" });
+            fs::rename(raw, &archive).unwrap();
+            let path = archive.to_str().unwrap();
+            {
+                let captured = project(path, &opts).unwrap().expect("PAX timestamp scan");
+                let staged = captured.stage.path();
+                assert_eq!(captured.entries.len(), 3);
+                assert_eq!(captured.entries[0].modified, "2023-11-26 12:00:00.125Z");
+                assert_eq!(fs::read(staged.join("docs/first.txt")).unwrap(), b"hello");
+                assert!(staged.join("docs/empty").is_dir());
+                assert!(!staged.join("ignore.bin").exists());
+            }
+            let output = dir.path().join(codec);
+            let (count, layout) = extract_smart_engine(path, output.to_str().unwrap(), &opts, false).unwrap();
+            assert_eq!(count, 1);
+            assert_eq!(Path::new(&layout.directory), output);
+            let first = output.join("docs/first.txt");
+            assert_eq!(fs::read(&first).unwrap(), b"hello");
+            assert_eq!(fs::metadata(&first).unwrap().modified().unwrap(),
+                std::time::UNIX_EPOCH + Duration::from_millis(1_701_000_000_125));
+            assert!(output.join("docs/empty").is_dir());
+            assert!(!output.join("ignore.bin").exists());
+            let bad = dir.path().join(format!("bad-{codec}"));
+            let mut corrupt = fs::read(&archive).unwrap();
+            corrupt.truncate(corrupt.len() - 3);
+            fs::write(archive.as_path(), corrupt).unwrap();
+            assert!(extract(path, bad.to_str().unwrap(), &opts).is_err());
+            assert!(!bad.exists());
+        }
+    }
+
+    #[test]
+    fn batch_reads_share_a_validated_tar_scan_and_reject_incomplete_streams() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("test.tar");
+        let archive = dir.path().join("test.tgz");
+        let path = archive.to_str().unwrap();
+        fs::write(&source, pax_fixture(None)).unwrap();
+        let opts = EngineOptions::default();
+        create(path, &[source.display().to_string()], "gzip", &opts).unwrap();
+        let names = ["docs/first.txt", "ignore.bin", "missing.txt"];
+        super::super::with_preview_batch(path, &names, &opts, |read| {
+            assert_eq!(read(names[0], 5, false)?.0, b"hello");
+            assert!(read(names[0], 4, false).is_err());
+            assert_eq!(read(names[1], 10, true)?, (vec![0x4a; 10], true));
+            assert!(read(names[2], 32, false).is_err());
+            Ok(())
+        }).unwrap().expect("compressed TAR batch");
+        let mut bytes = fs::read(&archive).unwrap();
+        bytes.truncate(bytes.len() - 4);
+        fs::write(&archive, bytes).unwrap();
+        assert!(super::super::with_preview_batch::<()>(path, &names, &opts, |_| panic!("invalid data published")).is_err());
+    }
+
+    #[test]
+    fn unknown_pax_fields_keep_compatibility_and_cancel_stops_reads() {
+        let ctl = JobControl::new();
+        for field in [("mtime", b"1".as_slice()), ("size", b"9"), ("custom", b"test")] {
+            assert!(scan_stream(&pax_fixture(Some(field))[..], &ctl, Request::List).unwrap().is_none());
+        }
+        assert_eq!(pax_time(b"-0.125").unwrap(), "1969-12-31 23:59:59.875Z");
+        assert!(pax_time(b"0.1234567891").is_none());
+        ctl.cancel();
+        assert!(scan_stream(&ordinary_tar()[..], &ctl, Request::List).is_err());
+    }
+
+    #[test]
+    fn late_pax_fallback_rechecks_the_archive_and_reports_shared_sizes() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("test.tar");
+        let archive = dir.path().join("test.tar.gz");
+        let path = archive.to_str().unwrap();
+        let data = pax_fixture(Some(("comment", b"preserve me")));
+        fs::write(&source, &data).unwrap();
+        create(path, &[source.display().to_string()], "gzip", &Default::default()).unwrap();
+        let opts = EngineOptions { selected: vec!["docs/first.txt".into()], ..Default::default() };
+        let file = File::open(&archive).unwrap();
+        assert_eq!(inner_size_hint(&file, "gzip"), Some(data.len() as u64));
+        let message = fallback_notice(&file, "gzip", dir.path());
+        assert!(message.contains("预计至少") && message.contains("可用空间"));
+        assert!(project(path, &opts).unwrap().is_none());
+        let entries = list(path, &opts).unwrap();
+        assert!(entries.iter().all(|e| e.packed_size == 0 && (e.is_dir || e.method == "TAR + gzip")));
+        super::super::with_preview_batch(path, &["docs/first.txt", "ignore.bin"], &opts, |read| {
+            assert_eq!(read("docs/first.txt", 5, false)?.0, b"hello");
+            assert!(read("ignore.bin", 128, false).is_err());
+            Ok(())
+        }).unwrap().expect("one compatibility decode for the entire batch");
+        let destination = dir.path().join("out");
+        assert_eq!(extract(path, destination.to_str().unwrap(), &opts).unwrap(), 1);
+        assert_eq!(fs::read(destination.join("docs/first.txt")).unwrap(), b"hello");
+        assert!(!destination.join("ignore.bin").exists());
     }
 
     #[test]
@@ -347,7 +667,8 @@ mod tests {
         fs::write(&source, ordinary_tar()).unwrap();
         let opts = EngineOptions::default();
         let tar_path = source.to_str().unwrap();
-        let reference = list_raw(tar_path, &opts).unwrap();
+        let mut reference = list_raw(tar_path, &opts).unwrap();
+        for entry in &mut reference { entry.packed_size = 0; }
         let target = validate_name("docs/note.txt").unwrap();
         for (codec, extension) in [("gzip", "gz"), ("bzip2", "bz2"), ("xz", "xz")] {
             let archive = temporary.path().join(format!("data.tar.{extension}"));
@@ -355,7 +676,11 @@ mod tests {
             create(path, &[tar_path.to_owned()], codec, &opts).unwrap();
             let typed = scan(path, &opts, Request::List).unwrap().expect("ordinary TAR streams");
             assert_eq!(typed.entries, reference, "{codec} metadata");
-            assert_eq!(list(path, &opts).unwrap(), reference);
+            let mut shared = reference.clone();
+            for entry in shared.iter_mut().filter(|e| !e.is_dir) {
+                entry.method = format!("TAR + {codec}");
+            }
+            assert_eq!(list(path, &opts).unwrap(), shared);
             assert_eq!(preview_limited(path, "docs/note.txt", &opts, 5).unwrap(), b"hello");
             assert_eq!(scan(path, &opts, Request::Preview(&target, 5)).unwrap().unwrap().bytes.unwrap(), b"hello");
             assert!(preview_limited(path, "docs/note.txt", &opts, 4).is_err());

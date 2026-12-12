@@ -36,6 +36,8 @@ pub struct ConflictPreview {
     pub revision: String,
     #[serde(skip)]
     pub(crate) destination_revision: String,
+    #[serde(skip)]
+    pub(crate) replacements: HashMap<String, [u8; 32]>,
 }
 
 fn field(hash: &mut Sha256, bytes: &[u8]) {
@@ -98,6 +100,28 @@ fn stamp(path: &Path, hash: &mut Sha256) -> Result<fs::Metadata, String> {
     hash.update(basic.changed.to_le_bytes());
     hash.update(basic.attributes.to_le_bytes());
     Ok(meta)
+}
+
+// An empty approval never grants a blanket replace. Late arrivals are
+// published with no-clobber semantics, including in format-specific adapters.
+pub(super) fn reviewed_replace(
+    target: &Path,
+    approved: &HashMap<String, [u8; 32]>,
+) -> Result<bool, String> {
+    if approved.is_empty() {
+        return Ok(false);
+    }
+    let path = std::path::absolute(target).map_err(|e| e.to_string())?;
+    let key = path_key(&path);
+    let Some(fingerprint) = approved.get(&key) else { return Ok(false); };
+    let mut hash = Sha256::new();
+    field(&mut hash, key.as_bytes());
+    field(&mut hash, b"file");
+    stamp(&path, &mut hash).map_err(|_| STALE_CONFLICTS.to_owned())?;
+    if <[u8; 32]>::from(hash.finalize()) != *fingerprint {
+        return Err(STALE_CONFLICTS.into());
+    }
+    Ok(true)
 }
 
 fn member_key(name: &str) -> String {
@@ -318,6 +342,7 @@ pub(super) fn conflict_inventory(
     field(&mut hash, path_key(dest).as_bytes());
     let mut conflicts = Vec::new();
     let mut targets = Vec::new();
+    let mut replacements = HashMap::new();
     let mut parents = HashMap::<PathBuf, Parent>::new();
     let selection = Selection::new(&opts.selected);
     let ctl = control(opts);
@@ -381,6 +406,9 @@ pub(super) fn conflict_inventory(
         let m = stamp(existing, &mut target_hash)?;
         let fingerprint: [u8; 32] = target_hash.finalize().into();
         hash.update(fingerprint);
+        if kind == "file" && opts.overwrite == "overwrite" && opts.reviewed_conflicts.is_some() {
+            replacements.insert(path_key(&target), fingerprint);
+        }
         targets.push((path_key(&target), fingerprint));
         let millis = (m.last_write_time() as i128 / 10_000) - 11_644_473_600_000;
         conflicts.push(Conflict {
@@ -403,6 +431,7 @@ pub(super) fn conflict_inventory(
         conflicts,
         revision: crate::checksum::hex(&hash.finalize()),
         destination_revision: crate::checksum::hex(&output_hash.finalize()),
+        replacements,
     })
 }
 
@@ -439,6 +468,15 @@ mod tests {
         .unwrap();
         let preview = conflicts(&path, dest.to_str().unwrap(), true, &opts).unwrap();
         assert_eq!(preview.conflicts.len(), 1);
+        let mut reviewed = opts.clone();
+        reviewed.reviewed_conflicts = Some(preview.revision.clone());
+        let approval = conflicts(&path, dest.to_str().unwrap(), true, &reviewed).unwrap();
+        assert!(reviewed_replace(&target.join("same.txt"), &approval.replacements).unwrap());
+        let late_arrival = target.join("new.txt");
+        fs::write(&late_arrival, b"arrived later").unwrap();
+        assert!(!reviewed_replace(&late_arrival, &approval.replacements).unwrap());
+        assert!(!reviewed_replace(&late_arrival, &HashMap::new()).unwrap());
+        fs::remove_file(&late_arrival).unwrap();
         let item = &preview.conflicts[0];
         assert_eq!(item.archive_size, Some(8));
         assert_eq!(item.existing_size, Some(3));

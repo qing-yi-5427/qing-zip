@@ -82,6 +82,48 @@ fn macos_zip_names_are_listed_and_extracted_as_utf8() {
 }
 
 #[test]
+fn numeric_zip_names_use_the_same_logical_directory_across_all_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("package.zip");
+    let legacy = b"caf\x82.txt";
+    let unicode = "café.txt";
+    let mut extra = vec![0x75, 0x70];
+    extra.extend((5 + unicode.len() as u16).to_le_bytes());
+    extra.push(1);
+    extra.extend(crc32(legacy).to_le_bytes());
+    extra.extend(unicode.as_bytes());
+    unflagged_zip(&archive, &[("报告.txt".as_bytes(), &[]), ("成绩单.txt".as_bytes(), &[]), (legacy, &extra)]);
+    let bytes = fs::read(&archive).unwrap();
+    let split = dir.path().join("package.zip.001");
+    for (index, chunk) in bytes.chunks(bytes.len().div_ceil(4)).enumerate() {
+        fs::write(split.with_extension(format!("{:03}", index + 1)), chunk).unwrap();
+    }
+    for (source, dest, page) in [(&archive, "whole", None), (&split, "split", None), (&split, "forced", Some(65001))] {
+        let out = dir.path().join(dest);
+        let listed = execute(request("list", source, &out, page)).unwrap();
+        let names = listed["entries"].as_array().unwrap().iter()
+            .map(|e| e["name"].as_str().unwrap()).collect::<Vec<_>>();
+        assert!(names.contains(&"成绩单.txt") && names.contains(&"报告.txt") && names.contains(&unicode), "{names:?}");
+        execute(request("test", source, &out, page)).unwrap();
+        execute(request("extract", source, &out, page)).unwrap();
+        assert_eq!(fs::read(out.join("报告.txt")).unwrap(), b"data0");
+        assert_eq!(fs::read(out.join("成绩单.txt")).unwrap(), b"data1");
+        assert_eq!(fs::read(out.join(unicode)).unwrap(), b"data2");
+    }
+    let opts = EngineOptions { selected: vec!["成绩单.txt".into()], ..Default::default() };
+    let out = dir.path().join("selected");
+    obz_core::operations::extract_archive(split.to_str().unwrap(), out.to_str().unwrap(), &opts).unwrap();
+    assert_eq!(fs::read(out.join("成绩单.txt")).unwrap(), b"data1");
+    assert!(!out.join("报告.txt").exists());
+    assert_eq!(obz_core::operations::preview_archive(split.to_str().unwrap(), "成绩单.txt", &EngineOptions::default()).unwrap(), b"data1");
+
+    let legacy_list = execute(request("list", &split, dir.path(), Some(936))).unwrap();
+    assert!(!legacy_list["entries"].as_array().unwrap().iter().any(|e| e["name"] == "成绩单.txt"));
+    fs::remove_file(split.with_extension("002")).unwrap();
+    assert!(execute(request("list", &split, dir.path(), None)).is_err());
+}
+
+#[test]
 fn legacy_gbk_names_keep_the_system_code_page() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("gbk.zip");

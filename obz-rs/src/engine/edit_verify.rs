@@ -2,7 +2,14 @@
 //! Unsupported layouts retain the existing engine test and its format policy.
 use super::*;
 
-pub(super) fn ordinary_zip(path: &Path, opts: &EngineOptions) -> Result<bool, String> {
+#[cfg(test)]
+fn ordinary_zip(path: &Path, opts: &EngineOptions) -> Result<bool, String> {
+    ordinary_zip_edit(path, opts, None)
+}
+
+pub(super) fn ordinary_zip_edit(
+    path: &Path, opts: &EngineOptions, edit: Option<&edit_members::Plan>,
+) -> Result<bool, String> {
     let policy = crate::machine_policy::scope();
     if policy.restricted() || opts.password.is_some() || opts.codepage.is_some() {
         return Ok(false);
@@ -42,6 +49,8 @@ pub(super) fn ordinary_zip(path: &Path, opts: &EngineOptions) -> Result<bool, St
     // Qualify every member before using this decoder. Do not reinterpret
     // encrypted, linked, special, legacy-name, or directory-payload members.
     let mut decoded_total = 0u64;
+    let mut seen = HashSet::new();
+    if edit.is_some_and(|plan| plan.len() != count) { return Ok(false); }
     for index in 0..count {
         ctl.check()?;
         let member = archive.by_index_data(index).map_err(|e| e.to_string())?;
@@ -57,6 +66,15 @@ pub(super) fn ordinary_zip(path: &Path, opts: &EngineOptions) -> Result<bool, St
             || (member.is_dir() && member.size() != 0)
         {
             return Ok(false);
+        }
+        if let Some(plan) = edit {
+            let Ok(name) = member.name() else { return Ok(false); };
+            if name.as_bytes() != member.name_raw()
+                || !seen.insert(path_key(&validate_name(&name)?))
+                || !plan.matches_zip_member(&name, member.is_dir(), member.size(), member.crc32())
+            {
+                return Ok(false);
+            }
         }
     }
     let _timer = PhaseTimer::new("verify-edited-zip");

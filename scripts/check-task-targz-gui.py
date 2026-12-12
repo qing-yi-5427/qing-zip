@@ -141,6 +141,8 @@ def run_cancel(exe, archive, fixture, out):
     with live_page(exe, archive, fixture) as page:
         extraction_dialog(page, destination)
         page.locator('#qa-conflict').select_option('overwrite')
+        page.locator('#oa-extract-file-list button').first.click()
+        expect(page.locator('#oa-extract-file-list')).to_contain_text('sample.bin', timeout=30000)
         page.evaluate('''() => {
             window.cancelTrace = [];
             const panel = document.querySelector('#oa-task-panel');
