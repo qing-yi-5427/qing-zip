@@ -117,7 +117,7 @@ def stage_resources(root: Path, stage: Path):
     from PIL import Image
     readme = stage / "README.md"
     contents = (root / "README.md").read_bytes()
-    for name in ("workspace", "settings"):
+    for name in ("workspace", "workspace-dark", "settings"):
         source = f"assets/screenshots/{name}.png"
         target = f"assets/screenshots/{name}.webp"
         if source.encode() not in contents:
