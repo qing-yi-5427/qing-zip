@@ -394,9 +394,10 @@ pub fn extract(path: &str, dest: &str, o: &EngineOptions) -> Result<usize, Strin
     let dest = Path::new(dest);
     engine::no_links(dest)?;
     let selection = engine::Selection::new(&o.selected);
+    selection.ensure_complete(&entries)?;
     let entries: Vec<_> = entries
         .iter()
-        .filter(|e| selection.contains(&e.name))
+        .filter(|e| selection.contains_entry(e))
         .collect();
     if !o.selected.is_empty() && entries.is_empty() {
         return Err("selected members not found".into());

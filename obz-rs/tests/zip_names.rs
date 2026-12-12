@@ -208,3 +208,22 @@ fn windows_invalid_member_names_are_mapped_like_7zip() {
     execute(one).unwrap();
     assert_eq!(fs::read(selected.join("what_.txt")).unwrap(), b"what?.txt");
 }
+
+#[test]
+fn legacy_gbk_pairs_that_also_parse_as_utf8_do_not_turn_into_symbols() {
+    for (raw, original) in [
+        (&b"\xcd\xbc\xc6\xac.txt"[..],"图片.txt"),
+        (&b"\xc4\xbf\xc2\xbc.txt"[..],"目录.txt"),
+    ] {
+        let dir=tempfile::tempdir().unwrap();
+        let archive=dir.path().join("short.zip");
+        unflagged_zip(&archive,&[(raw, &[])]);
+        let listed=execute(request("list",&archive,dir.path(),None)).unwrap();
+        assert_eq!(listed["entries"][0]["name"],original);
+        let out=dir.path().join("out");
+        execute(request("extract",&archive,&out,None)).unwrap();
+        assert_eq!(fs::read(out.join(original)).unwrap(),b"data0");
+        let utf8=execute(request("list",&archive,dir.path(),Some(65001))).unwrap();
+        assert_eq!(utf8["entries"][0]["name"],std::str::from_utf8(raw).unwrap());
+    }
+}

@@ -8,6 +8,8 @@ The receipt records every case, even if an earlier case fails.
 
 import argparse
 import binascii
+import gzip
+import io
 import hashlib
 import json
 import os
@@ -137,6 +139,68 @@ def matrix(cli, seven, tar, powershell, zstd, rar50, workspace):
             cases.append({"case": label, "passed": False, "error": str(e)})
         print(f"{label}: {'PASS' if cases[-1]['passed'] else cases[-1]['error']}", flush=True)
 
+    def root_zip(work):
+        source = work / "source"
+        (source / "docs").mkdir(parents=True)
+        (source / "report.txt").write_bytes(b"root")
+        (source / "docs/test.txt").write_bytes(b"nested")
+        archive = work / "daily.zip"
+        run(tar, "-a", "-cf", archive, "-C", source, ".", cwd=work)
+        before = file_digest(archive)
+        expected_files = manifest(source)
+        result = verify_read(cli, archive, work, expected_files)
+        require(seven_extract(seven, archive, work / "reference") == expected_files, "Root ZIP reference differs")
+        qing(cli, "extract", archive, work / "selected", "--include", "docs/test.txt", work=work)
+        selected = manifest(work / "selected")
+        require(selected == {k: v for k, v in expected_files.items() if k.startswith("docs")}, "Wrong selection")
+        qing(cli, "extract", archive, work / "smart", "--smart", work=work)
+        require(manifest(work / "smart/daily") == expected_files, "Wrong smart extraction")
+        require(file_digest(archive) == before, "Original ZIP changed")
+        return {**result, "archive_sha256": before, "selected": selected}
+
+    record("windows-tar-zip-root", root_zip)
+
+    def gz_member(name, data):
+        stream = io.BytesIO()
+        with gzip.GzipFile(filename=name, mode="wb", fileobj=stream, mtime=0) as writer:
+            writer.write(data)
+        return stream.getvalue()
+
+    def sequence(work, kind):
+        if kind == "tar":
+            plain = work / "records.tar"
+            folder = work / "inputs"
+            folder.mkdir()
+            (folder / "entry.txt").write_bytes(b"abc" * 1000)
+            with tarfile.open(plain, mode="w", format=tarfile.USTAR_FORMAT) as writer:
+                writer.add(folder / "entry.txt", arcname="entry.txt")
+            data = plain.read_bytes()
+            blocks = [data[:523], data[523:2077], data[2077:]]
+            names, archive = ["records.tar"] * 3, work / "records.tar.gz"
+            ref = manifest(folder)
+        else:
+            blocks = [b"Jan\n", b"February\n"]
+            names, archive = ["daily.log", "daily.log" if kind == "same" else "part2.log"], work / "daily.log.gz"
+            data = b"".join(blocks)
+            ref = {names[0]: hashlib.sha256(data).hexdigest()}
+        packed = b"".join(gz_member(name, chunk) for name, chunk in zip(names, blocks))
+        require(gzip.decompress(packed) == data, "Bad independent GZip fixture")
+        archive.write_bytes(packed)
+        before = file_digest(archive)
+        result = verify_read(cli, archive, work, ref)
+        unpacked = seven_extract(seven, archive, work / "reference")
+        require(list(unpacked.values()) == [hashlib.sha256(data).hexdigest()], "GZip reference differs")
+        require(file_digest(archive) == before, "GZip changed")
+        damaged = bytearray(packed)
+        damaged[-8] ^= 1
+        archive.write_bytes(damaged)
+        qing(cli, "extract", archive, work / "damaged", work=work, expect_error=True)
+        require(not manifest(work / "damaged"), "Damaged stream left final output")
+        return {**result, "archive_sha256": before, "segments": len(blocks), "damaged_tail_rejected": True}
+
+    for kind in ("same", "different", "tar"):
+        record("gzip-sequence-" + kind, lambda work, kind=kind: sequence(work, kind))
+
     def inbound(work, kind):
         archive = work / ("external." + kind)
         if kind == "zip":
@@ -240,12 +304,19 @@ def matrix(cli, seven, tar, powershell, zstd, rar50, workspace):
             member.pax_headers["mtime"] = "1701000000.375"
             with payload.open("rb") as source:
                 writer.addfile(member, source)
+        # Compare actual serialized headers. gettarinfo() may still have the
+        # local filesystem's file-type bits before the TAR writer masks them.
+        with tarfile.open(archive, "r:") as reader:
+            original = reader.getmember(payload.name)
         extra = work / "追加.txt"
         extra.write_bytes(b"new member")
         qing(cli, "add", archive, extra, work=work)
         with tarfile.open(archive, "r:") as reader:
             old = reader.getmember(payload.name)
             require(old.mtime == 1701000000.375, "Lost original fractional PAX timestamp")
+            require((old.mode, old.uid, old.gid, old.uname, old.gname, old.type) ==
+                    (original.mode, original.uid, original.gid, original.uname, original.gname, original.type),
+                    "Lost original TAR permission or ownership fields")
         return verify_read(cli, archive, work, {p.name: file_digest(p) for p in (payload, extra)})
 
     record("edit-external-tar-preserves-pax-mtime", edit_external_pax)
@@ -288,6 +359,37 @@ def matrix(cli, seven, tar, powershell, zstd, rar50, workspace):
 
     record("windows-dotnet-zip-both-directions", dotnet_zip)
 
+    def old_dotnet_name(work, label):
+        name = label + ".txt"
+        archive = work / "legacy.zip"
+        source = work / "inputs"
+        source.mkdir()
+        (source / name).write_bytes(b"original")
+        env = {**os.environ, "QZ_MATRIX_SRC": str(source), "QZ_MATRIX_ZIP": str(archive)}
+        run(powershell, "-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.IO.Compression.FileSystem;"
+            "[IO.Compression.ZipFile]::CreateFromDirectory($env:QZ_MATRIX_SRC,$env:QZ_MATRIX_ZIP,"
+            "'Optimal',$false,[Text.Encoding]::GetEncoding(936))", cwd=work, env=env)
+        before = file_digest(archive)
+        with zipfile.ZipFile(archive) as reader:
+            entry, = reader.infolist()
+            require(not (entry.flag_bits & 0x800) and not entry.extra
+                    and entry.filename.encode("cp437") == name.encode("gbk"), "Not a plain CP936 fixture")
+        expected = manifest(source)
+        # These two legitimate GBK pairs also form legal UTF-8. A third
+        # non-UTF-8 name is explicitly decoded, independent of the system ACP.
+        if label in ("图片", "目录"):
+            verify_read(cli, archive, work, expected)
+        explicit = qing(cli, "list", archive, "--codepage", "936", work=work)["entries"]
+        require([item["name"] for item in explicit] == [name], "Incorrect explicit CP936 listing")
+        qing(cli, "extract", archive, work / "selected", "--codepage", "936", "--include", name, work=work)
+        require(manifest(work / "selected") == expected, "Incorrect CP936 selected extraction")
+        require(file_digest(archive) == before, "Reading CP936 ZIP changed archive")
+        return {"archive_sha256": before, "auto_checked": label in ("图片", "目录"), "output_manifest": expected}
+
+    for stem, label in (("pictures", "图片"), ("folder", "目录"), ("report", "报告")):
+        record("windows-dotnet-936-" + stem, lambda work, label=label: old_dotnet_name(work, label))
+
     def outbound(work, kind):
         suffix = {"tgz": "tar.gz", "txz": "tar.xz", "tbz2": "tar.bz2", "tzst": "tar.zst"}.get(kind, kind)
         archive = work / ("qing." + suffix)
@@ -310,6 +412,50 @@ def matrix(cli, seven, tar, powershell, zstd, rar50, workspace):
 
     for kind in ("zip", "7z", "tar", "tgz", "txz", "tbz2", "tzst"):
         record("qing-to-libarchive-" + kind, lambda work, kind=kind: outbound(work, kind))
+
+    def mixed_projection(work):
+        archive = work / "mixed.zip"
+        private = work / "private.txt"
+        private.write_bytes(b"only for authenticated selections")
+        key = os.urandom(16).hex()
+        qing(cli, "create", archive, private, "--format", "zip", work=work, secret=key)
+        with zipfile.ZipFile(archive, "a") as z:
+            z.writestr("take?.txt", b"public")
+            z.writestr("nested/one.txt", b"child")
+            z.writestr("untouched.txt", b"untouched")
+        before = file_digest(archive)
+        listing = json.loads(run(cli, "json", cwd=work, secret=json.dumps({
+            "operation": "list", "path": str(archive), "detect_header_encryption": True,
+            "capture_revision": True, "options": {"password": "stale-fixture-password"}
+        })))
+        require(not listing["header_encrypted"] and listing["archive_revision"], "Missing readable inventory")
+        require([row["name"] for row in listing["entries"] if row["encrypted"]] == ["private.txt"],
+                "Private member not identified")
+        outputs = {}
+        public = ["take?.txt", "nested/"]
+        for name, selected, password, denied in (
+            ("public", public, None, False),
+            ("private-locked", ["private.txt"], None, True),
+            ("mixed-locked", public + ["private.txt"], None, True),
+            ("mixed-wrong", public + ["private.txt"], "incorrect", True),
+            ("mixed-ok", public + ["private.txt"], key, False),
+        ):
+            target = work / name
+            request = {"operation": "extract", "path": str(archive), "dest": str(target),
+                       "allow_unencrypted_projection": password is None, "require_selection": True,
+                       "options": {"selected": selected, "password": password, "overwrite": "error",
+                                   "reviewed_archive": listing["archive_revision"]}}
+            run(cli, "json", cwd=work, secret=json.dumps(request), expect_error=denied)
+            actual = {p.relative_to(target).as_posix(): p.read_bytes() for p in target.rglob("*") if p.is_file()}
+            wanted = {} if denied else {"take_.txt": b"public", "nested/one.txt": b"child"}
+            if name == "mixed-ok":
+                wanted["private.txt"] = private.read_bytes()
+            require(actual == wanted, f"Unexpected projected files for {name}: {list(actual)}")
+            outputs[name] = {n: hashlib.sha256(v).hexdigest() for n, v in actual.items()}
+        require(before == file_digest(archive), "Input changed during projection")
+        return {"archive_before_and_after": before, "file_digests": outputs}
+
+    record("mixed-encryption-selected-exports", mixed_projection)
 
     def encrypted(work, kind, producer):
         archive = work / ("encrypted." + kind)

@@ -171,10 +171,11 @@ fn window_maximized(window: tauri::WebviewWindow) -> Result<bool,String> {
 }
 
 #[tauri::command]
-async fn recycle_paths(paths:Vec<String>)->Result<usize,String>{
+async fn recycle_paths(paths:Vec<String>, reviewed_archive:String)->Result<usize,String>{
     verification::revoke();
     tauri::async_runtime::spawn_blocking(move || {
-        std::thread::spawn(move || nested::manual_recycle(paths, |paths| desktop::perform_recycle(paths, || Ok(()))))
+        std::thread::spawn(move || nested::manual_recycle(paths, |paths|
+            desktop::recycle_reviewed(paths, &reviewed_archive)))
             .join().map_err(|_| "回收站操作线程异常".to_string())?
     }).await.map_err(|e| e.to_string())?
 }

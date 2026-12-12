@@ -322,6 +322,52 @@ pub(crate) struct CommittedTargetGuard {
     _ancestors: CheckedDirectories,
 }
 
+pub(crate) const STALE_ARCHIVE: &str = "压缩包已变化或无法确认版本。请刷新后重新选择。";
+
+/// Capture from the handle which protects the entire listing. The same handle
+/// remains pinned during editing through the identity-checked publication bridge.
+/// The NTFS change time and file ID catch in-place writes and path replacements
+/// even when last-write time and size are restored. Small inputs also bind the
+/// bytes. On volumes without durable IDs id_checked uses a content digest.
+pub fn listing_revision(file: &File, ctl: &super::JobControl) -> Result<String, String> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Basic {
+        created: i64, accessed: i64, written: i64, changed: i64, attributes: u32,
+    }
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    let identity = id_checked(file, Some(ctl))?;
+    let mut basic = Basic::default();
+    let info = unsafe {
+        GetFileInformationByHandleEx(file.as_raw_handle(), 0, (&mut basic as *mut Basic).cast(),
+            std::mem::size_of::<Basic>() as u32)
+    };
+    let mut hash = blake3::Hasher::new();
+    hash.update(&serde_json::to_vec(&identity).map_err(|e| e.to_string())?);
+    hash.update(&meta.len().to_le_bytes());
+    hash.update(&meta.creation_time().to_le_bytes());
+    hash.update(&meta.last_write_time().to_le_bytes());
+    hash.update(&basic.changed.to_le_bytes());
+    if !matches!(identity, FileId::Contents(_)) {
+        if meta.len() <= 4 * 1024 * 1024 || info == 0 || basic.changed == 0 {
+            let mut reader = reopen(file, 0x80000000, 7)?;
+            let mut buf = vec![0; 128 * 1024];
+            loop {
+                ctl.check()?;
+                let n = std::io::Read::read(&mut reader, &mut buf).map_err(|e| e.to_string())?;
+                if n == 0 { break; }
+                hash.update(&buf[..n]);
+            }
+        } else if let Ok((_, index)) = directory_identity(file) {
+            if let Some((journal, usn)) = super::created_directories::read_revision(file, index) {
+                hash.update(&journal.to_le_bytes());
+                hash.update(&usn.to_le_bytes());
+            }
+        }
+    }
+    Ok(hash.finalize().to_hex().to_string())
+}
+
 pub(crate) struct EditSource {
     path: PathBuf,
     original_name: Vec<u16>,
@@ -332,6 +378,7 @@ pub(crate) struct EditSource {
     control: super::JobControl,
 }
 impl EditSource {
+    #[cfg(test)]
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         Self::open_controlled(path, &super::JobControl::new())
     }
@@ -360,6 +407,15 @@ impl EditSource {
             control: control.clone(),
         })
     }
+    pub(crate) fn check_review(&self, opts: &super::EngineOptions) -> Result<(), String> {
+        if let Some(expected) = &opts.reviewed_archive {
+            if expected.is_empty() || &listing_revision(&self.read, &self.control)? != expected {
+                return Err(STALE_ARCHIVE.into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn output(&self) -> Result<EditOutput, String> {
         let parent = self.path.parent().ok_or("missing archive parent")?;
         let stage = private_stage::create(parent, &self.parent)?;
@@ -402,6 +458,7 @@ impl EditSource {
     }
 
     pub(crate) fn commit_tracked(self, output: EditOutput, options: &super::EngineOptions) -> Result<(), String> {
+        self.check_review(options)?;
         let Some(receipt) = &options.edit_receipt else { return self.commit(output) };
         // Both references are acquired while the original edit guard and private
         // output still exist. Never recapture a public pathname after releasing them.

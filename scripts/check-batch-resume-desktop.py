@@ -245,6 +245,9 @@ def overwrite_review(args, root):
         assert snapshot(inputs) == current_inputs
         dialog = review_resume(page, report)
         dialog.get_by_role("button", name="按替换策略继续").click()
+        expect(page.locator("#oa-batch-approval")).to_contain_text(str(conflict))
+        assert batch["digest"](conflict) == occupied
+        page.locator("#oa-batch-approve").click()
         batch["candidate_report"](page, expect, "成功 2 · 已取消 1")
         close(page, wait)
     assert not record.exists()

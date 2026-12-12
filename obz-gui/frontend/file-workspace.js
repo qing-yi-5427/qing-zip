@@ -12,15 +12,15 @@ function request(source,target,move,overwrite,preserve=false){
   if(!target.path)throw Error('请选择目标文件夹。');
   return {operation:move?'fs-move':'fs-copy',inputs:selected,dest:target.path,options:{overwrite}};
  }
- if(source.kind==='local'&&target.kind==='archive')return {operation:move?'archive-move':'archive-add',path:target.archive,dest:target.path,inputs:selected,options:{password:target.password||null,codepage:target.codepage||null,overwrite,...(preserve===true?{preserve_input_atime:true}:{})}};
+ if(source.kind==='local'&&target.kind==='archive')return {operation:move?'archive-move':'archive-add',path:target.archive,dest:target.path,inputs:selected,options:{password:target.password||null,codepage:target.codepage||null,overwrite,...(target.archiveRevision!=null?{reviewed_archive:target.archiveRevision}:{}),...(preserve===true?{preserve_input_atime:true}:{})}};
  if(move)throw Error('暂不支持移动压缩包内的源项目，请使用复制。');
  if(source.kind==='archive'){
   const source_archive={path:source.archive,folder:source.path,selected,password:source.password||null,codepage:source.codepage||null};
   if(target.kind==='local'){
    if(!target.path)throw Error('请选择解压目标文件夹。');
-   return {operation:'archive-export',path:source.archive,dest:target.path,source_archive,options:{overwrite}};
+   return {operation:'archive-export',path:source.archive,dest:target.path,source_archive,options:{overwrite,...(source.archiveRevision!=null?{reviewed_source:source.archiveRevision}:{})}};
   }
-  return {operation:'archive-copy',path:target.archive,dest:target.path,source_archive,options:{overwrite,password:target.password||null,codepage:target.codepage||null}};
+  return {operation:'archive-copy',path:target.archive,dest:target.path,source_archive,options:{overwrite,...(target.archiveRevision!=null?{reviewed_archive:target.archiveRevision}:{}),...(source.archiveRevision!=null?{reviewed_source:source.archiveRevision}:{}),password:target.password||null,codepage:target.codepage||null}};
  }
  throw Error('不支持的复制位置');
 }
@@ -312,7 +312,7 @@ function create(ui){
   finally{p.refreshing=false;queueRefresh(index);}
  }
 
- async function refresh(index){const p=state.panes[index];if(p.kind==='local')return refreshLocal(index);const token=++p.requestId,archive=p.archive,folder=p.path;p.pending=true;render();try{const value=await ui.run({operation:'list',path:archive,options:{password:p.password||null,codepage:p.codepage||null}},'刷新压缩包',{silent:true});if(token!==p.requestId)return;p.all=value.entries;p.entries=archiveRows(p.all,folder);p.offset=0;p.selected.clear();await ui.updated(archive,value.entries);}finally{if(token===p.requestId){p.pending=false;render();}}}
+ async function refresh(index){const p=state.panes[index];if(p.kind==='local')return refreshLocal(index);const token=++p.requestId,archive=p.archive,folder=p.path;p.pending=true;render();try{const value=await ui.run({operation:'list',path:archive,options:{password:p.password||null,codepage:p.codepage||null}},'刷新压缩包',{silent:true});if(token!==p.requestId)return;p.all=value.entries;p.archiveRevision=value.archive_revision??'';p.entries=archiveRows(p.all,folder);p.offset=0;p.selected.clear();await ui.updated(archive,value.entries,p.archiveRevision);}finally{if(token===p.requestId){p.pending=false;render();}}}
 
  async function createItem(index){
   const p=state.panes[index];if(state.busy||p.pending||p.kind!=='local'||!p.path||!p.creating)return;
@@ -381,7 +381,7 @@ function create(ui){
    }finally{if(p.requestId===token){p.pending=false;render();queueRefresh(index);}}
   }
   if(action==='prev'||action==='next'){p.probeGeneration++;clearTimeout(p.timer);p.timer=null;p.offset=Math.min(Math.max(0,Math.floor((p.entries.length-1)/200)*200),Math.max(0,p.offset+(action==='next'?200:-200)));const n=p.entries.findIndex((e,i)=>i>=p.offset&&!e.linked);if(n>=0)repaintFocus(index,n);else render();clearTimeout(p.timer);p.timer=null;queueRefresh(index,0);return;}
-  if(action==='archive'){resetProbe(index,null);p.treePending.clear();p.requestId++;p.pending=false;p.offset=0;const a=ui.archive();if(!a.path)throw Error('请先在压缩包页面打开一个压缩包。');Object.assign(p,{kind:'archive',archive:a.path,displayArchive:a.displayPath||a.path,path:'',all:a.entries,password:a.password,codepage:a.codepage,loaded:true,entries:archiveRows(a.entries,'')});p.selected.clear();p.cursor=null;p.anchor=null;render();return;}
+  if(action==='archive'){resetProbe(index,null);p.treePending.clear();p.requestId++;p.pending=false;p.offset=0;const a=ui.archive();if(!a.path)throw Error('请先在压缩包页面打开一个压缩包。');Object.assign(p,{kind:'archive',archive:a.path,displayArchive:a.displayPath||a.path,path:'',all:a.entries,archiveRevision:a.archiveRevision??'',password:a.password,codepage:a.codepage,loaded:true,entries:archiveRows(a.entries,'')});p.selected.clear();p.cursor=null;p.anchor=null;render();return;}
   if(action==='refresh')return refresh(index);
   if(action==='up'){if(p.kind==='local')return load(index,p.parent||'');p.path=p.path.replace(/[^/]+\/$/,'');p.entries=archiveRows(p.all,p.path);p.offset=0;p.selected.clear();render();return;}
   if(action==='entry'||action==='enter'){const n=Number(element.dataset.index),e=p.entries[n];if(!e||e.linked)return;if(action==='enter'&&e.is_dir){if(p.kind==='local')return load(index,e.path,true);p.path=e.path.replace(/\\/g,'/').replace(/\/?$/,'/');p.entries=archiveRows(p.all,p.path);p.offset=0;p.selected.clear();p.cursor=null;p.anchor=null;const first=p.entries.findIndex(e=>!e.linked);if(first>=0)repaintFocus(index,first);else render();}else select(index,n,{toggle:true});return;}

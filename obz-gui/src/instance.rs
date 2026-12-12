@@ -15,9 +15,36 @@ pub struct ShellExtraction {
     smart: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum StartupMode { Open, CompressFolders, CompressFiles, SmartExtract, ExtractHere }
+enum StartupMode { Open, CompressFolders, CompressFiles, SmartExtract, ExtractHere, LimitNotice }
+
+const SHELL_LIMIT: usize = 128;
+const LIMIT_MESSAGE: &str = "右键入口最多接收 128 项，路径总长度也有限制。未处理这批文件。请减少选择，或拖入「新建压缩包」。";
+
+fn notify_limit() {
+    let mut groups = PENDING_FILE_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    if groups.len() <= SHELL_LIMIT && !groups.iter().any(|group| matches!(group, Err(message) if message == LIMIT_MESSAGE)) {
+        groups.push(Err(LIMIT_MESSAGE.to_owned()));
+    }
+}
+
+// If the queue is already occupied, reject the whole new group. A partial
+// command is especially surprising for folder compression and extraction.
+fn extend_group<T: PartialEq>(queue: &mut Vec<T>, group: Vec<T>) -> bool {
+    let mut incoming = Vec::new();
+    for item in group {
+        if !queue.contains(&item) && !incoming.contains(&item) {
+            incoming.push(item);
+            if queue.len() + incoming.len() > SHELL_LIMIT {
+                return false;
+            }
+        }
+    }
+    queue.extend(incoming);
+    true
+}
 fn startup_mode(args: &[String]) -> StartupMode {
     match args.get(1).map(String::as_str) {
+        Some("--selection-limit") => StartupMode::LimitNotice,
         Some("--compress-folder") => StartupMode::CompressFolders,
         Some("--compress-files") => StartupMode::CompressFiles,
         Some("--smart-extract") => StartupMode::SmartExtract,
@@ -40,7 +67,7 @@ pub fn canonical_archive_path(path: String) -> Result<String, String> {
 use crate::desktop::canonical_spelling;
 fn paths(args: impl IntoIterator<Item = String>, cwd: &Path, folders: bool) -> Vec<String> {
     let mut result = Vec::new();
-    for arg in args.into_iter().skip(1).take(1024) {
+    for arg in args.into_iter().skip(1) {
         if arg.is_empty()
             || arg.starts_with('-')
             || arg.contains(['\0', '\r', '\n'])
@@ -82,7 +109,7 @@ fn enqueue(paths: &[String]) {
 pub fn queue_startup() {
     let args:Vec<String>=std::env::args().collect();
     let cwd = std::env::current_dir().unwrap_or_default();
-    if startup_mode(&args) == StartupMode::Open {
+    if startup_mode(&args) == StartupMode::Open && args.len()<=1025 {
         let paths = paths(args, &cwd, false);
         enqueue(&paths);
         if let Some(path) = paths.into_iter().next() {
@@ -103,7 +130,7 @@ pub fn receive(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
     }
 }
 fn extraction_requests(paths: Vec<String>, smart: bool) -> Vec<ShellExtraction> {
-    paths.into_iter().take(128).filter_map(|path| {
+    paths.into_iter().filter_map(|path| {
         // Reuse the same canonicalization and ancestor reparse checks as tabs.
         let path = canonical_archive_path(path).ok()?;
         let dest = Path::new(&path).parent()?.to_string_lossy().into_owned();
@@ -112,7 +139,14 @@ fn extraction_requests(paths: Vec<String>, smart: bool) -> Vec<ShellExtraction> 
 }
 fn queue_arguments(args: Vec<String>, cwd: &Path) {
     let mode = startup_mode(&args);
+    if (mode == StartupMode::Open && args.len() > 1025)
+        || (mode != StartupMode::Open && args.len() > SHELL_LIMIT + 2)
+    {
+        notify_limit();
+        return;
+    }
     match mode {
+        StartupMode::LimitNotice => notify_limit(),
         StartupMode::Open => enqueue(&paths(args, cwd, false)),
         StartupMode::CompressFolders => queue_folders(paths(args, cwd, true)),
         StartupMode::CompressFiles => {
@@ -127,17 +161,16 @@ fn queue_arguments(args: Vec<String>, cwd: &Path) {
         StartupMode::SmartExtract | StartupMode::ExtractHere => {
             let paths = paths(args, cwd, false);
             let mut pending = PENDING_EXTRACTIONS.lock().unwrap_or_else(|e| e.into_inner());
-            for request in extraction_requests(paths, mode == StartupMode::SmartExtract) {
-                if pending.len() < 128 && !pending.iter().any(|p| p.smart == request.smart && p.path == request.path) {
-                    pending.push(request);
-                }
+            if !extend_group(&mut pending, extraction_requests(paths, mode == StartupMode::SmartExtract)) {
+                drop(pending);
+                notify_limit();
             }
         }
     }
 }
 fn compression_files(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
     if !(1..=128).contains(&args.len()) {
-        return Err("每次可选择 1 至 128 个文件压缩".into());
+        return Err(LIMIT_MESSAGE.into());
     }
     let mut files = Vec::new();
     for name in args {
@@ -164,7 +197,10 @@ pub fn take_pending_archives() -> Vec<String> {
 }
 fn queue_folders(paths:Vec<String>){
     let mut pending=PENDING_FOLDERS.lock().unwrap_or_else(|e|e.into_inner());
-    for path in paths {if pending.len()<128 && !pending.contains(&path){pending.push(path);}}
+    if !extend_group(&mut pending, paths) {
+        drop(pending);
+        notify_limit();
+    }
 }
 #[tauri::command]
 pub fn take_pending_folders()->Vec<String>{std::mem::take(&mut *PENDING_FOLDERS.lock().unwrap_or_else(|e|e.into_inner()))}
@@ -177,6 +213,17 @@ mod tests {
             assert_eq!(startup_mode(&["app.exe".into(), arg.into(), "a.zip".into()]), expected);
         }
         assert_eq!(startup_mode(&["app.exe".into(), "a.zip".into()]), StartupMode::Open);
+    }
+    #[test]
+    fn excess_shell_selections_are_atomic() {
+        let mut queued = vec![0];
+        assert!(extend_group(&mut queued, (0..128).collect()));
+        assert_eq!(queued.len(), 128);
+        assert!(!extend_group(&mut queued, vec![128]));
+        let mut one = vec![0];
+        assert!(!extend_group(&mut one, (1..129).collect()));
+        assert_eq!(one, [0]);
+        assert_eq!(startup_mode(&["app.exe".into(), "--selection-limit".into()]), StartupMode::LimitNotice);
     }
     #[test]
     fn shell_extraction_queue_retains_mode_destination_and_deduplicates() {

@@ -78,7 +78,14 @@ test('manual recycle opens the matching external session before submitting any s
     const edits = [{id: 11, parent: path}];
     const ctx = {
         s: {archive: path}, archiveTabs: [{archive: path}], archiveKey: value => value,
-        invoke: async command => { calls.push(command); return edits; },
+        $: () => ({oaSelection:{archive:path,revision:'seen'}}),
+        checkSelectionContext: c => assert.equal(c.archive,path),
+        reviewedEditOptions: c => ({reviewed_archive:c.revision}),
+        invoke: async (command,args) => {
+            if(command==='recycle_paths') assert.equal(args.reviewedArchive,'seen');
+            calls.push(command);
+            return edits;
+        },
         showExternalEdits: async (id, summaries) => {
             assert.equal(id, 11);
             assert.equal(summaries, edits);

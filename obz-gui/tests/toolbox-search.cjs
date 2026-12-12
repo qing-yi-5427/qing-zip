@@ -14,6 +14,9 @@ test('returning to a filtered toolbox matches only the named tools and their des
     ['密码',['password-book','recover-tool']],
     [' ZIP  修复 ',['repair-tool']],
     ['校验文件大小',[]],
+    ['校验',['checksum-tool','checksum-manifest']],
+    ['右键',['shell-settings']],
+    ['RAR',['capabilities']],
     ...['sha-256','SHA256'].map(term=>[term,['checksum-tool','checksum-manifest']]),
     ...['MD5','哈希','校验值'].map(term=>[term,['checksum-tool']]),
   ]) {
@@ -24,4 +27,8 @@ test('returning to a filtered toolbox matches only the named tools and their des
     assert.deepEqual(visible.map(([,attrs])=>attrs.match(/aria-labelledby="oa-tool-([^"]+)"/)[1]),expected);
     assert.equal(html.includes('id="oa-tool-empty" hidden'),expected.length>0);
   }
+  state.toolQuery='分卷';
+  const markup=context.toolbox();
+  assert.match(markup,/data-action="volume-create" id="oa-volume-create" *>.*创建分卷压缩包/);
+  assert.match(markup,/id="oa-tool-empty" hidden/);
 });

@@ -44,6 +44,8 @@ def exercise(args, root, report):
             batch["fill_batch"](page, paths, output, expect)
             page.locator("#qa-batch-conflict").select_option("overwrite")
             page.locator('[data-action="batch-start"]').click()
+            expect(page.locator("#oa-batch-approval")).to_contain_text(str(conflict))
+            page.locator("#oa-batch-approve").click()
             batch["stop_active_second"](page, report, expect)
             view = batch["candidate_report"](page, expect, "成功 1 · 已取消 1 · 未开始 1")
             if args.case == "unavailable":
@@ -66,6 +68,9 @@ def exercise(args, root, report):
                 view.get_by_role("button", name="继续未开始的项目").click()
                 expect(dialog).to_be_visible()
                 dialog.get_by_role("button", name="按替换策略继续").click()
+                expect(page.locator("#oa-batch-approval")).to_contain_text(str(conflict))
+                assert batch["snapshot"](output) == before
+                page.locator("#oa-batch-approve").click()
             else:
                 batch["candidate_report"](page, expect, "成功 2 · 已取消 1")
                 assert dialog.count() == 0

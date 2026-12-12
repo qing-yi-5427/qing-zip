@@ -43,6 +43,31 @@ impl<'a> Selection<'a> {
         Self { exact, descendants }
     }
 
+    /// Check all requested names before choosing a destination or writing.
+    /// The optimized descendant index drops redundant roots, so validate
+    /// against the uncollapsed exact set (including explicit empty folders).
+    pub(crate) fn ensure_complete<'b>(&self, entries: impl IntoIterator<Item = &'b crate::engine::Entry>) -> Result<(), String> {
+        if self.exact.is_empty() { return Ok(()); }
+        let mut missing: HashSet<&str> = self.exact.iter().map(|s| s.as_ref()).collect();
+        for entry in entries {
+            let name = normalized(&entry.name);
+            missing.remove(name.as_ref());
+            if entry.is_dir {
+                let key = name.trim_end_matches('/');
+                missing.remove(key);
+                if !name.ends_with('/') { missing.remove(format!("{key}/").as_str()); }
+            }
+            // Include implicit directories, without allowing similarly named
+            // siblings (e.g. "docs2/") to satisfy a request for "docs/".
+            for (i, _) in name.match_indices('/') {
+                missing.remove(&name[..i]);
+                missing.remove(&name[..=i]);
+            }
+            if missing.is_empty() { return Ok(()); }
+        }
+        Err("selected archive entries were not found".into())
+    }
+
     pub(crate) fn contains_entry(&self, entry: &crate::engine::Entry) -> bool {
         self.contains(&entry.name)
             || (entry.is_dir && !entry.name.ends_with(['/', '\\'])

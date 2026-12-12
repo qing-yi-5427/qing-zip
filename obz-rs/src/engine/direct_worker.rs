@@ -35,6 +35,7 @@ pub(in crate::engine) struct Pending {
     nonce: [u8; 16],
     mode: u32,
     parallel: bool,
+    batch_capable: bool,
 }
 
 pub(in crate::engine) fn prepare(
@@ -113,12 +114,14 @@ fn prepare_protocol(
     }
     drop(probe);
     let _timer = PhaseTimer::new("direct-extract-manifest");
-    let parallel = extensions
+    let batch_capable = extensions
         && bounded_directory
-        && opts.threads.is_none()
         && opts.password.is_none()
         && opts.selected.is_empty()
         && volumes.is_empty();
+    // Bounded transport and independent decoder lanes are separate capabilities.
+    // Keep the SDK thread limit and its ACK on explicitly capped jobs.
+    let parallel = batch_capable && opts.threads.is_none();
     let mut pending = Pending {
         session: Session::start_reader(&exe, 3, true)?,
         _runtime: Vec::new(),
@@ -127,6 +130,7 @@ fn prepare_protocol(
         nonce,
         mode,
         parallel,
+        batch_capable,
     };
     pending._runtime = pin_runtime(&runtime, ctl)?;
     let leaf = match mode {
@@ -170,6 +174,8 @@ fn prepare_protocol(
         // Version 1 hosts only understand 3..=8 lanes. Older workers reject
         // the new extension before the manifest, when retry is still safe.
         request.extend_from_slice(&2u32.to_le_bytes());
+    } else if batch_capable {
+        request.extend_from_slice(&3u32.to_le_bytes());
     }
     ctl.set("listing", None, "Reading archive directory");
     pending.session.send(11, request, ctl)?;
@@ -197,7 +203,9 @@ fn prepare_protocol(
             }
             26 if thread_ack => {
                 let _timer = PhaseTimer::new("direct-manifest-parse");
-                let entries = full_worker::parse_manifest(&body, &nonce, false, true)?;
+                let Some(entries) = full_worker::direct_manifest(&body, &nonce)? else {
+                    return Ok(None);
+                };
                 if password_requested && units != 0 {
                     if let Some(evidence) = &opts.extraction_password_use {
                         evidence.confirm();
@@ -223,7 +231,7 @@ fn prepare_protocol(
     // A previous helper rejects trailing request fields with exit code 3.
     // Retry only that pre-manifest rejection, without any new capabilities.
     // Never retry a decoder failure after the manifest or an output grant.
-    if parallel && pending.session.wait_exit(ctl)? == 3 {
+    if batch_capable && pending.session.wait_exit(ctl)? == 3 {
         drop(pending);
         source.rewind().map_err(|e| e.to_string())?;
         return prepare_protocol(path, source, opts, ctl, false);
@@ -307,6 +315,21 @@ fn checked_parent(parent: &Path, guards: &mut CheckedDirectories) -> Result<File
 pub(in crate::engine) enum Destination {
     Existing,
     Claim(PathBuf),
+    // Verify every member, but only grant private stage handles for this mask.
+    Stage(Vec<bool>),
+}
+
+enum Output {
+    Public(crate::private_stage::PrivateOutputFile),
+    Stage(File),
+}
+impl Output {
+    fn file(&self) -> &File {
+        match self {
+            Self::Public(file) => file.as_file(),
+            Self::Stage(file) => file,
+        }
+    }
 }
 
 pub(in crate::engine) fn eligible_destination(
@@ -516,6 +539,9 @@ fn publish_batch(
         }
         Ok(())
     };
+    if workers == 1 {
+        return write();
+    }
     // No decoder has a handle to these items. Join every writer, including
     // on cancellation or spawn failure, before the outer journal can unwind.
     thread::scope(|scope| {
@@ -556,17 +582,29 @@ impl Pending {
         dest: &Path,
         destination: Destination,
         opts: &EngineOptions,
-        mut guards: CheckedDirectories,
+        guards: &mut CheckedDirectories,
         ctl: &JobControl,
     ) -> Result<usize, String> {
         let _timer = PhaseTimer::new("direct-extract");
         let setup = PhaseTimer::new("direct-prepare-decode");
         let policy = crate::machine_policy::scope();
         let selection = Selection::new(&opts.selected);
-        let chosen = entries
-            .iter()
-            .map(|e| selection.contains_entry(e))
-            .collect::<Vec<_>>();
+        let staging = matches!(destination, Destination::Stage(_));
+        let chosen = match &destination {
+            Destination::Stage(mask) if mask.len() == entries.len() && !opts.selected.is_empty() => {
+                for (entry, wanted) in entries.iter().zip(mask) {
+                    if *wanted && !selection.contains_entry(entry) {
+                        return Err("invalid stage selection".into());
+                    }
+                }
+                mask.clone()
+            }
+            Destination::Stage(_) => return Err("invalid stage mask".into()),
+            _ => entries.iter().map(|e| selection.contains_entry(e)).collect(),
+        };
+        if !staging && !chosen.iter().any(|wanted| *wanted) {
+            return Err("selected archive entries were not found".into());
+        }
         let file_count = entries
             .iter()
             .zip(&chosen)
@@ -588,15 +626,18 @@ impl Pending {
             && entries.iter().all(|entry| !entry.encrypted);
         let workers = thread::available_parallelism()
             .map_or(1, |n| n.get())
-            .min(10);
+            .min(10)
+            .min(opts.threads.unwrap_or(u32::MAX).max(1) as usize);
         let batching = ordinary
-            && workers > 1
-            && self.parallel
+            && self.batch_capable
             && entries
                 .iter()
                 .filter(|e| !e.is_dir && e.size <= u64::from(SMALL_LIMIT))
                 .nth(63)
                 .is_some();
+        if PhaseTimer::enabled() {
+            eprintln!("OA_DIRECT_WRITERS limit={workers} batch={batching} parallel={}", self.parallel);
+        }
         let overlap = self.mode == 2
             && !batching
             && ordinary
@@ -609,11 +650,13 @@ impl Pending {
         let result = (|| -> Result<usize, String> {
             ctl.check()?;
             policy.validate_output()?;
-            guards.selected_output_root = Some(dest.to_owned());
+            if !staging {
+                guards.selected_output_root = Some(dest.to_owned());
+            }
             if let Destination::Claim(root) = &destination {
                 let path = root.parent().ok_or("missing output parent")?;
                 guards.allow_publication(path)?;
-                let parent = checked_parent(path, &mut guards)?;
+                let parent = checked_parent(path, guards)?;
                 let leaf = root.file_name().ok_or("missing destination leaf")?;
                 let file = crate::private_stage::create_journal_directory(&parent, leaf)?;
                 let proof = created_directories::Identity::owned(&file)?;
@@ -672,7 +715,7 @@ impl Pending {
                             ctl.check()?;
                             let entry = &entries[index];
                             let (target, parent) =
-                                output_target(entry, dest, &mut parents, &mut guards)?;
+                                output_target(entry, dest, &mut parents, guards)?;
                             jobs.push(InlineOutput {
                                 entry,
                                 data,
@@ -716,12 +759,18 @@ impl Pending {
                         {
                             return Err("unexpected direct output request".into());
                         }
-                        let (target, parent) =
-                            output_target(entry, dest, &mut parents, &mut guards)?;
-                        let output = open_output(&target, &parent)?;
+                        let (target, output) = if staging {
+                            let target = dest.join(validate_name(&entry.name)?);
+                            let output = create_staged_output(&target, guards)?;
+                            (target, Output::Stage(output))
+                        } else {
+                            let (target, parent) = output_target(entry, dest, &mut parents, guards)?;
+                            let output = open_output(&target, &parent)?;
+                            (target, Output::Public(output))
+                        };
                         let handle = duplicate(
                             &self.session.child,
-                            output.as_file().as_raw_handle(),
+                            output.file().as_raw_handle(),
                             0x100082,
                         )?;
                         active.insert(index, (target, output));
@@ -761,18 +810,28 @@ impl Pending {
                 // The worker can decode into the next capability after its
                 // ACK while the verified previous file is finalized. Parallel
                 // decoders already overlap and can finish in any order.
-                if let Some((index, target, mut output)) = completed.take() {
+                if let Some((index, target, output)) = completed.take() {
                     let _timer = PhaseTimer::new("direct-commit-output");
                     let entry = &entries[index];
-                    finish_output(&mut output, entry, opts.zone_identifier.as_ref())?;
                     ctl.check()?;
                     if count % 256 == 0 {
                         policy.validate_output()?;
                     }
-                    drop(output.commit_owned(&target, &journal)?);
-                    confirm_encrypted_output(entry, opts.extraction_password_use.as_deref());
-                    if journal.retain_latest(ROLLBACK_FILES) {
-                        released.fetch_add(1, Ordering::Relaxed);
+                    match output {
+                        Output::Public(mut file) => {
+                            finish_output(&mut file, entry, opts.zone_identifier.as_ref())?;
+                            ctl.check()?;
+                            drop(file.commit_owned(&target, &journal)?);
+                            confirm_encrypted_output(entry, opts.extraction_password_use.as_deref());
+                            if journal.retain_latest(ROLLBACK_FILES) {
+                                released.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                        Output::Stage(file) => {
+                            if file.metadata().map_err(|e| e.to_string())?.len() != entry.size {
+                                return Err(format!("decoded size differs for {}", entry.name));
+                            }
+                        }
                     }
                     verified_files[index] = true;
                     count += 1;
@@ -840,6 +899,11 @@ impl Pending {
                     guards.create_dirs(path)?;
                 }
             }
+            if staging {
+                // Metadata, conflict decisions and password receipts belong to
+                // publication, after the private tree passes its own validation.
+                return Ok(count);
+            }
             directories.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
             for (path, entry) in directories {
                 ctl.check()?;
@@ -888,12 +952,16 @@ impl Pending {
                 if PhaseTimer::enabled() {
                     eprintln!("OA_DIRECT_EXTRACT files={count} mode={mode}");
                 }
-                ctl.set("complete", Some(100), "Extraction complete");
+                if !staging {
+                    ctl.set("complete", Some(100), "Extraction complete");
+                }
                 Ok(count)
             }
             Err(mut reason) => {
                 let errors = journal.rollback();
-                drop(guards);
+                if !staging && (released != 0 || !errors.is_empty()) {
+                    ctl.report_partial(dest, released, !errors.is_empty());
+                }
                 if ctl.check().is_err() && (released != 0 || !errors.is_empty()) {
                     reason = "任务已取消".into();
                 }

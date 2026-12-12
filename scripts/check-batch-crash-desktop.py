@@ -106,6 +106,9 @@ def after_restart(args, root, output, expected, previously_resumed=False):
                 assert snapshot(output) == before
                 dialog = resume["review_resume"](page, report)
                 dialog.get_by_role("button", name="按替换策略继续").click()
+                expect(page.locator("#oa-batch-approval")).to_contain_text(str(output / "4-fourth/file.txt"))
+                assert snapshot(output) == before
+                page.locator("#oa-batch-approve").click()
                 summary = "成功 3 · 已中断 1"
                 correct = {**before, "3-third/file.txt": expected["third"],
                            "4-fourth/file.txt": expected["fourth"]}
@@ -193,6 +196,9 @@ def exercise(args, root):
         batch["fill_batch"](page, paths, output, expect)
         page.locator("#qa-batch-conflict").select_option("overwrite")
         page.locator('[data-action="batch-start"]').click()
+        if len(paths) >= 4:
+            expect(page.locator("#oa-batch-approval")).to_contain_text(str(occupied))
+            page.locator("#oa-batch-approve").click()
         observation = live_task(page, 2, len(paths))
         if args.expect_recovery:
             active_lease_rejects_other_process(root)

@@ -12,6 +12,8 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
   input.disabled=false;
   input.closest('label').hidden=false;
   $(input.id+'-reveal').hidden=true;
+  const save=$(input.id==='qa-extract-password'?'oa-save-password':'oa-deep-save-password')?.closest?.('label');
+  if(save)save.hidden=false;
  }
  function syncPasswordField(id,{required=false,optional=false,cached=''}={}){
   const input=$(id),reveal=$(id+'-reveal');
@@ -23,6 +25,8 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
    input.value='';
    input.disabled=true;
    input.closest('label').hidden=true;
+   const save=$(id==='qa-extract-password'?'oa-save-password':'oa-deep-save-password')?.closest?.('label');
+   if(save)save.hidden=true;
    passwordBook?.closePicker(input);
    reveal.hidden=!optional;
   }

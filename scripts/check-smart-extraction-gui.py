@@ -148,8 +148,10 @@ def complete_job(browser):
 
 
 def task_summary(browser, directory):
-    expected = json.dumps(f"已提取 1 个文件至 {directory}")
-    return browser.wait(f"Array.from(document.querySelectorAll('.qa-jobresult')).some(e => e.textContent === {expected})")
+    path = json.dumps(str(directory))
+    return browser.wait(f"""Array.from(document.querySelectorAll('.oa-completed-job')).some(card =>
+        card.querySelector('.qa-badge[data-state=complete]')?.textContent === '已解压 1 个文件' &&
+        card.querySelector('.qa-jobresult')?.textContent === {path})""")
 
 
 def confirm_deep_output(browser, directory):
@@ -161,7 +163,7 @@ def check_standard(browser, destination, output, mode):
     browser.click("#oa-toolbar [data-action=extract-menu]")
     browser.click("#oa-menu [data-action=extract-standard]")
     browser.fill("#qa-destination", destination)
-    expect(browser.evaluate('document.querySelector("#qa-smart").checked && !document.querySelector("#oa-recycle-after").checked'),
+    expect(browser.evaluate('document.querySelector("#qa-smart").checked && document.querySelector("#oa-recycle-after").value === "keep"'),
            "Use the isolated profile with smart extraction on and recycling off.")
     preview = browser.evaluate('document.querySelector("#oa-expected-output").value')
     expect(Path(preview) == destination / "BUNDLE", preview)

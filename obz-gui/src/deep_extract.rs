@@ -123,6 +123,15 @@ pub fn execute(
     recycle: bool,
     control: &JobControl,
 ) -> Result<OperationResponse, String> {
+    if request.operation == "deep-extract" {
+        if request.require_selection && request.options.selected.is_empty() {
+            return Err("未选择要解压的项目。".into());
+        }
+        if request.options.reviewed_archive.is_some() && !request.inputs.is_empty()
+            && request.inputs.as_slice() != [request.path.to_owned()] {
+            return Err("压缩包已变化，请重新选择。".into());
+        }
+    }
     if request.options.preserve_input_atime
         || request.options.update_mode != obz_core::engine::UpdateMode::Add
     {

@@ -30,14 +30,18 @@ int wmain(int argc, wchar_t** argv) {
     assert(qing::archive_path(L"C:\\archive.7z.001"));
     assert(!qing::archive_path(L"C:\\archive.7z.002"));
     assert(!qing::archive_path(L"C:\\image.png"));
+    assert(qing::launch(argv[1], qing::Action::CompressFiles, std::vector<std::wstring>(129, L"C:\\x.txt"))
+        == HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES));
+    assert(qing::launch(argv[1], qing::Action::CompressFiles,
+        std::vector<std::wstring>(128, L"C:\\folder\\" + std::wstring(246, L'a') + L".txt"))
+        == HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE));
     const auto output = std::filesystem::temp_directory_path() / (L"qing-shell-args-" + std::to_wstring(GetCurrentProcessId()));
     assert(!std::filesystem::exists(output));
     assert(SetEnvironmentVariableW(L"QING_SHELL_TEST_OUTPUT", output.c_str()));
     const std::vector<std::wstring> launch_paths = {L"C:\\中文目录\\a & b;$(test).zip", L"C:\\trailing slash\\", L"\\\\server\\share\\b.7z"};
     assert(std::wstring(qing::argument(qing::Action::CompressFiles)) == L" --compress-files");
-    for (const auto action : {qing::Action::Open, qing::Action::CompressFolder, qing::Action::CompressFiles,
-                              qing::Action::SmartExtract, qing::Action::ExtractHere}) {
-        assert(qing::launch(argv[1], action, launch_paths) == S_OK);
+    const auto check_launch = [&](qing::Action action, const std::vector<std::wstring>& values, bool notice = false) {
+        assert((notice ? qing::launch_limit(argv[1]) : qing::launch(argv[1], action, values)) == S_OK);
         for (int attempt = 0; attempt < 500 && !std::filesystem::exists(output); ++attempt) { Sleep(10); }
         assert(std::filesystem::exists(output));
         std::ifstream file(output, std::ios::binary);
@@ -47,12 +51,20 @@ int wmain(int argc, wchar_t** argv) {
         memcpy(wide.data(), bytes.data(), bytes.size());
         std::vector<std::wstring> received;
         for (size_t pos = 0; pos < wide.size();) { received.emplace_back(wide.data() + pos); pos += received.back().size() + 1; }
-        const size_t offset = action == qing::Action::Open ? 1 : 2;
-        assert(received.size() == launch_paths.size() + offset);
-        if (offset == 2) { assert(received[1] == std::wstring(qing::argument(action)).substr(1)); }
-        for (size_t i = 0; i < launch_paths.size(); ++i) { assert(received[i + offset] == launch_paths[i]); }
+        const size_t offset = !notice && action == qing::Action::Open ? 1 : 2;
+        assert(received.size() == values.size() + offset);
+        if (notice) { assert(received[1] == L"--selection-limit"); }
+        else if (offset == 2) { assert(received[1] == std::wstring(qing::argument(action)).substr(1)); }
+        for (size_t i = 0; i < values.size(); ++i) { assert(received[i + offset] == values[i]); }
         file.close(); assert(std::filesystem::remove(output));
+    };
+    for (const auto action : {qing::Action::Open, qing::Action::CompressFolder, qing::Action::CompressFiles,
+                              qing::Action::SmartExtract, qing::Action::ExtractHere}) {
+        check_launch(action, launch_paths);
     }
+    check_launch(qing::Action::CompressFiles, {L"C:\\one.txt"});
+    check_launch(qing::Action::CompressFiles, std::vector<std::wstring>(128, L"C:\\a b.txt"));
+    check_launch(qing::Action::CompressFiles, {}, true);
     SetEnvironmentVariableW(L"QING_SHELL_TEST_OUTPUT", nullptr);
     return 0;
 }

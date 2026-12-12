@@ -259,6 +259,21 @@ jobs:
           if ($cli.Count -ne 1) { throw 'Expected one packaged CLI' }
           python scripts/check-parallel-zip-test.py --cli $cli[0].FullName --require-parallel
           exit $LASTEXITCODE
+      - name: Verify selected writes, skipped destinations and explicit thread caps
+        shell: pwsh
+        run: |
+          $cli = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter obz.exe)
+          if ($cli.Count -ne 1) { throw 'Expected one packaged CLI' }
+          $seven = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          python -B scripts/check-ordinary-selection.py --cli $cli[0].FullName --seven $seven --report "$env:RUNNER_TEMP/selection.json"
+          exit $LASTEXITCODE
+      - name: Save selected write diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x64-selected-writes
+          path: ${{ runner.temp }}/selection.json
+          if-no-files-found: warn
       - name: Verify archive compatibility with Windows and independent tools
         shell: pwsh
         env:
@@ -405,6 +420,28 @@ jobs:
           path: target/home-drop
           retention-days: 21
           if-no-files-found: error
+      - name: Cancel a drag, drop and paste mapped files from a mixed encrypted archive
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Disposable hosted x64 required' }
+          $exe = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter qing-zip.exe)
+          $package = @(Get-ChildItem -LiteralPath dist/x64 -File -Filter '*-portable.zip')
+          if ($exe.Count -ne 1 -or $package.Count -ne 1) { throw 'Expected one x64 GUI and portable ZIP' }
+          $env:QING_EXPORT_GUI = $exe[0].FullName
+          $env:QING_DRAG_GUI_SHA = (Get-FileHash -LiteralPath $exe[0].FullName).Hash.ToLowerInvariant()
+          $env:QING_DRAG_ARTIFACT_DIGEST = (Get-FileHash -LiteralPath $package[0].FullName).Hash.ToLowerInvariant()
+          $env:QING_DRAG_SOURCE_SHA = $env:GITHUB_SHA
+          $env:QING_DRAG_SOURCE_RUN = $env:GITHUB_RUN_ID
+          python -B scripts/check-hosted-drag-out.py
+          exit $LASTEXITCODE
+      - name: Save mapped Explorer drag and paste receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x64-explorer-export
+          path: drag-evidence
+          retention-days: 21
+          if-no-files-found: warn
       - name: Check native ZIP creation and real file symbolic links
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
         shell: pwsh

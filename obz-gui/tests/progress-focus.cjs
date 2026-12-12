@@ -36,7 +36,7 @@ test('progress replacement restores logical action, falls back on completion, ne
  const context={document:{activeElement:cancel},$:()=>content,overlay:{querySelector:()=>close},s:{active:1}};vm.createContext(context);vm.runInContext(src.slice(src.indexOf('function replaceSiblings('),src.indexOf('function renderProgress(')),context);
  context.refreshJobContent('running');assert.equal(focused,'cancel');controls=[output];context.refreshJobContent('done');assert.equal(focused,'output');controls=[];context.s.active=null;context.refreshJobContent('failed');assert.equal(focused,'close');focused=null;inside=false;context.refreshJobContent('running');assert.equal(focused,null);
 });
-test('background progress stays visible while collapsed, reflects unknown work, and persists confirmed completion',()=>{
+test('background progress stays visible while collapsed, reflects unknown work, and retires progress on confirmed completion',()=>{
  const elements=new Map();
  const get=id=>{
   if(!elements.has(id))elements.set(id,{dataset:{},style:{setProperty(){},removeProperty(){}},hasAttribute(name){return name in this;},toggleAttribute(name,enabled){if(enabled)this[name]='';else delete this[name];},getAttribute(name){return this[name]??null;},setAttribute(name,value){this[name]=value;},removeAttribute(name){delete this[name];}});
@@ -72,8 +72,11 @@ test('background progress stays visible while collapsed, reflects unknown work, 
  job.status='complete';
  job.cancelRequested=false;
  context.renderInlineTask();
- assert.equal(expanded.hidden,false);
- assert.equal(expanded.getAttribute('aria-valuenow'),'100');
+ assert.equal(expanded.hidden,true);
+ assert.equal(compact.hidden,true);
+ assert.equal(expanded.getAttribute('aria-valuenow'),null);
+ assert.equal(get('oa-task-phase').textContent,'已完成');
+ assert.equal(get('oa-task-metric').textContent,'');
  job.partial=true;
  context.renderInlineTask();
  assert.equal(expanded.hidden,true);

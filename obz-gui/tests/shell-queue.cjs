@@ -1,10 +1,12 @@
 // Pure queue model tests. These do not claim Explorer or desktop GUI clicks.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),test=require('node:test');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../frontend/app.js'),'utf8');
-const names=['archiveKey','archivePasswordError','pumpArchiveQueue','drainNativeArchives'];
+const names=['archiveKey','archivePasswordError','pumpArchiveQueue'];
 const functions=names.map(name=>source.split('\n').find(line=>line.startsWith(`function ${name}(`)||line.startsWith(`async function ${name}(`))).join('\n');
 assert.equal(functions.split('\n').length,names.length);
-const shell=source.slice(source.indexOf('function shellQueueStatus('),source.indexOf('function showCompressionFiles('));
+const drain=source.slice(source.indexOf('async function drainNativeArchives('),source.indexOf('let pendingNestedOpen='));
+assert.ok(drain.includes('take_pending_compression_files'));
+const shell=drain+source.slice(source.indexOf('function shellQueueStatus('),source.indexOf('function showCompressionFiles('));
 const finish=source.slice(source.indexOf('async function finishExtraction('),source.indexOf('async function runSecondaryListing('));
 const errorText=source.slice(source.indexOf('function archiveDirectoryError('),source.indexOf('function archiveOpenMessage('))+source.slice(source.indexOf('function taskError('),source.indexOf('function showPreservationNotice('));
 function fixture(options={}){
@@ -265,4 +267,17 @@ test('queue retry wakes only for pending work and disarms after it drains',async
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(f.timers.length,0);
  assert.equal(f.calls.filter(([name])=>name==='open').length,1);
+});
+
+test('shell selection over the transport limit offers a fresh dialog and never submits a prefix',async()=>{
+ const f=fixture();
+ f.native.files.push({Err:'右键入口最多接收 128 项，请拖入「新建压缩包」。'});
+ await f.context.drainNativeArchives();
+ await f.context.pumpArchiveQueue();
+ const dialog=f.calls.find(call=>call[0]==='dialog');
+ assert.match(dialog[2],/128/);
+ assert.match(dialog[3],/data-action="compress"/);
+ assert.deepEqual(f.errors,[]);
+ assert.equal(f.context.pendingFileGroups.length,0);
+ assert.equal(f.calls.some(call=>call[0]==='compress'||call[0]==='run'),false);
 });

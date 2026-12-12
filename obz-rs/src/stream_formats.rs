@@ -421,10 +421,11 @@ fn extract_inner(path: &str, dest: &str, opts: &EngineOptions, verify_unselected
     guarded(|| {
         let mut a = open(path, opts)?;
         let selection = engine::Selection::new(&opts.selected);
+        selection.ensure_complete(a.items.iter().map(|item| &item.entry))?;
         let chosen: Vec<_> = a
             .items
             .iter()
-            .filter(|i| selection.contains(&i.entry.name))
+            .filter(|i| selection.contains_entry(&i.entry))
             .collect();
         if !opts.selected.is_empty() && chosen.is_empty() {
             return Err("selected entries not found".into());

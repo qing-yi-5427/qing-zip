@@ -250,6 +250,23 @@ fn unactivated_server_exits_and_long_commands_do_not_split() {
 }
 
 #[test]
+fn ordinary_shell_command_accepts_whole_groups_and_rejects_overflow() {
+    let exe = Path::new(r"C:\app\qing-zip.exe");
+    for count in [1,128,129] {
+        let files: Vec<_> = (0..count).map(|i| format!(r"C:\Data\文件 {i}.txt")).collect();
+        let command = compression_command(exe, &files);
+        if count == 129 {
+            assert!(command.is_err());
+        } else {
+            let command = command.unwrap();
+            assert_eq!(command.get_args().skip(1).collect::<Vec<_>>().len(), count);
+        }
+    }
+    let long = vec!["中😀".repeat(110); 128];
+    assert!(compression_command(exe, &long).is_err());
+}
+
+#[test]
 fn complete_selection_limit_and_reparse_ancestors_are_enforced() {
     use std::os::windows::process::CommandExt;
     let _com = Apartment::open().unwrap();

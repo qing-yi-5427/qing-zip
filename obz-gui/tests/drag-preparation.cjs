@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const text=fs.readFileSync(require('node:path').join(__dirname,'../frontend/app.js'),'utf8');
-const code=text.slice(text.indexOf('let dragGesture=null;'),text.indexOf('const scrollTimers='));
+const code=text.slice(text.indexOf('function extractPasswordRequired('),text.indexOf('function syncExtractPassword('))+text.slice(text.indexOf('function selectionContext('),text.indexOf('function checkSelectionContext('))+text.slice(text.indexOf('function selectedExportRequest('),text.indexOf('async function run('))+text.slice(text.indexOf('let dragGesture=null;'),text.indexOf('const scrollTimers='));
 const compositionGuard=text.split('\n').find(line=>line.startsWith('function isCompositionKey('));
 const run=text.slice(text.indexOf('async function run('),text.indexOf('async function finishExtraction('));
 const progress=text.slice(text.indexOf('function updateJobProgress('),text.indexOf('function jobMeasurements('));
@@ -12,8 +12,8 @@ function fixture(){
  let captured=false;
  function target(prefix){return {addEventListener:(type,fn)=>events.set(prefix+type,fn)};}
  const context={
-  dragCandidate:null,dragBusy:false,suppressRowClick:false,lastSelectShift:false,overlay:{hidden:true},
-  s:{active:null,jobs:[],selected:new Set(['a.bin']),archive:'sample.7z',view:'files'},
+  $:()=>null,dragCandidate:null,dragBusy:false,suppressRowClick:false,lastSelectShift:false,overlay:{hidden:true},
+  s:{active:null,jobs:[],entries:[{name:'a.bin'}],selected:new Set(['a.bin']),archive:'sample.7z',view:'files'},
   root:{...target('root:'),setPointerCapture(){captured=true},hasPointerCapture(){return captured},
    releasePointerCapture(id){captured=false;events.get('root:lostpointercapture')({pointerId:id,target:this});}},
   window:target('window:'),crypto:{randomUUID:()=> '21968181-d961-4b93-bfb1-0b36a1b9849a'},

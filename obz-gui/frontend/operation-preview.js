@@ -1,19 +1,22 @@
 (function () {
   'use strict';
   const pageSize = 50;
-  function mount(host, {kind, request, invoke, bytes, date, confirm, decision}) {
+  function mount(host, {kind, request, invoke, bytes, date, confirm, decision, toolbar, willReplace}) {
     const doc = host.ownerDocument;
     const button = doc.createElement('button'), status = doc.createElement('p');
     const list = doc.createElement('ul'), more = doc.createElement('button');
     button.type = more.type = 'button';
     button.className = more.className = 'qa-button quiet';
-    button.textContent = kind === 'sync' ? '查看将删除的条目' : '查看同名文件';
+    button.textContent = kind === 'sync' ? '查看将删除的条目' : toolbar ? '检查同名' : '查看同名文件';
     status.className = 'qa-sub';
     status.setAttribute('role', 'status');
     list.className = 'oa-preview-members';
     more.textContent = '显示更多';
     more.hidden = list.hidden = status.hidden = true;
-    host.append(button, status, list, more);
+    if (toolbar) {
+      toolbar.append(button);
+      host.append(status, list, more);
+    } else host.append(button, status, list, more);
     let generation = 0, running = false, reviewed = null, displayed = 0, requested = false, key;
     const keyOf = args => args && JSON.stringify({...args, options:{...args.options, password:!!args.options.password}});
     function state(message) {
@@ -34,6 +37,7 @@
       const args = request(), next = keyOf(args);
       if (next !== key) { invalidate(); key = next; }
       host.hidden = !args;
+      if (toolbar) toolbar.hidden = !args;
       button.disabled = !args || running;
     }
     function appendPage() {
@@ -80,7 +84,8 @@
         displayed = 0;
         const count = kind === 'sync' ? data.removed.length : data.conflicts.length;
         state(kind === 'sync' ? (count ? '将删除 ' + count + ' 个包内条目' : '此次同步没有待删除条目') :
-          (count ? '发现 ' + count + ' 个同名或阻挡输出的项目' : '此位置没有同名文件'));
+          (count ? toolbar && willReplace?.() && data.conflicts.every(c => c.kind === 'file')
+            ? '将替换 ' + count + ' 个文件' : '发现 ' + count + ' 个同名或阻挡输出的项目' : '此位置没有同名文件'));
         appendPage();
         if (confirm) confirm.disabled = false;
         return data;

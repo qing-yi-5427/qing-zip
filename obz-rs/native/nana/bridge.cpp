@@ -828,7 +828,7 @@ void manifest(IInArchive *arc, Shared &state, uint64_t source_size, uint32_t sin
   state.total = total;
 }
 
-void approve_manifest(Shared &state, bool verification) {
+void approve_manifest(Shared &state, bool allow_no_output) {
   auto n = static_cast<uint32_t>(state.items.size());
   state.gotten.resize(n); state.prepared.resize(n); state.done.resize(n); state.bytes.resize(n);
   std::vector<QzSelectedItem> values; values.reserve(n);
@@ -840,7 +840,7 @@ void approve_manifest(Shared &state, bool verification) {
   exact(state.host.accept_manifest(state.host.context, values.data(), n, acknowledgement.data()), "manifest rejected by trusted host");
   bool any = false;
   for (uint8_t b : acknowledgement) { if (b > 1) fail("incomplete or invalid selection acknowledgement"); any |= b != 0; }
-  if (!any && !verification) fail("no requested archive entries matched");
+  if (!any && !allow_no_output) fail("no requested archive entries matched");
   state.selected.assign(acknowledgement.begin(), acknowledgement.end()); // Host never saw this storage.
 }
 
@@ -1215,7 +1215,9 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
       lanes = decoder_count(inner.get(), *state, 2, parallel, groups, true);
       if (!lanes) throw UnsupportedLayout{"ZIP has insufficient independent verification work"};
     }
-    approve_manifest(*state, verification);
+    // Direct jobs may have a nonempty, validated selection all of whose
+    // destinations were skipped. Still require the complete decode ledger.
+    approve_manifest(*state, verification || (direct && !parallel));
     if (verify_zip && std::find(state->selected.begin(), state->selected.end(), 1) != state->selected.end())
       fail("parallel verification cannot accept output handles");
     exact(host.prepare_private_tree(host.context), "private selected directory preparation");

@@ -20,8 +20,8 @@ test('toolbox and settings route to the same password book and return to their o
   const noop = () => {};
   let mounts = 0;
   const {action, navigate} = vm.runInNewContext(source, {
-    s, main, overlay: {dataset: {}}, homeIntake: false, archiveTabs: [], currentTabId: null, toolContext: null,
-    passwordBook: {pageMarkup: '<form data-book-add></form>', mountPage: () => mounts++},
+    s, main, root:{dataset:{}}, overlay: {dataset: {}}, homeIntake: false, archiveTabs: [], currentTabId: null, toolContext: null,
+    passwordBook: {mountAutomatic:noop, pageMarkup: '<form data-book-add></form>', mountPage: () => mounts++},
     appVersion: 'fixture', folderMenuEnabled: false, fileMenuEnabled: false,
     esc: String, icon: noop, opts: noop,
     btn: (label, action) => `<button data-action="${action}">${label}</button>`,

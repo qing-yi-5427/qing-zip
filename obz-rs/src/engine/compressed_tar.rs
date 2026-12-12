@@ -365,10 +365,9 @@ fn scan_stream(reader: impl Read, ctl: &JobControl, mut request: Request<'_>) ->
         let padded = (size.checked_add(511).ok_or("invalid TAR member size")? / 512) * 512;
         payload_end = item.raw_file_position().checked_add(padded).ok_or("invalid TAR member position")?;
         let name = name.trim_end_matches('/');
-        if kind.is_dir() && name == "." { continue; }
+        if validate_listing_member(name, kind.is_dir(), "", Some(size), &mut seen)?.is_none() { continue; }
         let relative = validate_name(name)?;
         let name = if cfg!(windows) { name.replace('/', "\\") } else { name.to_owned() };
-        validate_listing_member(&name, kind.is_dir(), "", &mut seen)?;
         // Include the inventory's allocations and the later tree-validation
         // keys when deciding how much metadata can be retained.
         metadata_bytes = metadata_bytes.saturating_add(384 + name.len().saturating_mul(4));

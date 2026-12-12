@@ -33,7 +33,9 @@ pub struct Request {
     pub max_bytes: Option<u64>,
     pub smart: bool,
     pub detect_header_encryption: bool,
+    pub capture_revision: bool,
     pub allow_unencrypted_projection: bool,
+    pub require_selection: bool,
     pub hashes: Vec<String>,
     pub benchmark: Option<engine::benchmark::Options>,
     #[cfg(all(windows,target_pointer_width="64"))]
@@ -83,8 +85,9 @@ fn list_archive_by_format(path:&str,opts:&EngineOptions)->Result<Vec<engine::Ent
 /// as UTF-8 unless the user chose a code page. Names then match in every
 /// operation: list, extract, test, preview, delete and rename.
 pub(crate) fn with_name_codepage(path:&str,opts:&EngineOptions)->Option<EngineOptions>{
-    (opts.codepage.is_none() && crate::zip_names::implicit_utf8_names(path))
-        .then(|| EngineOptions{codepage:Some(65001),..opts.clone()})
+    if opts.codepage.is_some() { return None; }
+    let codepage = crate::zip_names::detect(path).codepage(opts)?;
+    Some(EngineOptions { codepage: Some(codepage), ..opts.clone() })
 }
 pub fn test_archive(path:&str,opts:&EngineOptions)->Result<(),String>{
     let detected = with_name_codepage(path, opts);
@@ -193,6 +196,10 @@ pub enum OperationResponse {
         entries: Vec<engine::Entry>,
         #[serde(skip_serializing_if = "Option::is_none")]
         header_encrypted: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        archive_revision: Option<String>,
+        #[serde(skip)]
+        legacy_names: bool,
     },
     Json(Value),
 }
@@ -216,10 +223,13 @@ fn serialize_listing_entries<S: serde::Serializer>(entries: &[engine::Entry], se
 /// Compatibility entry point for callers that inspect or mutate the JSON tree.
 pub fn execute(r: Request) -> Result<Value, String> {
     match execute_request(r)? {
-        OperationResponse::Listing { entries, header_encrypted } => {
+        OperationResponse::Listing { entries, header_encrypted, archive_revision, .. } => {
             let mut result = json!({ "entries": entries });
             if let Some(encrypted) = header_encrypted {
                 result["header_encrypted"] = json!(encrypted);
+            }
+            if let Some(revision) = archive_revision {
+                result["archive_revision"] = json!(revision);
             }
             Ok(result)
         },
@@ -229,6 +239,9 @@ pub fn execute(r: Request) -> Result<Value, String> {
 
 /// No shell commands or arbitrary application execution are accepted here.
 pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
+    if r.require_selection && (r.options.selected.is_empty() || r.options.selected.iter().any(|s| s.is_empty())) {
+        return Err("选中项目为空，请重新选择。".into());
+    }
     if r.options.preserve_input_atime && !matches!(r.operation.as_str(),"add"|"archive-add"|"archive-move"|"create") {
         return Err("此操作尚未覆盖输入访问时间保护，未执行操作".into());
     }
@@ -243,12 +256,24 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         r.options.password = Some(services::Vault::open(vault_path()?)?.password_book_password(id)?);
     }
     if r.operation == "list" {
+        // Failed revision capture still allows browsing. An empty revision
+        // cannot authorize an edit, including through a preloaded listing.
+        #[cfg(windows)]
+        let pin = r.capture_revision.then(|| engine::ReviewedInput::capture(std::path::Path::new(&r.path),
+            &r.options.control.clone().unwrap_or_default()).ok()).flatten();
+        #[cfg(windows)]
+        let archive_revision = r.capture_revision.then(|| pin.as_ref().map_or("", |p| p.revision()).to_owned());
+        #[cfg(not(windows))]
+        let archive_revision = None;
+        let hint = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if r.capture_revision { r.options.legacy_names = Some(hint.clone()); }
+        let legacy_names = || hint.load(std::sync::atomic::Ordering::Relaxed);
         let header_encrypted = r.detect_header_encryption.then_some(false);
         if r.detect_header_encryption && r.options.password.is_some() {
             let mut no_password = r.options.clone();
             no_password.password = None;
             match list_archive(&r.path, &no_password) {
-                Ok(entries) => return Ok(OperationResponse::Listing { entries, header_encrypted }),
+                Ok(entries) => return Ok(OperationResponse::Listing { entries, header_encrypted, archive_revision, legacy_names: legacy_names() }),
                 Err(error) => {
                     let error_lower = error.to_ascii_lowercase();
                     if !["password", "encrypted archive"].iter().any(|term| error_lower.contains(term)) {
@@ -257,19 +282,35 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
                 }
             }
             let entries = list_archive(&r.path, &r.options)?;
-            return Ok(OperationResponse::Listing { entries, header_encrypted: Some(true) });
+            return Ok(OperationResponse::Listing { entries, header_encrypted: Some(true), archive_revision, legacy_names: legacy_names() });
         }
-        return Ok(OperationResponse::Listing { entries: list_archive(&r.path, &r.options)?, header_encrypted });
+        return Ok(OperationResponse::Listing { entries: list_archive(&r.path, &r.options)?, header_encrypted, archive_revision, legacy_names: legacy_names() });
     }
     #[cfg(windows)]
     let atime=if r.options.preserve_input_atime && matches!(r.operation.as_str(),"add"|"archive-add"|"archive-move"|"create") {
         let report=std::sync::Arc::new(std::sync::Mutex::new(crate::source_access::Report::default()));r.options.input_atime_report=Some(report.clone());Some(report)
     }else{None};
-    if matches!(r.operation.as_str(),"archive-properties"|"delete"|"rename"|"add"|"archive-add"|"archive-move")
+    if r.operation == "archive-properties"
         || (r.operation == "extract" && r.smart)
     {
         if let Some(options)=with_name_codepage(&r.path,&r.options) { r.options=options; }
     }
+    #[cfg(windows)]
+    let _reviewed_read = if matches!(r.operation.as_str(), "extract" | "archive-export" | "preview") {
+        let (path, revision) = match &r.source_archive {
+            Some(source) if r.operation == "archive-export" => (&source.path, &r.options.reviewed_source),
+            _ => (&r.path, &r.options.reviewed_archive),
+        };
+        engine::ReviewedInput::checked(std::path::Path::new(path), revision.as_deref(), &r.options.control.clone().unwrap_or_default())?
+    } else { None };
+    #[cfg(windows)]
+    let skip_pin = if r.capture_revision && r.operation == "extract" && r.options.overwrite == "skip" && _reviewed_read.is_none() {
+        Some(engine::ReviewedInput::capture(std::path::Path::new(&r.path), &r.options.control.clone().unwrap_or_default())?)
+    } else { None };
+    #[cfg(windows)]
+    let skip_revision = if r.capture_revision && r.operation == "extract" && r.options.overwrite == "skip" {
+        skip_pin.as_ref().or(_reviewed_read.as_ref()).map(|pin| pin.revision().to_owned())
+    } else { None };
     let explain_volumes=(r.operation == "extract" && r.smart).then(|| r.path.clone());
     let outcomes = if r.operation == "extract" && matches!(r.options.overwrite.as_str(), "rename" | "skip") {
         let outcomes = std::sync::Arc::new(engine::ExtractionOutcomes::default());
@@ -283,6 +324,8 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
     #[cfg(windows)]
     if let Some(report)=atime{let report=report.lock().unwrap_or_else(|e|e.into_inner());result["input_atime"]=serde_json::to_value(&*report).map_err(|e|e.to_string())?;result["input_atime"]["summary"]=report.summary().into();}
     if let Some(outcomes) = outcomes { outcomes.append_to(&mut result); }
+    #[cfg(windows)]
+    if let Some(revision) = skip_revision { result["archive_revision"] = json!(revision); }
     Ok(OperationResponse::Json(result))
 }
 
@@ -594,7 +637,7 @@ fn base64(data: &[u8]) -> String {
         };
         for entries in [Vec::new(), vec![entry]] {
             let legacy = json!({ "entries": &entries });
-            let response = OperationResponse::Listing { entries, header_encrypted: None };
+            let response = OperationResponse::Listing { entries, header_encrypted: None, archive_revision: None, legacy_names: false };
             assert_eq!(serde_json::to_vec_pretty(&response).unwrap(), serde_json::to_vec_pretty(&legacy).unwrap());
             assert_eq!(serde_json::to_vec(&response).unwrap(), serde_json::to_vec(&legacy).unwrap());
         }

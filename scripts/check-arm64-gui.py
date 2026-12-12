@@ -123,7 +123,8 @@ def main():
     click('[data-action=app-menu]');click('[data-menu=file]');click('[data-action=open-path]');fill('#qa-open-path',archive);click('[data-action=open-submit]')
     wait('document.querySelectorAll("[data-row]").length===3');shot('01-open');check('real menu path input opens ZIP and lists all three Unicode/empty members')
     click('[data-action=extract]');fill('#qa-destination',dest)
-    for sel in ['#qa-smart','#oa-open-after','#oa-close-after','#oa-recycle-after']:
+    assert js('document.querySelector("#oa-recycle-after").value') == 'keep'
+    for sel in ['#qa-smart','#oa-open-after','#oa-close-after']:
      if js('document.querySelector('+json.dumps(sel)+').checked'):click(sel)
     click('[data-action=startextract]');finish()
     assert {p.name:sha(p) for p in dest.iterdir()}=={n:hashlib.sha256(b).hexdigest() for n,b in payload.items()};assert sha(archive)==original

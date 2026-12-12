@@ -40,10 +40,10 @@
   --qa-ease-out: cubic-bezier(.22, 1, .36, 1);
   --qa-ease-in: cubic-bezier(.4, 0, 1, 1);
   --qa-ease-move: cubic-bezier(.65, 0, .35, 1);
-  --qa-dur-quick: 140ms;
-  --qa-dur-base: 200ms;
-  --qa-dur-sheet: 260ms;
-  --qa-dur-exit: 140ms;
+  --qa-dur-quick: 110ms;
+  --qa-dur-base: 160ms;
+  --qa-dur-sheet: 200ms;
+  --qa-dur-exit: 110ms;
 }
 
 body {

@@ -246,3 +246,48 @@
   min-height: 32px;
 }
 #qing-archive .oa-compression-dialog [aria-invalid="true"] { border-color: var(--qa-danger); }
+
+/* Leave room for the path when the display name fits in a single row. */
+#qing-archive .oa-compression-dialog .oa-compression-save-heading {
+  display: contents;
+}
+#qing-archive .oa-compression-dialog :is(#oa-compression-name-field,#oa-output-drop):not([hidden]),
+#qing-archive .oa-compression-dialog .oa-format-level label.qa-field {
+  display: grid;
+  grid-template-columns: 4.6em minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 8px;
+  margin: 0 0 8px;
+}
+#qing-archive #oa-compression-name-field #oa-compression-filename {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: var(--qa-font-control);
+}
+#qing-archive .oa-compression-dialog .oa-format-level {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 16px;
+}
+#qing-archive .oa-compression-dialog .oa-format-level select { width: 100%; }
+#qing-archive .oa-compression-dialog .oa-compression-disclosures {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+#qing-archive .oa-compression-dialog details.oa-compression-preset {
+  margin: 0;
+  padding: 7px 10px;
+}
+#qing-archive .oa-compression-dialog .oa-compression-preset > summary {
+  font-size: var(--qa-font-control);
+  color: inherit;
+  padding-block: 2px;
+}
+#qing-archive .oa-compression-dialog .oa-compression-preset[open] { flex-basis: 100%; }
+#qing-archive #oa-output-drop.oa-drop-active { grid-template-columns: max-content minmax(0,1fr); }
+@media (max-width: 575px) {
+  #qing-archive .oa-compression-dialog .oa-format-level { grid-template-columns: minmax(0, 1fr); }
+}

@@ -125,7 +125,8 @@ pub(super) fn reviewed_replace(
 }
 
 fn member_key(name: &str) -> String {
-    name.replace('\\', "/").trim_end_matches('/').to_lowercase()
+    validate_name(name).map(|member|path_key(&member))
+        .unwrap_or_else(|_|name.replace('\\', "/").trim_end_matches('/').to_lowercase())
 }
 
 fn source_tree(
@@ -345,6 +346,7 @@ pub(super) fn conflict_inventory(
     let mut replacements = HashMap::new();
     let mut parents = HashMap::<PathBuf, Parent>::new();
     let selection = Selection::new(&opts.selected);
+    selection.ensure_complete(entries)?;
     let ctl = control(opts);
     for entry in entries
         .iter()

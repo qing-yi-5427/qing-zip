@@ -14,11 +14,12 @@ def place(hwnd,z,x,y,width,height):
 
 u.SetProcessDPIAware()
 from PIL import ImageGrab
-from pywinauto import Desktop, mouse
+from pywinauto import Desktop, keyboard, mouse
 from win32com.client import Dispatch
 
 result=Path('drag-evidence');result.mkdir()
-exe=next((Path(os.environ['RUNNER_TEMP'])/'qing-trial').rglob('qing-zip.exe'))
+review = os.environ.get('QING_EXPORT_GUI')
+exe = Path(review).resolve(strict=True) if review else next((Path(os.environ['RUNNER_TEMP'])/'qing-trial').rglob('qing-zip.exe'))
 assert hashlib.sha256(exe.read_bytes()).hexdigest()==os.environ['QING_DRAG_GUI_SHA']
 report={'binary':hashlib.sha256(exe.read_bytes()).hexdigest(),
         'tested_source':os.environ['QING_DRAG_SOURCE_SHA'],'source_run':os.environ['QING_DRAG_SOURCE_RUN'],
@@ -45,9 +46,20 @@ def manifest(p):
 with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'],prefix='qing-drag-study-',ignore_cleanup_errors=True) as tmp:
     scratch=Path(tmp);dest=scratch/'Destination';dest.mkdir()
     archive=scratch/'selection.zip'
-    contents={'take.txt':b'first file', 'nested/one.txt':b'inside selected folder','dont-copy.txt':b'not selected'}
-    with zipfile.ZipFile(archive,'w') as z:
+    chosen = 'take?.txt' if review else 'take.txt'
+    contents={chosen:b'first file', 'nested/one.txt':b'inside selected folder','dont-copy.txt':b'not selected'}
+    if review:
+        private = scratch/'private.txt'
+        private.write_bytes(b'must not be exported')
+        subprocess.run([exe.with_name('obz.exe'), 'create', archive, private, '--format', 'zip',
+                        '--password-stdin'], input=b'generated-fixture-key\n', check=True, timeout=30)
+    with zipfile.ZipFile(archive, 'a' if review else 'w') as z:
         for name,data in contents.items():z.writestr(name,data)
+    if review:
+        with zipfile.ZipFile(archive) as z:
+            assert z.getinfo(private.name).flag_bits & 1
+            assert not z.getinfo(chosen).flag_bits & 1
+        report['mixed_encryption'] = True
     original_archive_sha=hashlib.sha256(archive.read_bytes()).hexdigest()
     shell=Dispatch('Shell.Application')
     shell.Open(str(dest))
@@ -68,8 +80,8 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'],prefix='qing-drag
         u.ShowWindow(target_hwnd,9);u.SetWindowPos(target_hwnd,-1,200,5,width-205,height-65,0x40)
         u.ShowWindow(win.handle,9);u.SetWindowPos(win.handle,-1,0,0,left_width,height-65,0x40)
         u.SetForegroundWindow(win.handle)
-        row=wait(lambda:find(win,'take.txt','Button'),'archive file')
-        for name in ['take.txt','nested']:
+        row=wait(lambda:find(win,chosen,'Button'),'archive file')
+        for name in [chosen,'nested']:
             cb=wait(lambda:find(win,'选择 '+name,'CheckBox'),'checkbox '+name)
             coords=center(cb.rectangle());assert owner(coords)==win.handle,(coords,owner(coords),win.handle)
             mouse.click(coords=coords)
@@ -97,7 +109,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'],prefix='qing-drag
                 x=int((point[0]+22)*(1-step/14)+drop[0]*step/14);y=int(point[1]*(1-step/14)+drop[1]*step/14)
                 mouse.move(coords=(x,y));time.sleep(.075)
             time.sleep(.5)
-        expected={name:hashlib.sha256(data).hexdigest() for name,data in contents.items() if name!='dont-copy.txt'}
+        expected={name.replace('?', '_'):hashlib.sha256(data).hexdigest() for name,data in contents.items() if name!='dont-copy.txt'}
         assert not drag_stages()
         move_selection()
         active=drag_stages()
@@ -120,7 +132,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'],prefix='qing-drag
         assert manifest(dest)=={}
         file_navigation=wait(lambda:find(win,'文件','Button'),'file navigation')
         mouse.click(coords=center(file_navigation.rectangle()))
-        wait(lambda:find(win,'take.txt','Button'),'return to archive')
+        wait(lambda:find(win,chosen,'Button'),'return to archive')
         wait(lambda:not drag_stages(),'private export files released after Escape',8)
         report['after_escape_stages']=drag_stages()
         report['escape_left_empty_destination']=True
@@ -133,6 +145,42 @@ with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP'],prefix='qing-drag
         report['after_copy_stages']=drag_stages()
         assert report['after_copy_stages']=={}
         save('after')
+        if review:
+            import win32clipboard as clip
+            # This test only runs in a fresh hosted VM. Observe actual CF_HDROP
+            # and Explorer's pasted files independently of the application.
+            def dropped_names():
+                try:
+                    clip.OpenClipboard()
+                except Exception:
+                    return []
+                try:
+                    if not clip.IsClipboardFormatAvailable(clip.CF_HDROP):
+                        return []
+                    return sorted(Path(p).name for p in clip.GetClipboardData(clip.CF_HDROP))
+                finally:
+                    clip.CloseClipboard()
+            pasted = scratch/'Clipboard'
+            pasted.mkdir()
+            target.Navigate(str(pasted))
+            wait(lambda: os.path.normcase(target.Document.Folder.Self.Path)==os.path.normcase(str(pasted)),
+                 'empty Explorer paste folder')
+            # Selection is preserved by a successful drag. Reconfirm it on the
+            # actual checkbox controls before sending a real keyboard gesture.
+            win.set_focus()
+            for name in [chosen, 'nested']:
+                cb=wait(lambda:find(win,'选择 '+name,'CheckBox'), 'selection '+name)
+                if not cb.get_toggle_state():
+                    mouse.click(coords=center(cb.rectangle()))
+            keyboard.send_keys('^c')
+            wait(lambda:dropped_names()==['nested','take_.txt'], 'two mapped clipboard paths')
+            report['clipboard_names']=dropped_names()
+            assert owner(drop)==target_hwnd
+            mouse.click(coords=drop)
+            keyboard.send_keys('^v')
+            wait(lambda:manifest(pasted)==expected, 'exact files pasted by Explorer')
+            report['clipboard_pasted']=manifest(pasted)
+            save('clipboard')
         assert hashlib.sha256(archive.read_bytes()).hexdigest()==original_archive_sha
         report['archive_sha256_before_and_after']=original_archive_sha
         report['passed']=True

@@ -590,9 +590,10 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
     guarded(|| {
         let entries = list(path, opts)?;
         let selection = engine::Selection::new(&opts.selected);
+        selection.ensure_complete(&entries)?;
         let chosen: Vec<_> = entries
             .into_iter()
-            .filter(|e| selection.contains(&e.name))
+            .filter(|e| selection.contains_entry(e))
             .collect();
         if !opts.selected.is_empty() && chosen.is_empty() {
             return Err("selected ACE entries not found".into());

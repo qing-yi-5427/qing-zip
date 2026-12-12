@@ -234,8 +234,9 @@ test('nested save shows the real outer archive and the path of each enclosed mem
 
 test('clicking a task result reveals that task output, including numeric native job IDs', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/app.js'), 'utf8');
-  const handler = source.split('\n').find(line => line.startsWith("root.addEventListener('click',async") && line.includes('dataset.jobOutput'));
-  assert.ok(handler);
+  const start = source.lastIndexOf("root.addEventListener('click',async", source.indexOf('if(b.dataset.jobOutput){'));
+  const handler = source.slice(start,source.indexOf("root.addEventListener('input'",start));
+  assert.ok(start>=0 && handler.includes('dataset.jobOutput'));
   let click;
   const calls = [];
   const jobs = [
@@ -309,21 +310,23 @@ test('compact directories restore the original path when adjacent rows share a p
 
 test('clipboard export discards incomplete output and publishes only a completed selection', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../frontend/app.js'), 'utf8');
-  const copy = source.slice(source.indexOf('async function copySelectedFiles('), source.indexOf('async function run('));
+  const copy = source.slice(source.indexOf('function extractPasswordRequired('),source.indexOf('function syncExtractPassword('))+source.slice(source.indexOf('function selectionContext('),source.indexOf('function checkSelectionContext('))+source.slice(source.indexOf('async function copySelectedFiles('), source.indexOf('async function run('));
   for (const failure of [null, 'extract', 'publish_clipboard_export']) {
     const calls = [], notices = [];
     const context = makeContext({
-      s: {archive: 'sample.zip', selected: new Set(['nested/item.txt'])},
+      s: {archive: 'sample.zip', entries:[{name:'nested/item.txt'}],selected: new Set(['nested/item.txt'])}, $:()=>null,
       invoke: async (name, args) => {
         calls.push(name);
         if (name === failure) throw Error(name);
         if (name === 'clipboard_directory') return 'C:\\export';
-        if (name === 'publish_clipboard_export') assert.equal(args.paths[0], 'C:\\export\\nested\\item.txt');
+        if (name === 'publish_clipboard_export') assert.equal(args.members[0], 'nested/item.txt');
       },
       run: async (request, label, options) => {
         calls.push('extract');
         assert.equal(request.dest, 'C:\\export');
         assert.equal(options.temporaryOutput, true);
+        assert.equal(request.allow_unencrypted_projection,true);
+        assert.equal(request.require_selection,true);
         if (failure === 'extract') throw Error('cancelled');
       },
       toast: message => notices.push(message)
@@ -629,7 +632,8 @@ test('batch count excludes failed integrity and advances the next job from the c
  assert.equal(batch.done,2);
  Object.assign(context,{esc:String,btn:()=>''});
  const lastCard=context.jobCard(state.jobs[2]);
- assert.match(lastCard,/已完成 · 100%/);
+ assert.match(lastCard,/完整性检查通过/);
+ assert.doesNotMatch(lastCard,/100%|data-job-progress/);
  assert.doesNotMatch(lastCard,/总进度|66%/);
 });
 
@@ -690,4 +694,23 @@ test('queued archive progress appears only for a slow listing and can cancel it'
   slow.settle({status: 'complete', progress: {}});
   await assert.rejects(slow.result, /operation cancelled/);
   assert.equal(slow.s.active, null);
+});
+
+test('a native retained-output receipt survives error translation and identifies the actual output folder',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../frontend/app.js'),'utf8');
+  const context=makeContext({});
+  vm.runInContext(taskSource(source),context);
+  for(const status of ['failed','cancelled']){
+    const job={operation:'extract',background:true};
+    const progress={phase:'decoding',partial_output:{retained:17,destination:'D:/chosen',cleanup_incomplete:true}};
+    context.updateJobProgress(job,{status,error:'archive CRC verification failed',progress});
+    assert.equal(context.jobStatus(job),'部分完成');
+    assert.equal(job.partial,true);
+    assert.equal(job.outputPath,'D:/chosen');
+    assert.equal(job.partialOutput.retained,17);
+    assert.match(job.summary,/17.*未能清理.*检查/);
+    const privateJob={operation:'extract',background:false};
+    context.updateJobProgress(privateJob,{status,error:'cancelled',progress});
+    assert.equal(privateJob.outputPath,undefined);
+  }
 });

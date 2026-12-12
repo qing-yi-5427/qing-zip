@@ -199,7 +199,12 @@ pub fn copy(
         return Err("压缩包复制仅支持保留其他成员的添加模式".into());
     }
     let ctl = control(opts);
-    let exported = prepare(source, &ctl)?;
+    // Hold the reviewed read only through the complete source projection.
+    // Import takes a separate checked write lock, possibly on this same ZIP.
+    let exported = {
+        let _pin = ReviewedInput::checked(Path::new(&source.path), opts.reviewed_source.as_deref(), &ctl)?;
+        prepare(source, &ctl)?
+    };
     #[cfg(test)]
     AFTER_PREPARE.with(|hook| {
         if let Some(run) = hook.borrow_mut().take() {

@@ -18,7 +18,8 @@ fn strength(entry: &Entry) -> u8 {
 }
 
 fn name(entry: &Entry) -> String {
-    path_key(Path::new(&entry.name)).trim_end_matches('/').to_owned()
+    validate_name(&entry.name).map(|member|path_key(&member))
+        .unwrap_or_else(|_|path_key(Path::new(&entry.name)).trim_end_matches('/').to_owned())
 }
 
 impl Protection {

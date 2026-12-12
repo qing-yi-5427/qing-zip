@@ -52,7 +52,7 @@ def extraction_dialog(page, destination):
     expect(page.locator('#qa-destination')).to_be_visible()
     page.locator('#qa-destination').fill(str(destination))
     page.locator('#qa-smart').uncheck()
-    expect(page.locator('#oa-recycle-after')).not_to_be_checked()
+    expect(page.locator('#oa-recycle-after')).to_have_value("keep")
 
 
 def open_output_in_explorer(page, destination):

@@ -243,3 +243,15 @@
   #qing-archive .oa-archive-search { flex-basis: 100%; max-width: 100%; }
   #qing-archive .oa-archive-selection .qa-actions { gap: 4px; }
 }
+
+#qing-archive .oa-archive-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#qing-archive .oa-archive-selection > .oa-selection-actions { flex: 1 1 auto; }
+#qing-archive .oa-archive-selection > [data-action=codepage] {
+  color: var(--qa-accent);
+  margin: 0 5px;
+}

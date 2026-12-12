@@ -73,12 +73,16 @@ def extraction_form(page, destination, strategy, selected=SELECTED):
     page.locator("#qa-smart").uncheck()
     expect(page.locator("#oa-deep-extract")).not_to_be_checked()
     expect(page.locator("#oa-recycle-after")).to_be_disabled()
-    expect(page.locator("#oa-recycle-after")).not_to_be_checked()
+    expect(page.locator("#oa-recycle-after")).to_have_value("keep")
     conflict = page.locator("#qa-conflict")
     assert conflict.locator("option").all_text_contents() == list(STRATEGIES.values())
     conflict.select_option(strategy)
     expect(page.locator("#oa-expected-output")).to_have_attribute("data-path", str(destination))
-    return page.locator("#qa-conflict-help").inner_text()
+    if strategy == "overwrite":
+        page.locator("#oa-output-tools button").click()
+        expect(page.locator("#oa-extract-file-list [role=status]")).to_contain_text("1 个")
+    help_text = page.locator("#qa-conflict-help")
+    return help_text.inner_text() if help_text.is_visible() else ""
 
 
 def expand_task(page, status):
@@ -88,8 +92,11 @@ def expand_task(page, status):
         page.locator("#oa-task-toggle").click()
 
 
-def outcome(page, destination, failure, expected_files):
-    expand_task(page, "失败" if failure else "已完成")
+def outcome(page, destination, failure, expected_files, strategy=None):
+    status = "失败" if failure else "部分跳过" if strategy == "skip" else "已完成"
+    expand_task(page, status)
+    job = page.locator("#oa-task-output").get_attribute("data-job-output")
+    assert job and job.isdigit()
     if failure:
         retry = page.locator('#oa-task-panel [data-action^="extract-retry-"]')
         expect(retry).to_be_visible()
@@ -97,15 +104,21 @@ def outcome(page, destination, failure, expected_files):
     else:
         expect(page.locator("#oa-task-output")).to_be_visible()
     page.locator('[data-view="history"]').click()
-    card = page.locator("[data-job-card]").filter(has_text="解压选中").first
+    card = page.locator(f'[data-job-card="{job}"]')
     expect(card).to_be_visible()
     summary = card.locator(".qa-jobresult").first
     if failure:
         expect(summary).to_contain_text("目标位置已有同名项目")
         expect(summary).to_contain_text("z-conflict.txt")
         return {"status": "失败", "conflict_path": "out/z-conflict.txt"}
-    expect(summary).to_have_text(f"已提取 {expected_files} 个文件至 {destination}")
-    return {"status": "已完成", "output_directory": "out", "output_count": expected_files}
+    if strategy in ("rename", "skip"):
+        expect(summary).to_contain_text(f"已写入 {expected_files} 个文件")
+        expect(summary).to_contain_text("改名" if strategy == "rename" else "跳过 1")
+        expect(summary).to_contain_text(str(destination))
+    else:
+        expect(card.locator(".qa-badge")).to_have_text(f"已解压 {expected_files} 个文件")
+        expect(summary).to_have_text(str(destination))
+    return {"status": status, "output_directory": "out", "output_count": expected_files}
 
 
 def exercise(args, fixture, occupant, strategy):
@@ -154,7 +167,7 @@ def exercise(args, fixture, occupant, strategy):
         else:
             page.locator('[data-action="startextract"]').click()
             files = 1 if strategy == "skip" else 2
-            facts = outcome(page, destination, failure, files)
+            facts = outcome(page, destination, failure, files, strategy)
         page.screenshot(path=args.out / f"{name}-result.png")
         after = collect_tree(destination)
         assert after == expected_tree(expected), (name, after)

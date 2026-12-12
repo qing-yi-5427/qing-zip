@@ -39,6 +39,8 @@ def exercise(executable, output, scratch, report, debug):
     (project / "readme.txt").write_bytes(payload)
     gui["fixture_zip"](bid, "original.txt", payload)
     notes.write_bytes(b"notes")
+    destination = folder / "Delivered"
+    destination.mkdir()
     shell = Dispatch("Shell.Application")
     shell.Open(str(folder))
 
@@ -126,13 +128,18 @@ def exercise(executable, output, scratch, report, debug):
         actual = {Path(p) for p in browser.evaluate("document.querySelector('#qa-inputs').value").splitlines()}
         if actual != {project, bid, notes} or browser.evaluate("!!document.querySelector('[data-archive-tab]')"):
             raise AssertionError("Explicit packing did not keep all three sources in one dialog")
+        drag([destination], "oa-output-drop", "hover-save.png")
+        browser.wait("document.querySelector('#oa-save-folder')?.value === " + json.dumps(str(destination)))
+        if {Path(p) for p in browser.evaluate("document.querySelector('#qa-inputs').value").splitlines()} != actual:
+            raise AssertionError("Dropping the output folder also changed the sources")
         browser.screenshot(output / "pack-sources.png")
         browser.click("[data-action=startcompress]")
         browser.wait("!document.querySelector('#qa-inputs')")
         browser.wait("!document.querySelector('#oa-task-dismiss').hidden && "
                      "document.querySelector('#oa-task-content')?.textContent.includes('检查通过')")
         browser.click("#oa-task-dismiss")
-        packed = folder / "Input.zip"
+        packed = destination / "Input.zip"
+        report.update(dropped_output=packed.relative_to(folder).as_posix())
         with zipfile.ZipFile(packed) as created:
             if (created.read("Quote.zip") != bid.read_bytes() or created.read("Project/readme.txt") != payload
                     or created.read("Notes.txt") != b"notes" or "Project/empty/" not in created.namelist()):

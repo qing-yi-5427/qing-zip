@@ -159,53 +159,53 @@ for(const deep of [false,true]){
    overlay:{querySelector:selector=>selector.includes('extract-scope')?scope:submit},
    dialog(_title,body,footer){
     scope.value=body.match(/name="extract-scope" value="([^"]+)" checked/)[1];
-    box.checked=/id="oa-recycle-after"[^>]+checked/.test(footer);
+    box.value=/value="recycle" selected/.test(footer)?'recycle':'keep';
     assert.match(footer,/aria-describedby="oa-extract-source-status"/);
    },deepExtract:{passwordMarkup:()=>'',switchMarkup:()=>'',limitsMarkup:()=>'',sync(){}},
-   esc:String,btn:()=>'',filename:String,conflicts:()=>'',invoke:()=>Promise.resolve({}),error:assert.fail,
+   esc:String,btn:()=>'',icon:()=>'',filename:String,conflicts:()=>'',invoke:()=>Promise.resolve({}),error:assert.fail,
    syncExtractPassword(){},updateExtractPreview(){}};
   vm.createContext(context);vm.runInContext(code,context);
   context.extract({forceDeep:deep});
   const onChange=target=>context.handleExtractionChange({target});
   assert.equal(scope.value,'selected');
   assert.equal(box.disabled,true);
-  assert.equal(box.checked,false);
+  assert.equal(box.value,'keep');
   assert.match(status.textContent,/请选择「整个压缩包」/);
 
   scope.value='all';onChange(scope);
   assert.equal(box.disabled,false);
-  assert.equal(box.checked,false);
-  box.checked=true;onChange(box);
+  assert.equal(box.value,'keep');
+  box.value='recycle';onChange(box);
   assert.match(submit.lastChild.textContent,/回收/);
   conflict.value='skip';onChange(conflict);
   assert.equal(box.disabled,true);
-  assert.equal(box.checked,false);
+  assert.equal(box.value,'keep');
   assert.match(status.textContent,/跳过已有文件/);
   conflict.value='rename';onChange(conflict);
   assert.equal(box.disabled,false);
-  assert.equal(box.checked,true);
+  assert.equal(box.value,'recycle');
   assert.match(status.textContent,/全部成功后.*移入回收站/);
 
   state.nestedId='inner';context.syncRecycleOption();
   assert.equal(box.disabled,true);
   assert.match(status.textContent,/关闭内层标签/);
   delete state.nestedId;
-  state.archive='split.7z.001';context.syncRecycleOption();
+  state.archive='split.7z.001';assert.throws(()=>context.syncRecycleOption(),/重新选择/);context.extract({forceDeep:deep});scope.value='all';onChange(scope);
   assert.equal(box.disabled,true);
   assert.match(status.textContent,/分卷压缩包/);
-  state.archive='renamed.dat';context.syncRecycleOption();
+  state.archive='renamed.dat';context.extract({forceDeep:deep});scope.value='all';onChange(scope);
   assert.equal(box.disabled,!deep);
   if(!deep)assert.match(status.textContent,/此格式在普通解压时无法自动回收/);
 
-  state.archive='single.zip';
-  box.checked=false;onChange(box);
+  state.archive='single.zip';context.extract({forceDeep:deep});scope.value='all';onChange(scope);
+  box.value='keep';onChange(box);
   toggle.checked=!deep;onChange(toggle);
-  assert.equal(box.checked,false);
+  assert.equal(box.value,'keep');
   toggle.checked=deep;onChange(toggle);
-  assert.equal(box.checked,false);
+  assert.equal(box.value,'keep');
   context.extract({recycleOnce:true,forceDeep:deep});
   assert.equal(scope.value,'all');
-  assert.equal(box.checked,true);
+  assert.equal(box.value,'recycle');
  });
 }
 test('single extraction previews a preserved wrapper, selected members, and a direct destination',()=>{

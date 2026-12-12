@@ -949,7 +949,11 @@ impl Session {
         opts.zone_identifier = Some(crate::motw::archive_context(&source.path)?);
         if self.plan.nodes[id].parent.is_some() {
             opts.selected.clear();
+            opts.reviewed_archive = None;
         }
+        // A resumed root can outlive the tab and the original path.
+        #[cfg(windows)]
+        let _reviewed = super::ReviewedInput::checked(&source.path,opts.reviewed_archive.as_deref(),ctl)?;
         let split_pins = self.plan.nodes[id]
             .parent
             .and_then(|_| open_exact_numbered_7z(&source.path, ctl));
@@ -974,6 +978,7 @@ impl Session {
         let mut protected = false;
         let archive = matches!(source.kind, Kind::Archive);
         let mut prepare = |inventory: &[Entry]| -> Result<PathBuf, String> {
+            selected.ensure_complete(inventory)?;
             if application_container(inventory) {
                 protected = true;
                 return Err("检测到应用程序容器".into());

@@ -258,9 +258,10 @@ fn extract_inner(data: &[u8], dest: &str, opts: &EngineOptions, verify_unselecte
     check(opts)?;
     let pkg = package(data)?;
     let selection = engine::Selection::new(&opts.selected);
-    let es: Vec<_> = inventory(&pkg)?
-        .into_iter()
-        .filter(|e| selection.contains(&e.name))
+    let inventory = inventory(&pkg)?;
+    selection.ensure_complete(&inventory)?;
+    let es: Vec<_> = inventory.into_iter()
+        .filter(|e| selection.contains_entry(e))
         .collect();
     if !opts.selected.is_empty() && es.is_empty() {
         return Err("selected installer entries were not found".into());

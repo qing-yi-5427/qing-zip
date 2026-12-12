@@ -17,15 +17,14 @@ fn member(name: &str) -> Result<String, String> {
     let name = name.replace('\\', "/");
     let name = name.trim_end_matches('/');
     validate_new_member_name(name)?;
-    Ok(name.to_owned())
+    Ok(normalized_member_name(name)?.into_owned())
 }
 
 fn inventory(entries: &[Entry]) -> Result<BTreeMap<String, bool>, String> {
     let mut result = BTreeMap::new();
     let mut explicit = HashSet::new();
     for entry in entries {
-        validate_name(&entry.name)?;
-        let name = entry.name.replace('\\', "/");
+        let name = path_key(&validate_name(&entry.name)?);
         let name = name.trim_end_matches('/');
         let k = key(name);
         if !explicit.insert(k.clone()) {

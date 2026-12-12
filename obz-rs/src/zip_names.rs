@@ -13,22 +13,46 @@ use std::path::Path;
 /// Central directories larger than this are left to the normal code page.
 const MAX_DIRECTORY: u64 = 64 * 1024 * 1024;
 
+#[cfg(test)]
 pub fn implicit_utf8_names(path: &str) -> bool {
+    detect(path) == Encoding::Utf8
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Encoding {
+    #[default]
+    Unspecified,
+    Utf8,
+    Gbk,
+    Legacy,
+}
+impl Encoding {
+    pub(crate) fn codepage(self, opts: &crate::engine::EngineOptions) -> Option<u32> {
+        if matches!(self, Self::Gbk | Self::Legacy) {
+            if let Some(hint) = &opts.legacy_names {
+                hint.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        match self { Self::Utf8 => Some(65001), Self::Gbk => Some(936), _ => None }
+    }
+}
+
+pub(crate) fn detect(path: &str) -> Encoding {
     // The first volume alone cannot describe a split central directory.
     // zip_volume_view probes the exact captured parts once they are pinned.
     let path = Path::new(path);
     if path.extension().is_some_and(|ext| ext == "001")
         && path.file_stem().and_then(|s| Path::new(s).extension()).is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
     {
-        return false;
+        return Encoding::Unspecified;
     }
     crate::engine_stream::open_source_leaf(path)
         .ok()
         .and_then(|mut file| scan(&mut file).ok())
-        .unwrap_or(false)
+        .unwrap_or_default()
 }
 
-fn scan(file: &mut File) -> std::io::Result<bool> {
+fn scan(file: &mut File) -> std::io::Result<Encoding> {
     scan_directory(file, file.metadata()?.len())
 }
 
@@ -66,35 +90,35 @@ impl Seek for Parts<'_> {
     }
 }
 
-pub(crate) fn implicit_utf8_parts(
+pub(crate) fn detect_parts(
     files: &mut [(std::path::PathBuf, File)],
     ctl: &crate::engine::JobControl,
-) -> bool {
+) -> Encoding {
     let mut ends = Vec::with_capacity(files.len());
     let mut length = 0u64;
     for (_, file) in files.iter() {
-        if ctl.check().is_err() { return false; }
+        if ctl.check().is_err() { return Encoding::Unspecified; }
         let Some(end) = file.metadata().ok().and_then(|m| length.checked_add(m.len())) else {
-            return false;
+            return Encoding::Unspecified;
         };
         length = end;
         ends.push(end);
     }
-    scan_directory(&mut Parts { files, ends, offset: 0, ctl }, length).unwrap_or(false)
+    scan_directory(&mut Parts { files, ends, offset: 0, ctl }, length).unwrap_or_default()
 }
 
-fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result<bool> {
+fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result<Encoding> {
     let mut signature = [0u8; 4];
     file.read_exact(&mut signature)?;
     if &signature != b"PK\x03\x04" && &signature != b"PK\x05\x06" {
-        return Ok(false);
+        return Ok(Encoding::Unspecified);
     }
     let Ok(Some(end)) = crate::engine::zip_volume_view::single_disk_record_from(file, length) else {
-        return Ok(false);
+        return Ok(Encoding::Unspecified);
     };
     let (offset, size, entries, boundary) = if end.zip64 {
         let Some(locator) = end.end_record.checked_sub(20) else {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         };
         let mut record = [0u8; 20];
         file.seek(SeekFrom::Start(locator))?;
@@ -104,7 +128,7 @@ fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result
             .checked_add(56)
             .is_none_or(|minimum_end| minimum_end > locator)
         {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         }
         let mut end64 = [0u8; 56];
         file.seek(SeekFrom::Start(offset64))?;
@@ -117,7 +141,7 @@ fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result
             || end64[16..24] != [0; 8]
             || end64[24..32] != end64[32..40]
         {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         }
         (
             le64(&end64, 48),
@@ -134,7 +158,7 @@ fn scan_directory(file: &mut (impl Read + Seek), length: u64) -> std::io::Result
         )
     };
     if size > MAX_DIRECTORY || offset.checked_add(size) != Some(boundary) {
-        return Ok(false);
+        return Ok(Encoding::Unspecified);
     }
     file.seek(SeekFrom::Start(offset))?;
     decide(BufReader::new(file), size, entries)
@@ -164,23 +188,46 @@ fn has_unicode_path(mut extra: &[u8], name: &[u8]) -> bool {
     false
 }
 
+// Some very short CP936 labels happen to be legal UTF-8. Only prefer
+// GBK for a run of Han characters when the *same* bytes decode as an
+// implausible mix of scripts or modifier/fraction characters. One accented
+// letter, normal Latin words, CJK, emoji, or another convincing UTF-8 name
+// in the archive must not trigger this fallback.
+fn ambiguous_gbk(bytes: &[u8], text: &str) -> bool {
+    let mut extended = false;
+    let mut other = false;
+    let mut count = 0;
+    for c in text.chars().filter(|c| !c.is_ascii()) {
+        count += 1;
+        match c as u32 {
+            0x100..=0x24f => extended = true,
+            0xa0..=0xbf | 0x250..=0x3ff => other = true,
+            _ => return false,
+        }
+    }
+    if count < 2 || !extended || !other { return false; }
+    let Ok(candidate) = crate::util::decode_codepage(bytes, 936) else { return false };
+    candidate.chars().filter(|c| !c.is_ascii()).all(|c| matches!(c as u32, 0x4e00..=0x9fff))
+        && crate::util::encode_codepage(&candidate, 936).as_deref() == Some(bytes)
+}
+
 /// Read at most one member's name and extra fields at a time.
 fn decide(
     mut central: BufReader<impl Read + Seek>,
     mut remaining: u64,
     entries: u64,
-) -> std::io::Result<bool> {
-    let mut found = false;
+) -> std::io::Result<Encoding> {
+    let mut found = Encoding::Unspecified;
     let mut header = [0u8; 46];
     let mut name = Vec::new();
     let mut extra = Vec::new();
     for _ in 0..entries {
         if remaining < header.len() as u64 {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         }
         central.read_exact(&mut header)?;
         if header[..4] != *b"PK\x01\x02" {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         }
         let u16_at = |i: usize| u16::from_le_bytes([header[i], header[i + 1]]);
         let name_len = u16_at(28) as usize;
@@ -188,7 +235,7 @@ fn decide(
         let comment_len = usize::from(u16_at(32));
         let record_size = (header.len() + name_len + extra_len + comment_len) as u64;
         if record_size > remaining {
-            return Ok(false);
+            return Ok(Encoding::Unspecified);
         }
         let mut skip = name_len + extra_len + comment_len;
         if u16_at(8) & 0x800 == 0 {
@@ -200,17 +247,19 @@ fn decide(
                 central.read_exact(&mut extra)?;
                 skip -= extra_len;
                 if !has_unicode_path(&extra, &name) {
-                    if std::str::from_utf8(&name).is_err() {
-                        return Ok(false);
+                    let Ok(text) = std::str::from_utf8(&name) else {
+                        return Ok(Encoding::Legacy);
+                    };
+                    if found != Encoding::Utf8 {
+                        found = if ambiguous_gbk(&name, text) { Encoding::Gbk } else { Encoding::Utf8 };
                     }
-                    found = true;
                 }
             }
         }
         central.seek_relative(skip as i64)?;
         remaining -= record_size;
     }
-    Ok(found && remaining == 0)
+    Ok(if remaining == 0 { found } else { Encoding::Unspecified })
 }
 
 #[cfg(test)]
@@ -233,7 +282,7 @@ mod tests {
             size,
             names.len() as u64,
         )
-        .unwrap()
+        .unwrap() == Encoding::Utf8
     }
 
     #[test]
@@ -304,9 +353,9 @@ mod tests {
                 (part.clone(), File::open(part).unwrap())
             }).collect::<Vec<_>>();
             let ctl = crate::engine::JobControl::new();
-            assert!(implicit_utf8_parts(&mut parts, &ctl), "split zip64={zip64}");
+            assert!((detect_parts(&mut parts, &ctl) == Encoding::Utf8), "split zip64={zip64}");
             parts.pop();
-            assert!(!implicit_utf8_parts(&mut parts, &ctl));
+            assert!(!(detect_parts(&mut parts, &ctl) == Encoding::Utf8));
         }
         let other = dir.path().join("not.zip");
         std::fs::write(&other, b"7z\xbc\xaf\x27\x1c").unwrap();

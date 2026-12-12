@@ -322,3 +322,75 @@ fn update_modes_do_not_leak_to_unrelated_operations_or_delete_commands() {
     .unwrap_err()
     .contains("更新模式"));
 }
+
+#[test]
+fn cancelled_or_valid_but_incorrect_addition_preserves_original() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    for case in ["cancel", "unchanged", "missing", "extra", "comment"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("output.zip");
+        let dir = tmp.path().join("folder");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("file.txt"), b"new").unwrap();
+        fs::write(dir.join("second.txt"), b"2").unwrap();
+        let candidate = |case: &str| {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            if case != "comment" {
+                writer.set_comment("Notes").unwrap();
+            }
+            writer
+                .add_directory("folder/", SimpleFileOptions::default())
+                .unwrap();
+            writer
+                .start_file("folder/file.txt", SimpleFileOptions::default())
+                .unwrap();
+            writer
+                .write_all(if case == "unchanged" { b"old" } else { b"new" })
+                .unwrap();
+            if case != "missing" {
+                writer
+                    .start_file("folder/second.txt", SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"2").unwrap();
+            }
+            if case == "extra" {
+                writer
+                    .start_file("unplanned.txt", SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"!").unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        };
+        let original = candidate("unchanged");
+        fs::write(&p, &original).unwrap();
+        let staged = candidate(case);
+        let ctl = JobControl::new();
+        let stop = ctl.clone();
+        AFTER_ENGINE.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if case == "cancel" {
+                    stop.cancel()
+                } else {
+                    fs::write(path, staged).unwrap()
+                }
+            }))
+        });
+        let options = EngineOptions {
+            control: Some(ctl),
+            ..Default::default()
+        };
+        let result = update(
+            p.to_str().unwrap(),
+            "add",
+            &[dir.display().to_string()],
+            &options,
+        );
+        assert!(result.is_err(), "{case} published");
+        assert!(
+            !AFTER_ENGINE.with(|hook| hook.borrow().is_some()),
+            "{case}: {result:?}"
+        );
+        assert_eq!(fs::read(&p).unwrap(), original);
+    }
+}

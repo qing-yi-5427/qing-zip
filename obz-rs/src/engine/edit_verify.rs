@@ -2,6 +2,24 @@
 //! Unsupported layouts retain the existing engine test and its format policy.
 use super::*;
 
+pub(super) fn check_reopen_names(candidate: &Path, opts: &EngineOptions) -> Result<(), String> {
+    let path = candidate.to_str().ok_or("invalid archive path")?;
+    let automatic = crate::zip_names::detect(path).codepage(opts);
+    if automatic == opts.codepage { return Ok(()); }
+    let fresh = EngineOptions { codepage: automatic, ..opts.clone() };
+    let expected = list_as_named(path, opts)?;
+    let actual = crate::operations::list_archive_once(path, &fresh)
+        .map_err(|e| format!("更新后按默认编码无法打开，已保留原压缩包。{e}"))?;
+    expected_tree(&actual)?;
+    // Compare in the same decoder order, including the exact spelling of
+    // unselected neighbours. Matching only the name set could hide a swap.
+    if expected.len() != actual.len() || expected.iter().zip(&actual).any(|(a,b)|
+        a.name != b.name || a.is_dir != b.is_dir || a.size != b.size || a.crc != b.crc) {
+        return Err("更新后自动识别的文件名会改变，已保留原压缩包。请先解压并新建压缩包。".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 fn ordinary_zip(path: &Path, opts: &EngineOptions) -> Result<bool, String> {
     ordinary_zip_edit(path, opts, None)

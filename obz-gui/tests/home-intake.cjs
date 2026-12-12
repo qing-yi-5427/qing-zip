@@ -70,7 +70,7 @@ test('ZIP repair moves from home to a labeled toolbox group while recent files r
  assert.equal(cards.length,14);
  assert.match(toolbox,/data-launch-tool="checksum-manifest"/);
  assert.equal(new Set(cards.map(card=>card[1])).size,cards.length);
- assert.match(toolbox,/data-action="repair-tool"[\s\S]*?修复 ZIP 压缩包/);
+ assert.match(toolbox,/data-action="repair-tool"[\s\S]*?修复 ZIP</);
  assert.match(toolbox,/data-launch-tool="file-split"/);
 });
 

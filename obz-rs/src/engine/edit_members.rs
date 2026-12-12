@@ -219,7 +219,7 @@ impl Plan {
             return Err(format!("编辑结果缺少预期成员，已保留原压缩包：{name}"));
         }
         if let Some(original) = tar_source {
-            verify_tar_payloads(original, path, &self.renamed_from, opts, &ctl)?;
+            verify_tar_payloads(original, path, &self.renamed_from, None, opts, &ctl)?;
         }
         Ok(())
     }
@@ -228,10 +228,11 @@ impl Plan {
 // TAR checksums only cover headers. Compare the bytes of retained members,
 // including renamed ones, directly against the pinned uncompressed source.
 // Deleted members are skipped by seek, with fixed-size buffers for the rest.
-fn verify_tar_payloads(
+pub(super) fn verify_tar_payloads(
     source: &Path,
     candidate: &Path,
     renamed: &HashMap<String, String>,
+    additions: Option<&super::add_verify::Plan>,
     opts: &EngineOptions,
     ctl: &JobControl,
 ) -> Result<(), String> {
@@ -244,6 +245,22 @@ fn verify_tar_payloads(
         crate::util::decode_codepage(bytes, opts.codepage.unwrap_or(1)).map(|name| slash(&name))
     };
     let io = |error: std::io::Error| format!("核对 TAR 内容失败，已保留原压缩包：{error}");
+    // Raw PAX extension records may have different names after rewriting.
+    // Compare the actual header fields of retained members instead.
+    let permissions = |header: &tar::Header| {
+        let mut hasher = blake3::Hasher::new();
+        for value in [header.username_bytes(), header.groupname_bytes()] {
+            let bytes = value.unwrap_or_default();
+            hasher.update(&(bytes.len() as u64).to_le_bytes());
+            hasher.update(bytes);
+        }
+        (
+            header.mode().ok(),
+            header.uid().ok(),
+            header.gid().ok(),
+            hasher.finalize(),
+        )
+    };
     let mut source = crate::engine_stream::pin(source)?;
     let mut offsets = HashMap::new();
     {
@@ -251,12 +268,32 @@ fn verify_tar_payloads(
         for entry in archive.entries_with_seek().map_err(io)? {
             ctl.check()?;
             let entry = entry.map_err(io)?;
-            if entry.header().entry_type().is_dir() {
+            let directory = entry.header().entry_type().is_dir();
+            if directory && additions.is_none() {
                 continue;
             }
             let name = decode(&entry.path_bytes())?;
+            if directory && name == "." {
+                continue;
+            }
+            let name = if let Some(plan) = additions {
+                let key = path_key(&validate_name(&name)?);
+                if !plan.retained(&key) {
+                    continue;
+                }
+                key
+            } else {
+                name
+            };
             if offsets
-                .insert(name, (entry.raw_file_position(), entry.size()))
+                .insert(
+                    name,
+                    (
+                        entry.raw_file_position(),
+                        entry.size(),
+                        permissions(entry.header()),
+                    ),
+                )
                 .is_some()
             {
                 return Err("核对 TAR 时发现重名成员，已保留原压缩包".into());
@@ -269,15 +306,34 @@ fn verify_tar_payloads(
     for entry in archive.entries_with_seek().map_err(io)? {
         ctl.check()?;
         let mut entry = entry.map_err(io)?;
-        if entry.header().entry_type().is_dir() {
+        let directory = entry.header().entry_type().is_dir();
+        if directory && additions.is_none() {
             continue;
         }
         let name = decode(&entry.path_bytes())?;
+        if directory && name == "." {
+            continue;
+        }
+        let name = if let Some(plan) = additions {
+            let key = path_key(&validate_name(&name)?);
+            if !plan.retained(&key) {
+                continue;
+            }
+            key
+        } else {
+            name
+        };
         let old = renamed.get(&name).unwrap_or(&name);
-        let (offset, mut remaining) = offsets
+        let (offset, mut remaining, original_permissions) = offsets
             .remove(old)
-            .filter(|(_, len)| *len == entry.size())
+            .filter(|(_, len, _)| *len == entry.size())
             .ok_or_else(|| format!("无法对应 TAR 成员，已保留原压缩包：{name}"))?;
+        if permissions(entry.header()) != original_permissions {
+            return Err(format!("TAR 成员权限或属主改变，已保留原压缩包：{name}"));
+        }
+        if directory {
+            continue;
+        }
         source.seek(SeekFrom::Start(offset)).map_err(io)?;
         while remaining > 0 {
             ctl.check()?;
@@ -297,6 +353,50 @@ fn verify_tar_payloads(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn rejects_changed_permissions_of_retained_tar_member() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("contents.tar");
+        let mut builder = tar::Builder::new(File::create(&path).unwrap());
+        let mut h = tar::Header::new_gnu();
+        h.set_size(3);
+        h.set_mode(0o644);
+        h.set_uid(410);
+        h.set_gid(51);
+        h.set_mtime(100);
+        builder.append_data(&mut h, "keep", &b"abc"[..]).unwrap();
+        drop(builder.into_inner().unwrap());
+        let input = tmp.path().join("more");
+        fs::write(&input, b"added").unwrap();
+        let original = fs::read(&path).unwrap();
+        update_modes_tests::AFTER_ENGINE.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(|candidate| {
+                let mut bytes = fs::read(candidate).unwrap();
+                let pos = tar::Archive::new(&bytes[..])
+                    .entries()
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .find(|entry| entry.path_bytes().as_ref() == b"keep")
+                    .unwrap()
+                    .raw_header_position() as usize;
+                let mut header = tar::Header::from_byte_slice(&bytes[pos..pos + 512]).clone();
+                header.set_mode(0o777);
+                header.set_cksum();
+                bytes[pos..pos + 512].copy_from_slice(header.as_bytes());
+                fs::write(candidate, bytes).unwrap();
+            }));
+        });
+        let error = update(
+            path.to_str().unwrap(),
+            "add",
+            &[input.to_str().unwrap().into()],
+            &EngineOptions::default(),
+        )
+        .unwrap_err();
+        assert!(error.contains("权限或属主"), "{error}");
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
 
     #[test]
     fn rejects_same_size_change_to_retained_tar_payload() {

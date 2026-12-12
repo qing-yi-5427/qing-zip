@@ -94,7 +94,8 @@ int wmain() {
         assert(file.good());
     }
     {
-        assert(FAILED(selection(shell_items(files).Get(), qing::Action::CompressFiles, nullptr)));
+        assert(selection(shell_items(files).Get(), qing::Action::CompressFiles, nullptr)
+            == HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES));
         const std::vector first_128(files.begin(), files.end() - 1);
         auto selection_128 = shell_items(first_128);
         std::vector<std::wstring> forwarded;

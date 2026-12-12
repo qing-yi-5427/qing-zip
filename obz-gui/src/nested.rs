@@ -173,6 +173,12 @@ fn open_impl(
     editor: Option<String>,
 ) -> Result<OperationResponse, String> {
     let parent = crate::instance::canonical_archive_path(parent)?;
+    // The opening credential only authorizes this read. NestedArchive owns
+    // its own parent identity and edit receipts for later session saves.
+    let _reviewed = obz_core::engine::ReviewedInput::checked(
+        std::path::Path::new(&parent), options.reviewed_archive.take().as_deref(),
+        &options.control.clone().unwrap_or_default(),
+    )?;
     options.selected.clear();
     options.edit_receipt = None;
     const MAX_OPEN_WORKSPACES: usize = 256;

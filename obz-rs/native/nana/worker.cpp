@@ -111,6 +111,7 @@ struct Worker {
   uint32_t single_mode = 0;
   bool verification = false, hashing = false, reuse = false, direct = false;
   uint32_t parallel = 0;
+  bool batch_capable = false;
   bool batching = false;
   // A decoder can hold one unfinished item. The batch contains only closed,
   // successfully verified items. All accesses are protected by stream_lock.
@@ -168,9 +169,17 @@ struct Worker {
       if (direct) {
         single_mode -= 9;
         if (r.at != r.bytes.size()) {
-          parallel = r.get<uint32_t>();
-          if ((parallel != 1 && parallel != 2) || thread_limit || units || count != 1)
-            throw std::runtime_error("invalid parallel decode request");
+          const auto extension = r.get<uint32_t>();
+          // Protocol 3 only enables bounded inline output. Keep the single
+          // SDK handler and require it to acknowledge the requested limit.
+          if (extension == 3 && thread_limit && !units && count == 1) {
+            batch_capable = true;
+          } else if ((extension == 1 || extension == 2) && !thread_limit && !units && count == 1) {
+            batch_capable = true;
+            parallel = extension;
+          } else {
+            throw std::runtime_error("invalid direct decode extension");
+          }
         }
       }
       else {
@@ -325,7 +334,7 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
       if(w.hashing)w.sizes[i]=items[i].size;
     }
     if (w.direct && r.at != r.bytes.size()) {
-      if (r.get<uint32_t>() != small_limit || !w.parallel || !public_zip || !w.password.empty() ||
+      if (r.get<uint32_t>() != small_limit || !w.batch_capable || !public_zip || !w.password.empty() ||
           std::find(w.selected.begin(), w.selected.end(), 0) != w.selected.end()) return E_FAIL;
       w.batching = true;
       w.sizes.reserve(count);

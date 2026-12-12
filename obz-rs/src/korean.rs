@@ -382,6 +382,7 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
     let mut a = open(path, opts)?;
     let es = entries(&a)?;
     let selection = engine::Selection::new(&opts.selected);
+    selection.ensure_complete(&es)?;
     let chosen: Vec<_> = es
         .into_iter()
         .filter(|e| selection.contains_entry(e))

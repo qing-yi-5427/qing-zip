@@ -366,10 +366,11 @@ pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, St
     let _policy = crate::machine_policy::native("stream envelope adapter")?;
     let p = prepare(path, opts)?;
     let selection = engine::Selection::new(&opts.selected);
+    selection.ensure_complete(p.items.iter().map(|(entry, _)| entry))?;
     let chosen: Vec<_> = p
         .items
         .iter()
-        .filter(|(e, _)| selection.contains(&e.name))
+        .filter(|(e, _)| selection.contains_entry(e))
         .collect();
     if !opts.selected.is_empty() && chosen.is_empty() {
         return Err("selected entries not found".into());

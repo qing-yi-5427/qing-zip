@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 #include <cwctype>
+#include <utility>
 #include <vector>
 
 namespace qing {
@@ -58,19 +59,7 @@ inline HRESULT app_path(HMODULE module, std::wstring& path) {
     else if (path.starts_with(L"\\\\?\\")) { path = path.substr(4); }
     return S_OK;
 }
-inline HRESULT launch(const std::wstring& executable, Action action,
-    const std::vector<std::wstring>& paths) {
-    if (paths.size() > 128) { return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES); }
-    std::wstring command = quote(executable);
-    command += argument(action);
-    // File compression shares the existing 32,767 UTF-16 unit limit,
-    // including the terminator required by CreateProcessW.
-    const size_t max_units = action == Action::CompressFiles ? 32766 : 29999;
-    for (const auto& path : paths) {
-        if (!supported_path(path)) { return E_INVALIDARG; }
-        command += L" " + quote(path);
-        if (command.size() > max_units) { return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE); }
-    }
+inline HRESULT launch_command(const std::wstring& executable, std::wstring command) {
     const DWORD attributes = GetFileAttributesW(executable.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
         return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
@@ -85,5 +74,24 @@ inline HRESULT launch(const std::wstring& executable, Action action,
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return S_OK;
+}
+inline HRESULT launch_limit(const std::wstring& executable) {
+    // Never start work on an arbitrary prefix of the selection.
+    return launch_command(executable, quote(executable) + L" --selection-limit");
+}
+inline HRESULT launch(const std::wstring& executable, Action action,
+    const std::vector<std::wstring>& paths) {
+    if (paths.size() > 128) { return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES); }
+    std::wstring command = quote(executable);
+    command += argument(action);
+    // File compression shares the existing 32,767 UTF-16 unit limit,
+    // including the terminator required by CreateProcessW.
+    const size_t max_units = action == Action::CompressFiles ? 32766 : 29999;
+    for (const auto& path : paths) {
+        if (!supported_path(path)) { return E_INVALIDARG; }
+        command += L" " + quote(path);
+        if (command.size() > max_units) { return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE); }
+    }
+    return launch_command(executable, std::move(command));
 }
 }

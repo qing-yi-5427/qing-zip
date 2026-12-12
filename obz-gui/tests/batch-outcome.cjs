@@ -25,6 +25,7 @@ function checkpoints({failSave=false, failAdmission=false}={}) {
   return {
     get record(){return record;},
     async invoke(name,args) {
+      if(name==='preview_extract_conflicts')return {revision:'reviewed:'+args.dest,conflicts:[]};
       if(name==='set_batch_resume_running'){
         if(!args.active)active=null;
         return;
@@ -82,7 +83,9 @@ function scenario(responses, operation='extract', store=checkpoints()) {
       onStart(job);
       if (response.stop) s.batchStop = true;
       if (job.status === 'complete' && !job.partial) batch.done++;
+      if (job.partialOutput) throw Error(job.error);
       if (job.status === 'cancelled') throw Error('已取消');
+      return response.result;
     },
   });
   vm.runInContext(functions, context);
@@ -428,4 +431,86 @@ test('retry only failed entries with the original destination and without persis
  assert.equal(f.calls[3].options.overwrite,'rename');
  assert.equal(field.value,'');
  assert.ok(!JSON.stringify(f.s.batchResult).includes('sample-test-key'));
+});
+
+test('replacement inventories the entire queue before admitting item one and flags changed targets', async()=>{
+ const f=scenario([{status:'complete'}, {startError:'同名文件清单已变化，请重新查看并确认解压。'}, {status:'complete'}]);
+ f.plan.overwrite='overwrite';
+ const checked=[];
+ f.context.invoke=async(name,args)=>{
+  if(name==='preview_extract_conflicts'){
+   assert.equal(f.calls.length,0);
+   checked.push(args.path);
+  }
+  return f.store.invoke(name,args);
+ };
+ await f.context.runBatch(f.plan);
+ assert.deepEqual(checked,['a.zip','b.zip','c.zip']);
+ assert.deepEqual(f.calls.map(c=>c.options.reviewed_conflicts),f.plan.entries.map(e=>'reviewed:'+e.dest));
+ assert.equal(f.s.batchResult.entries[1].label,'待确认');
+ assert.match(f.s.batchResult.summary,/待确认 1/);
+ assert.ok(f.s.batchResult.attention);
+});
+test('closing the batch conflict preview prevents admissions, including an empty inventory',async()=>{
+ const f=scenario([]);
+ f.plan.overwrite='overwrite';
+ const dialog={isConnected:true};
+ f.context.$=id=>id==='oa-batch-review-count'?dialog:null;
+ f.context.invoke=async(name,args)=>{
+  assert.equal(name,'preview_extract_conflicts');
+  dialog.isConnected=false;
+  return f.store.invoke(name,args);
+ };
+ await f.context.runBatch(f.plan);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.s.batchReviewing,false);
+});
+test('skipped-only retry preserves names, versions, completed siblings and unrelated failures',async()=>{
+ const skip={files:0,skipped:2,skipped_members:['./a?.txt','docs/b.txt'],archive_revision:'old'};
+ const f=scenario([{status:'complete',result:skip},{status:'failed',error:'password required'},
+   {status:'complete',result:{files:0}}, {status:'complete',result:{files:2,renamed:2}}, {status:'complete',result:{files:1}}]);
+ f.plan.overwrite='skip';
+ await f.context.runBatch(f.plan);
+ assert.ok(f.calls.every(c=>c.capture_revision));
+ assert.match(f.s.batchResult.summary,/未新增文件 · 跳过 2 项/);
+ assert.match(f.context.batchResultMarkup(f.s.batchResult),/只重试跳过项/);
+ f.context.conflicts=value=>value;
+ f.context.$=id=>id==='oa-batch-key-0'?{value:''}:id==='oa-batch-retry-policy'?{value:'rename'}:null;
+ f.context.showFailedBatch(true);
+ await f.context.retryFailedBatch();
+ assert.equal(f.calls.length,4);
+ assert.deepEqual(f.calls[3].options.selected,skip.skipped_members);
+ assert.equal(f.calls[3].options.reviewed_archive,'old');
+ assert.ok(f.calls[3].require_selection);
+ assert.equal(f.s.batchResult.entries[1].status,'failed');
+ assert.match(f.s.batchResult.summary,/改名 2 项/);
+ assert.throws(()=>f.context.batchReceipt(f.s.batchResult),/不能把选中成员/);
+ f.context.showFailedBatch();
+ await f.context.retryFailedBatch();
+ assert.equal(f.calls.length,5);
+ assert.equal(f.calls.at(-1).path,'b.zip');
+ assert.equal(f.s.batchResult.attention,false);
+});
+
+test('partial output is never retried as a whole or counted as zero in a mixed batch',async()=>{
+ const f=scenario([
+  {status:'failed',partial:true,partialOutput:{retained:10},summary:'已保留 10 个文件。请先检查输出目录。',outputPath:'D:/out',error:'crc'},
+  {status:'complete',result:{files:0,skipped:1}},
+  {status:'failed',error:'password required'},
+  {status:'complete',result:{files:2}},
+ ]);
+ await f.context.runBatch(f.plan);
+ const result=f.s.batchResult;
+ assert.equal(result.entries[0].status,'partial');
+ assert.equal(result.entries[0].hasOutput,true);
+ assert.match(result.entries[0].message,/已保留 10/);
+ assert.match(result.summary,/写入数不完整/);
+ assert.doesNotMatch(result.summary,/未新增|已写入 0|成功/);
+ assert.match(result.summary,/整包跳过 1/);
+ assert.doesNotMatch(f.context.batchResultMarkup(result),/中止的项目可能/);
+ f.context.conflicts=value=>value;
+ f.context.$=id=>id==='oa-batch-key-0'?{value:''}:id==='oa-batch-retry-policy'?{value:'rename'}:null;
+ f.context.showFailedBatch();
+ await f.context.retryFailedBatch();
+ assert.deepEqual(f.calls.map(c=>c.path),['a.zip','b.zip','c.zip','c.zip']);
 });

@@ -35,6 +35,7 @@ use obz_core::{
     engine::{JobControl, ShellDragDirectory},
     operations::Request,
 };
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
@@ -165,12 +166,6 @@ fn start_with_input(
     if !held() {
         return Err(CANCEL_MESSAGE.into());
     }
-    let relative = request
-        .options
-        .selected
-        .iter()
-        .map(|name| obz_core::engine::validate_name(name))
-        .collect::<Result<Vec<PathBuf>, _>>()?;
     let directory = Arc::new(ShellDragDirectory::create()?);
     request.dest = directory
         .path()
@@ -179,11 +174,7 @@ fn start_with_input(
         .to_owned();
     request.smart = false;
     request.options.overwrite = "error".into();
-    let paths: Vec<_> = relative
-        .iter()
-        .map(|name| directory.path().join(name).to_string_lossy().into_owned())
-        .collect();
-    crate::desktop::check_file_drop_capacity(&paths)?;
+    let paths = crate::desktop::export_paths(directory.path(), &request.options.selected)?;
     let p = Arc::new(Preparation {
         token,
         control: JobControl::new(),

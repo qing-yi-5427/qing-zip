@@ -308,7 +308,13 @@
       if (thumbsChanged) placeThumbs(true);
     }).observe(root, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden', 'aria-pressed', 'aria-current'] });
     placeThumbs(false);
-    new ResizeObserver(() => placeThumbs(false)).observe(root);
+    // Closing the last tab can collapse the sidebar without changing the
+    // viewport or the active page. Track the actual indicator containers too.
+    const sizes = new ResizeObserver(() => placeThumbs(false));
+    sizes.observe(root);
+    for (const [selector] of GROUPS) {
+      for (const group of root.querySelectorAll(selector)) sizes.observe(group);
+    }
     forcedQuery.addEventListener('change', () => {
       if (!forcedQuery.matches) { placeThumbs(false); return; }
       for (const group of document.querySelectorAll('.qa-has-thumb')) {

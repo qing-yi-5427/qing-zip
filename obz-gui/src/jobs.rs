@@ -226,6 +226,7 @@ fn verify_completed_files(result: &Value, expected: u64, control: &JobControl) -
     Ok(())
 }
 fn execute_job(mut request: Request, recycle_after: bool, control: &JobControl) -> Result<OperationResponse,String> {
+    if request.operation == "list" { request.capture_revision = true; }
     if let Some(id)=request.password_id.take() {
         if request.options.password.is_some(){return Err("choose password or password_id, not both".into());}
         request.options.password=Some(obz_core::services::Vault::open(operations::vault_path()?)?.password_book_password(&id)?);
@@ -369,6 +370,8 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
     #[derive(Serialize)]
     struct Payload<'a> {
         rows: crate::archive_listing::Listing<'a>,
+        archive_revision: &'a str,
+        legacy_names: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         header_encrypted: Option<bool>,
     }
@@ -383,8 +386,8 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
             state.result.take().unwrap()
         };
         match result.as_ref() {
-            OperationResponse::Listing { entries, header_encrypted } => {
-                crate::archive_listing::response(Payload { rows: crate::archive_listing::Listing(entries), header_encrypted: *header_encrypted })
+            OperationResponse::Listing { entries, header_encrypted, archive_revision, legacy_names } => {
+                crate::archive_listing::response(Payload { rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
             }
             OperationResponse::Json(_) => unreachable!(),
         }

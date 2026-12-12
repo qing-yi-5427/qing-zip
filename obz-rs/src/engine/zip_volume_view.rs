@@ -7,7 +7,7 @@ use std::{
 thread_local! {
     static HINTS: RefCell<Vec<(PathBuf, String, Option<u64>)>> = const { RefCell::new(Vec::new()) };
     static ACTIVE: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
-    static VIEWS: RefCell<Vec<(PathBuf, PathBuf, bool)>> = const { RefCell::new(Vec::new()) };
+    static VIEWS: RefCell<Vec<(PathBuf, PathBuf, Option<u32>)>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Scope;
@@ -44,12 +44,12 @@ pub(super) fn apply_read_hint(args: &mut Vec<String>) {
     // Match the exact captured family. Explicit choices in the argument
     // list always win, including a different codepage on a nested read.
     if let Some(stop) = args.iter().position(|arg| arg == "--") {
-        if !args[..stop].iter().any(|arg| arg.starts_with("-mcp="))
-            && args.get(stop + 1).is_some_and(|path| VIEWS.with(|views| {
-                views.borrow().iter().any(|(_, fixed, utf8)| *utf8 && fixed == Path::new(path))
-            }))
-        {
-            args.insert(1, "-mcp=65001".into());
+        if !args[..stop].iter().any(|arg| arg.starts_with("-mcp=")) {
+            if let Some(page) = args.get(stop + 1).and_then(|path| VIEWS.with(|views| {
+                views.borrow().iter().rev().find(|(_, fixed, _)| fixed == Path::new(path)).and_then(|view| view.2)
+            })) {
+                args.insert(1, format!("-mcp={page}"));
+            }
         }
     }
     HINTS.with(|hints| {
@@ -169,6 +169,62 @@ fn open_part(path: &Path) -> Result<Option<File>, String> {
     }
 }
 
+// Share the exact contiguous family (including self-extracting first
+// disks) between review credentials and the private decoder view.
+fn open_family(input: &Path, numeric: bool, ctl: &JobControl) -> Result<Vec<(PathBuf, File)>, String> {
+    let mut parts = Vec::new();
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("invalid ZIP volume name")?;
+    for index in 1..=65536u32 {
+        ctl.check()?;
+        let part = if numeric {
+            input.with_file_name(format!("{stem}.{index:03}"))
+        } else {
+            input.with_extension(format!("z{index:02}"))
+        };
+        match open_part(&part)? {
+            Some(file) => parts.push((part, file)),
+            None if index == 1 && !numeric => {
+                // The ZIP handler also accepts a self-extracting first disk.
+                if let Some(file) = open_part(&input.with_extension("exe"))? {
+                    parts.push((input.with_extension("exe"), file));
+                } else {
+                    break;
+                }
+            }
+            None => break,
+        }
+        if index == 65536 {
+            return Err("too many ZIP volumes".into());
+        }
+    }
+    if !numeric {
+        let terminal = input.with_extension("zip");
+        let file = open_part(&terminal)?.ok_or("missing final ZIP volume")?;
+        parts.push((terminal, file));
+    }
+    let requested = input.file_name().ok_or("ZIP volume has no filename")?;
+    if !parts.iter().any(|(p, _)| {
+        p.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(requested))
+    }) {
+        return Err("ZIP volume is outside the contiguous family".into());
+    }
+    Ok(parts)
+}
+
+#[cfg(windows)]
+pub(super) fn review_parts(input: &Path, file: &mut File, ctl: &JobControl) -> Result<Vec<(PathBuf, File)>, String> {
+    let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let numeric = numeric_zip(input, ext);
+    if !numeric && !disk_part(ext) && (!ext.eq_ignore_ascii_case("zip") || single_disk(file)?) {
+        return Ok(Vec::new());
+    }
+    open_family(input, numeric, ctl)
+}
+
 pub(crate) fn with_source<T>(
     path: &str,
     opts: &EngineOptions,
@@ -214,56 +270,19 @@ pub(crate) fn with_source<T>(
         let _scope = Scope;
         return action(path);
     }
-    let mut parts = Vec::new();
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or("invalid ZIP volume name")?;
-    for index in 1..=65536u32 {
-        ctl.check()?;
-        let part = if numeric {
-            input.with_file_name(format!("{stem}.{index:03}"))
-        } else {
-            input.with_extension(format!("z{index:02}"))
-        };
-        match open_part(&part)? {
-            Some(file) => parts.push((part, file)),
-            None if index == 1 && !numeric => {
-                // The ZIP handler also accepts a self-extracting first disk.
-                if let Some(file) = open_part(&input.with_extension("exe"))? {
-                    parts.push((input.with_extension("exe"), file));
-                } else {
-                    break;
-                }
-            }
-            None => break,
-        }
-        if index == 65536 {
-            return Err("too many ZIP volumes".into());
-        }
-    }
-    if !numeric {
-        let terminal = input.with_extension("zip");
-        let file = open_part(&terminal)?.ok_or("missing final ZIP volume")?;
-        parts.push((terminal, file));
-    }
+    let mut parts = open_family(&input, numeric, &ctl)?;
     let requested = input.file_name().ok_or("ZIP volume has no filename")?;
-    if !parts.iter().any(|(p, _)| {
-        p.file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case(requested))
-    }) {
-        return Err("ZIP volume is outside the contiguous family".into());
-    }
     // The console opens siblings by name at several stages. Give it only the
     // captured family, with no names a concurrent source-directory writer can add.
     let stage = private_family(&input, &mut parts, &ctl)?;
     let fixed = stage.path().join(requested);
-    let utf8 = numeric && opts.codepage.is_none()
-        && crate::zip_names::implicit_utf8_parts(&mut parts, &ctl);
+    let detected_page = if numeric && opts.codepage.is_none() {
+        crate::zip_names::detect_parts(&mut parts, &ctl).codepage(opts)
+    } else { None };
     ctl.check()?;
     // Re-entrant listing, preview and export calls using either spelling see
     // the same pinned family. The aliases vanish before its stage or pins.
-    VIEWS.with(|views| views.borrow_mut().push((input.clone(), fixed.clone(), utf8)));
+    VIEWS.with(|views| views.borrow_mut().push((input.clone(), fixed.clone(), detected_page)));
     let _view = ViewScope;
     ACTIVE.with(|paths| paths.borrow_mut().push(fixed.clone()));
     let _scope = Scope;

@@ -44,11 +44,18 @@ mod zip_input_probe;
 #[cfg(windows)]
 pub(crate) mod edit_source;
 #[cfg(windows)]
+pub use edit_source::listing_revision;
+#[cfg(windows)]
+mod reviewed_input;
+#[cfg(windows)]
+pub use reviewed_input::ReviewedInput;
+#[cfg(windows)]
 pub(crate) fn recover_interrupted_edit(path:&std::path::Path)->Result<bool,String>{ edit_source::recover_missing(path) }
 mod zip_preview;
 #[cfg(windows)]
 mod update_list;
 mod edit_verify;
+mod add_verify;
 mod edit_members;
 mod update_encryption;
 mod compression_outputs;
@@ -197,6 +204,13 @@ pub struct EngineOptions {
     pub update_mode: UpdateMode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed_sync: Option<String>,
+    /// Revision of the archive shown in the initiating tab, not a fresh read at submit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_archive: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_source: Option<String>,
+    #[serde(skip)]
+    pub legacy_names: Option<Arc<AtomicBool>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed_conflicts: Option<String>,
     #[serde(skip)]
@@ -249,6 +263,9 @@ impl Default for EngineOptions {
             input_atime_report: None,
             update_mode: UpdateMode::Add,
             reviewed_sync: None,
+            reviewed_archive: None,
+            reviewed_source: None,
+            legacy_names: None,
             reviewed_conflicts: None,
             publication_conflicts: None,
             verified_replacements: None,
@@ -288,6 +305,17 @@ pub struct Progress {
     pub deep: Option<DeepProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<ProgressWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_output: Option<PartialOutput>,
+}
+
+/// A failed publication can leave verified files outside its rollback window.
+/// No complete member-level retry plan can be inferred from these counts.
+#[derive(Clone, Serialize)]
+pub struct PartialOutput {
+    pub destination: String,
+    pub retained: usize,
+    pub cleanup_incomplete: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -342,6 +370,14 @@ impl JobControl {
             message: message.into(),
             ..Progress::default()
         };
+    }
+    fn report_partial(&self, destination: &Path, retained: usize, cleanup_incomplete: bool) {
+        let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        progress.partial_output = Some(PartialOutput {
+            destination: destination.to_string_lossy().into_owned(),
+            retained,
+            cleanup_incomplete,
+        });
     }
     fn report_files(&self, phase: &str, name: &str, done: usize, total: usize, bytes_done: Option<u64>, bytes_total: Option<u64>) {
         let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
@@ -1048,13 +1084,13 @@ fn listing_entry(
         return Err("archive links or alternate streams are unsupported".into());
     }
     let attrs = props.get(Field::Attributes).unwrap_or("");
-    let Some(is_dir) = validate_listing_member(name, props.get(Field::Folder) == Some("+"), attrs, seen)? else {
-        return Ok(None);
-    };
     let size = match props.get(Field::Size).filter(|value| !value.is_empty()) {
         Some(value) => Some(value.parse::<u64>().map_err(|_| "invalid archive entry size")?),
         None => None,
     };
+    // Keep a validated root until the final directory count is known. A
+    // streaming parser can span many blocks, but all use the same seen set.
+    let is_dir = validate_listing_member(name, props.get(Field::Folder) == Some("+"), attrs, size, seen)?.unwrap_or(true);
     Ok(Some(Entry {
         created: props.get(Field::Created).unwrap_or("").to_string(),
         accessed: props.get(Field::Accessed).unwrap_or("").to_string(),
@@ -1075,15 +1111,19 @@ fn listing_entry(
     }))
 }
 fn validate_listing_member(
-    name: &str, folder: bool, attrs: &str, seen: &mut HashSet<String>,
+    name: &str, folder: bool, attrs: &str, size: Option<u64>, seen: &mut HashSet<String>,
 ) -> Result<Option<bool>, String> {
     if attrs.starts_with('l') || attrs.contains(" lrwx") {
         return Err("archive symbolic link unsupported".into());
     }
     let is_dir = folder || attrs.starts_with('D') || attrs.starts_with('d') || name.ends_with('/');
-    if matches!(name, "." | "./") {
-        if !is_dir {
-            return Err("archive root must be a directory".into());
+    if matches!(name, "." | "./" | ".\\") {
+        if !(folder || attrs.starts_with(['D','d'])) || size != Some(0) {
+            return Err("archive root must be an empty directory".into());
+        }
+        // The empty key cannot name an ordinary extracted member.
+        if !seen.insert(String::new()) {
+            return Err("duplicate archive root directory".into());
         }
         return Ok(None);
     }
@@ -1120,6 +1160,8 @@ fn list_raw(path: &str, opts: &EngineOptions) -> Result<Vec<Entry>, String> {
 }
 enum PayloadSource {
     Engine,
+    EngineWithRoot,
+    Gzip,
     #[cfg(nana_selected_worker)]
     Rar { _volumes: Vec<crate::engine_stream::PinnedSource> },
     VerifiedEmptyZip,
@@ -1145,6 +1187,22 @@ fn verified_empty_zip(path: &str, opts: &EngineOptions, source: &mut File, ctl: 
 const TECHNICAL_HEADER_ONLY: &str = "-i!:ArchiveHeaderOnly:";
 
 fn read_directory(
+    path: &str, opts: &EngineOptions, source: &mut File,
+) -> Result<(Vec<Entry>, PayloadSource), String> {
+    let (mut entries, mut payload) = read_directory_records(path, opts, source)?;
+    // Only one validated, empty directory marker can be present. Keep it
+    // in the public-archive count for the post-extract recycle check, never
+    // in a selection, output map or positional decoder plan.
+    if matches!(payload, PayloadSource::Engine) {
+        if let Some(index) = entries.iter().position(|entry|
+            entry.is_dir && matches!(entry.name.as_str(), "." | "./" | ".\\")) {
+            entries.remove(index);
+            payload = PayloadSource::EngineWithRoot;
+        }
+    }
+    Ok((entries, payload))
+}
+fn read_directory_records(
     path: &str, opts: &EngineOptions, source: &mut File,
 ) -> Result<(Vec<Entry>, PayloadSource), String> {
     let _timer = PhaseTimer::new("list-total");
@@ -1176,6 +1234,14 @@ fn read_directory(
         Some(crate::zealfs_guard::SourceProbe::read(source)?)
     } else { None };
     let candidate = probe.as_ref().is_some_and(|p| p.is_candidate());
+    // ISIZE and CRC in the final GZip trailer describe the last member only.
+    // Do not apply them to the concatenated output or trust an extension.
+    let gzip = raw_format.is_none() && !candidate && {
+        let mut magic = [0u8; 3];
+        source.rewind().map_err(|e| e.to_string())?;
+        source.read_exact(&mut magic).is_ok() && magic == [0x1f, 0x8b, 8]
+    };
+    if gzip { args.push("-tgzip".into()); }
     if let Some(format) = raw_format { args.push(format!("-t{format}")); }
     args.extend([
         "-slt".into(),
@@ -1188,7 +1254,7 @@ fn read_directory(
     if !candidate { args.insert(1, "-ba".into()); }
     // Password prompts and format-discovery headers require the legacy
     // whole-output parser. Bare directories can be checked record by record.
-    let stream_directory = !candidate && raw_format.is_none() && opts.password.is_none() && cfg!(windows);
+    let stream_directory = !candidate && !gzip && raw_format.is_none() && opts.password.is_none() && cfg!(windows);
     let header_only = candidate && !crate::machine_policy::scope().restricted();
     if header_only {
         args.insert(args.len() - 2, TECHNICAL_HEADER_ONLY.into());
@@ -1201,7 +1267,7 @@ fn read_directory(
         ctl.set("complete", Some(100), "Archive directory ready");
         return Ok((entries, PayloadSource::Engine));
     }
-    if !candidate && raw_format.is_none() && opts.password.is_none()
+    if !candidate && !gzip && raw_format.is_none() && opts.password.is_none()
         && log.metadata().map_err(|e| e.to_string())?.len() >= 1024 * 1024 {
         if let Some(entries) = large_directory(&mut log, &ctl)? {
             ctl.set("complete", Some(100), "Archive directory ready");
@@ -1270,6 +1336,14 @@ fn read_directory(
         if out.len() != 1 || out[0].is_dir { return Err("invalid raw stream directory".into()); }
         ctl.set("complete", Some(100), "Stream metadata ready");
         return Ok((out, PayloadSource::Engine));
+    }
+    if gzip {
+        if out.len() != 1 || out[0].is_dir { return Err("invalid gzip stream directory".into()); }
+        out[0].size_known = false;
+        out[0].size = 0;
+        out[0].crc.clear();
+        ctl.set("complete", Some(100), "Stream metadata ready");
+        return Ok((out, PayloadSource::Gzip));
     }
     // Bzip2 and some raw streams have no stored name or uncompressed size.
     // 7-Zip emits an anonymous Size block; measure it rather than report empty.
@@ -3460,8 +3534,9 @@ fn extract_raw_to(
         expected_tree(&all_entries)?
     };
     let selection_timer = PhaseTimer::new("extract-selection-plan");
-    let dest = destination(&all_entries)?;
     let selection = Selection::new(&opts.selected);
+    selection.ensure_complete(&all_entries)?;
+    let dest = destination(&all_entries)?;
     let entries: Vec<_> = all_entries
         .iter()
         .filter(|e| selection.contains_entry(e))
@@ -3481,7 +3556,8 @@ fn extract_raw_to(
     }
     if let Some(inventory) = &opts.extraction_inventory {
         let files = all_entries.iter().filter(|entry| !entry.is_dir).count();
-        let _ = inventory.set(ExtractionInventory { entries: all_entries.len(), files });
+        let root = usize::from(matches!(payload_source, PayloadSource::EngineWithRoot));
+        let _ = inventory.set(ExtractionInventory { entries: all_entries.len() + root, files });
     }
     // Win32 normalizes ordinary drive paths before filesystem access. Use one
     // spelling for the guarded namespace as well, including CLI slash paths.
@@ -3510,12 +3586,18 @@ fn extract_raw_to(
                 if let Some(reserve) = recovery_reserve {
                     ensure_archive_space(&dest, &entries, None, reserve)?;
                 }
-                return pending.extract(&all_entries, &dest, claim, opts, output_guards, &ctl);
+                return pending.extract(&all_entries, &dest, claim, opts, &mut output_guards, &ctl);
             }
         }
         if rar {
             let volumes = std::mem::take(&mut pending.volumes).into_iter().map(|(_, pin)| pin).collect();
             payload_source = PayloadSource::Rar { _volumes: volumes };
+        } else if !unencrypted_projection && !opts.selected.is_empty() {
+            // A destination conflict changes publication, not the decoder.
+            // Keep the pinned worker and its exact, already validated indices.
+            direct_worker = Some(pending);
+            memory_source = None;
+            selected_source = None;
         }
     }
     // With no members there is no per-entry destination check below. An
@@ -3546,7 +3628,21 @@ fn extract_raw_to(
         preflight_output_targets(&entries, &dest, &opts.overwrite, &mut output_guards)?;
     }
     ctl.check()?;
+    #[cfg(nana_selected_worker)]
+    let stage_selection = direct_worker.is_some();
+    #[cfg(not(nana_selected_worker))]
+    let stage_selection = false;
+    let mut skipped_before_decode = HashSet::new();
+    if stage_selection && opts.overwrite == "skip" {
+        for entry in &entries {
+            ctl.check()?;
+            if !entry.is_dir && dest.join(validate_name(&entry.name)?).try_exists().map_err(|e| e.to_string())? {
+                skipped_before_decode.insert(entry.name.as_str());
+            }
+        }
+    }
     let official_zeal = matches!(payload_source, PayloadSource::OfficialZeal);
+    let gzip = matches!(payload_source, PayloadSource::Gzip);
     // Prefer the existing fully verified bounded memory representation for a
     // complete small archive. Unsupported layouts keep their original decoder.
     let memory_attempted = matches!(payload_source, PayloadSource::Engine)
@@ -3605,7 +3701,10 @@ fn extract_raw_to(
     // Only decode_memory_zip has read every member to EOF and retained exactly
     // the selected file bytes. A fallback decoder may still produce the whole tree.
     let memory_selection = selected_zip_candidate && defer_preflight && memory.is_some();
-    let projected = (plan_selection || memory_selection || unencrypted_projection).then(|| entries.iter().map(|e| (*e).clone()).collect::<Vec<_>>());
+    let projected = (plan_selection || memory_selection || unencrypted_projection || stage_selection).then(|| {
+        entries.iter().filter(|entry| !skipped_before_decode.contains(entry.name.as_str()))
+            .map(|e| (*e).clone()).collect::<Vec<_>>()
+    });
     let safe_projection = opts.selected.is_empty() || projected.is_some();
     // A selected stage may be committed only after the isolated worker verifies
     // the entire fixed archive family and confirms that it wrote this projection.
@@ -3705,12 +3804,27 @@ fn extract_raw_to(
         stage_guards = Some(fallback.guards(None)?);
         stage = Some(fallback);
     }
-    let verified_projection = split_streamed || memory_selection || unencrypted_projection;
+    #[cfg(nana_selected_worker)]
+    if let Some(pending) = direct_worker {
+        let root = stage.as_ref().ok_or("selected stage unavailable")?.path();
+        let guards = stage_guards.as_mut().ok_or("missing selection stage guards")?;
+        guards.check(root)?;
+        let mask = all_entries.iter().map(|entry| {
+            selection.contains_entry(entry) && !skipped_before_decode.contains(entry.name.as_str())
+        }).collect();
+        let target = selected_worker::direct_worker::Destination::Stage(mask);
+        ctl.set("decoding", None, "Verifying all archive entries");
+        let count = pending.extract(&all_entries, root, target, opts, guards, &ctl)?;
+        if PhaseTimer::enabled() {
+            eprintln!("OA_SELECTED_STAGE files={count} skipped={} total={}", skipped_before_decode.len(), all_entries.len());
+        }
+    }
+    let verified_projection = split_streamed || memory_selection || unencrypted_projection || stage_selection;
     let staged_entries = projected.as_deref().filter(|_| verified_projection).unwrap_or(&all_entries);
     if let Some(stage) = &stage {
         let stage_guards = stage_guards.as_mut().unwrap();
         stage_guards.check(stage.path())?;
-        if !split_streamed && !tar_streamed {
+        if !split_streamed && !tar_streamed && !stage_selection {
             let message = match (rar, target_volume_stage) {
                 (true, true) => "Decoding RAR into temporary storage on the output volume",
                 (true, false) => "Decoding RAR into the system temporary directory",
@@ -3729,7 +3843,7 @@ fn extract_raw_to(
         } else { false };
         #[cfg(not(nana_selected_worker))]
         let stored_rar_streamed = false;
-        let streamed = tar_streamed || stored_rar_streamed || full_streamed || split_streamed || (!unencrypted_projection && memory.is_none() && decode_selected_zip(
+        let streamed = stage_selection || tar_streamed || stored_rar_streamed || full_streamed || split_streamed || (!unencrypted_projection && memory.is_none() && decode_selected_zip(
             selected_source.take(),
             &all_entries,
             opts,
@@ -3752,6 +3866,7 @@ fn extract_raw_to(
                 opts
             };
             let mut args = base("x", opts)?;
+            if gzip { args.push("-tgzip".into()); }
             if official_zeal {
                 args.push("-tZealFS".into());
             }
@@ -3829,7 +3944,7 @@ fn extract_raw_to(
         } else {
             std::borrow::Cow::Borrowed(&expected)
         };
-        if crate::stream_formats::raw_format(path).is_some() {
+        if gzip || crate::stream_formats::raw_format(path).is_some() {
             // Raw handlers may not know the decoded length before their single
             // checked decode. Resolve only those entries from the private stage;
             // ordinary archive size checks retain their declared expectations.
@@ -3869,6 +3984,7 @@ fn extract_raw_to(
     if selected_directory_claim && split_streamed { BEFORE_SELECTED_DIRECTORY_CLAIM.with(|hook| {
         if let Some(run)=hook.borrow_mut().take() {run();}
     }); }
+    let mut committed_files = 0usize;
     let publication=(|| -> Result<usize,String> {
     ctl.set("preparing-publication", None, "");
     policy.validate_output()?;
@@ -3880,6 +3996,16 @@ fn extract_raw_to(
         });
         let actual = operation_preview::conflict_inventory(&dest, &all_entries, opts)?;
         if &actual.destination_revision != expected { return Err(operation_preview::STALE_CONFLICTS.into()); }
+    }
+    // A skipped file that disappeared during verification has no staged
+    // payload. Never turn its previous skip decision into an implicit write.
+    for name in &skipped_before_decode {
+        ctl.check()?;
+        let target = dest.join(validate_name(name)?);
+        output_guards.check(&target)?;
+        if !target.try_exists().map_err(|e| e.to_string())? {
+            return Err("同名文件清单已变化，请重新查看并确认解压。".into());
+        }
     }
     if claim_destination {
         ctl.check()?;
@@ -4000,6 +4126,9 @@ fn extract_raw_to(
             else {
                 continue;
             };
+            if skipped_before_decode.contains(e.name.as_str()) {
+                return Err("同名文件清单已变化，请重新查看并确认解压。".into());
+            }
             let parent = target.parent().ok_or("missing output directory")?;
             if !output_guards.pinned(parent) {
                 output_guards.create_dirs(parent)?;
@@ -4015,6 +4144,7 @@ fn extract_raw_to(
                 if let Some(receipt) = publication_receipt.as_mut() { receipt[0] += 1; }
                 confirm_encrypted_output(e, opts.extraction_password_use.as_deref());
                 count += 1;
+                committed_files = count;
                 continue;
             }
             output_guards.allow_publication(parent)?;
@@ -4033,9 +4163,11 @@ fn extract_raw_to(
             if let Some(receipt) = publication_receipt.as_mut() { receipt[1] += 1; }
             confirm_encrypted_output(e, opts.extraction_password_use.as_deref());
             count += 1;
+            committed_files = count;
         }
         count
     };
+    committed_files = count;
     let directories = entries.iter().rev().filter(|e| e.is_dir);
     if directories.clone().next().is_some() {
         ctl.set("output-directory-metadata", None, "");
@@ -4060,12 +4192,16 @@ fn extract_raw_to(
     }
     Ok(count)
     })();
+    if publication.is_err() && journal.is_none() && committed_files != 0 {
+        ctl.report_partial(&dest, committed_files, false);
+    }
     if let (Err(reason),Some(journal))=(&publication,&journal) {
         #[cfg(windows)]
         if !output_guards.exclusive_claim {return publication;}
         let errors=journal.rollback();
         drop(output_guards);
         if !errors.is_empty() || dest.try_exists().unwrap_or(true) {
+            ctl.report_partial(&dest, 0, true);
             let examples=errors.iter().take(3).map(String::as_str).collect::<Vec<_>>().join("; ");
             return Err(format!("{reason}; partial destination retained (foreign, changed, or unremovable entries): {} {examples}",dest.display()));
         }
@@ -5514,11 +5650,13 @@ fn publish_staged_files_parallel(
             let _ = handle.join();
         }
     });
-    if let Some(error) = first_error.into_inner().unwrap_or_else(|e| e.into_inner()) {
-        return Err(error);
+    let committed = publish_progress.into_inner().unwrap_or_else(|e| e.into_inner()).0
+        .saturating_sub(skipped.load(Ordering::Relaxed));
+    let result = first_error.into_inner().unwrap_or_else(|e| e.into_inner()).map_or_else(|| ctl.check(), Err);
+    if result.is_err() && journal.is_none() && committed != 0 {
+        ctl.report_partial(dest, committed, false);
     }
-    ctl.check()?;
-    Ok(publish_progress.into_inner().unwrap_or_else(|e| e.into_inner()).0 - skipped.load(Ordering::Relaxed))
+    result.map(|_| committed)
 }
 
 pub fn extract_with_control(
@@ -6331,13 +6469,19 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     let _archive_lock = update_lock(&locked_path, &control(opts))?;
     #[cfg(windows)]
     let source = edit_source::EditSource::open_controlled(&locked_path,&control(opts))?;
+    #[cfg(windows)]
+    source.check_review(opts)?;
+    // Detect the original's encoding only while its identity is held. All
+    // writers, including same-archive copy, must see the reviewed spellings.
+    let detected = crate::operations::with_name_codepage(path, opts);
+    let opts = detected.as_ref().unwrap_or(opts);
     let zip_layout = zip_volume_view::require_editable(&locked_path)?;
     let edit_tar = zip_layout.is_none() && locked_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tar"));
     let tar_layout = if edit_tar { tar_paths::edit_layout_if_tar(&locked_path, &control(opts))? } else { None };
     #[cfg(nana_selected_worker)]
     let mut verified_console = None;
     #[cfg(not(nana_selected_worker))]
-    let _ = zip_layout;
+    let _ = &zip_layout;
     let edit = if action != "add" {
         #[cfg(nana_selected_worker)]
         let existing = {
@@ -6406,7 +6550,7 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     let append_count = if prepared.is_none() && !opts.preserve_input_atime && opts.password.is_none()
         && opts.codepage.is_none() && opts.edit_receipt.is_none() && opts.update_mode == UpdateMode::Add
         && !_policy.restricted() {
-        zip_layout.filter(|layout| !layout.zip64 && layout.entries < u16::MAX
+        zip_layout.as_ref().filter(|layout| !layout.zip64 && layout.entries < u16::MAX
             && layout.directory_size <= 8 * 1024 * 1024
             && u64::from(layout.directory) + u64::from(layout.directory_size) == layout.end_record)
             .filter(|layout| protection.as_ref().is_some_and(|(_, entries)| entries.len() == usize::from(layout.entries)
@@ -6414,58 +6558,6 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
                     || matches!(entry.method.as_str(), "Store" | "Deflate")))))
             .map(|layout| layout.entries)
     } else { None };
-    let protection = protection.map(|(protection, _entries)| {
-        #[cfg(windows)]
-        if let Some((_, _, _, before)) = &mut sync_review { *before = _entries; }
-        protection
-    });
-    #[cfg(windows)]
-    if let Some(report)=move_report.as_deref_mut(){report.plan(prepared.as_ref().and_then(|p|p.proof.as_ref()).ok_or("missing archive move plan")?);}
-    #[cfg(windows)]
-    let move_noop=move_report.is_some() && prepared.as_ref().is_some_and(|p|p.names.is_empty() && p.proof.as_ref().is_some_and(|plan|plan.items.iter().any(|i|i.skipped.is_none())));
-    #[cfg(windows)]
-    if prepared.as_ref().is_some_and(|p| p.names.is_empty()) && !move_noop {
-        control(opts).check()?;
-        if let Some(report)=move_report.as_deref_mut(){report.summarize();}
-        control(opts).set("complete", Some(100), "所有同名项目已跳过，压缩包未修改");
-        return Ok(());
-    }
-    #[cfg(windows)]
-    let output = source.output()?;
-    #[cfg(windows)]
-    let staged = output.path().to_owned();
-    #[cfg(not(windows))]
-    let temp = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
-    #[cfg(not(windows))]
-    let staged = temp.path().join(path.file_name().ok_or("missing archive filename")?);
-    #[cfg(windows)]
-    let direct = !move_noop && source.direct_zip(&path)?;
-    #[cfg(not(windows))]
-    let direct = false;
-    let mut a = base(command, opts)?;
-    // The console silently drops a leading "./" from delete selectors unless
-    // full path matching is requested. Use this only for member matching,
-    // never for a filesystem read, addition or extraction.
-    if action == "delete" && inputs.iter().any(|name| name.split('/').any(|part| part == ".")) {
-        a.push("-spf".into());
-    }
-    if let Some(protection) = &protection {
-        protection.add_switches(&mut a);
-    }
-    if action=="add" && opts.preserve_input_atime {
-        a.push("-ssp".into());
-        #[cfg(windows)]
-        if prepared.is_none(){if let Some(report)=&opts.input_atime_report{report.lock().unwrap_or_else(|e|e.into_inner()).backend_best_effort=true;}}
-    }
-    let actions = if action == "add" && opts.update_mode != UpdateMode::Add {
-        opts.update_mode.actions()
-    } else { "" };
-    if direct {
-        a.extend(["-u-".to_owned(), format!("-u{actions}!{}", staged.display())]);
-    } else {
-        fs::copy(&path, &staged).map_err(|e| e.to_string())?;
-        if !actions.is_empty() { a.push(format!("-u{actions}")); }
-    }
     let ordinary_names = || -> Result<Vec<String>,String> { Ok(if action == "add" {
         {
             let paths = input_paths(inputs)?;
@@ -6493,6 +6585,62 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     let tar_cwd = prepared.as_ref().map(|p| p.cwd.as_path());
     #[cfg(not(windows))]
     let tar_cwd = None;
+    let addition = protection.as_ref().map(|(_, entries)|
+        add_verify::Plan::new(entries, &names, tar_cwd, zip_layout.as_ref().map(|_| path.as_path()), opts)).transpose()?;
+    let protection = protection.map(|(protection, _entries)| {
+        #[cfg(windows)]
+        if let Some((_, _, _, before)) = &mut sync_review { *before = _entries; }
+        protection
+    });
+    #[cfg(windows)]
+    if let Some(report)=move_report.as_deref_mut(){report.plan(prepared.as_ref().and_then(|p|p.proof.as_ref()).ok_or("missing archive move plan")?);}
+    #[cfg(windows)]
+    let move_noop=move_report.is_some() && prepared.as_ref().is_some_and(|p|p.names.is_empty() && p.proof.as_ref().is_some_and(|plan|plan.items.iter().any(|i|i.skipped.is_none())));
+    #[cfg(windows)]
+    if prepared.as_ref().is_some_and(|p| p.names.is_empty()) && !move_noop {
+        control(opts).check()?;
+        if let Some(report)=move_report.as_deref_mut(){report.summarize();}
+        control(opts).set("complete", Some(100), "所有同名项目已跳过，压缩包未修改");
+        return Ok(());
+    }
+    #[cfg(windows)]
+    let output = source.output()?;
+    #[cfg(windows)]
+    let staged = output.path().to_owned();
+    #[cfg(not(windows))]
+    let temp = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let staged = temp.path().join(path.file_name().ok_or("missing archive filename")?);
+    #[cfg(windows)]
+    let direct = !move_noop && !addition.as_ref().is_some_and(add_verify::Plan::needs_private_copy)
+        && source.direct_zip(&path)?;
+    #[cfg(not(windows))]
+    let direct = false;
+    let mut a = base(command, opts)?;
+    // The console silently drops a leading "./" from delete selectors unless
+    // full path matching is requested. Use this only for member matching,
+    // never for a filesystem read, addition or extraction.
+    if action == "delete" && inputs.iter().any(|name| name.split('/').any(|part| part == ".")) {
+        a.push("-spf".into());
+    }
+    if let Some(protection) = &protection {
+        protection.add_switches(&mut a);
+    }
+    if action=="add" && opts.preserve_input_atime {
+        a.push("-ssp".into());
+        #[cfg(windows)]
+        if prepared.is_none(){if let Some(report)=&opts.input_atime_report{report.lock().unwrap_or_else(|e|e.into_inner()).backend_best_effort=true;}}
+    }
+    let actions = if action == "add" && opts.update_mode != UpdateMode::Add {
+        opts.update_mode.actions()
+    } else { "" };
+    if direct {
+        a.extend(["-u-".to_owned(), format!("-u{actions}!{}", staged.display())]);
+    } else {
+        fs::copy(&path, &staged).map_err(|e| e.to_string())?;
+        if let Some(plan) = &addition { plan.prepare(&staged, opts)?; }
+        if !actions.is_empty() { a.push(format!("-u{actions}")); }
+    }
     let tar_replacements = if let Some(layout) = tar_layout.as_ref().filter(|_| action == "add") {
         layout.replacements(&names, tar_cwd)?
     } else { HashSet::new() };
@@ -6551,12 +6699,23 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     // Move verifies every member again from the exact strongly held candidate
     // after private replacement, including CRC and imported-content SHA. Avoid
     // decoding it a second time here; ordinary Add keeps its existing checks.
+    // Removing the last unambiguous UTF-8 name can change the implicit
+    // encoding of every retained ZIP entry. Before the fast verifier or any
+    // publication, compare the edited and freshly auto-detected projections.
+    // ZIP contents can also carry other extensions (CBZ, JAR, ...).
+    if zip_layout.is_some() || zip_volume_view::single_disk_record(
+        &mut *crate::engine_stream::pin(&staged)?)?.is_some() {
+        edit_verify::check_reopen_names(&staged, opts)?;
+    }
     let verified_zip = move_report.is_none() && edit_verify::ordinary_zip_edit(&staged, opts, edit.as_ref())?;
     if move_report.is_none() && !verified_zip {
         test(staged.to_str().ok_or("invalid archive path")?, opts)?;
     }
     if let Some(protection) = &protection {
         protection.verify(&staged, opts)?;
+    }
+    if let Some(plan) = &addition {
+        plan.verify(&staged, tar_layout.as_ref().map(|_| path.as_path()), opts)?;
     }
     #[cfg(windows)]
     if let Some((folder, source_revision, approved, before)) = &sync_review {
@@ -6573,6 +6732,7 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     if let Some(report)=move_report.as_deref_mut(){
         let plan=prepared.as_ref().and_then(|p|p.proof.as_ref()).ok_or("missing archive move proof")?;
         let binding=edit_source::CandidateIdentityBinding::from_pinned(crate::engine_stream::pin(output.path())?)?;
+        source.check_review(opts)?;
         let guard=source.commit_tracked_guarded(output,binding,opts,|exact|archive_add::move_proof::verify_locked_candidate(exact,plan,opts))?;
         report.target_committed=true;
         archive_move::finish(plan,&guard,opts,report);

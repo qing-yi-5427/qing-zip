@@ -26,15 +26,27 @@ fn manifest_entries(body:&[u8],nonce:&[u8;16])->Result<Vec<Entry>,String> {
 fn manifest_entries_mode(body:&[u8],nonce:&[u8;16],verification:bool)->Result<Vec<Entry>,String> {
     parse_manifest(body, nonce, verification, false)
 }
+#[cfg(test)]
 pub(super) fn parse_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool) -> Result<Vec<Entry>,String> {
     read_manifest(body, nonce, verification, direct).map_err(ManifestFailure::message)
 }
 // Integrity testing can accept archives whose names cannot be projected
 // onto a Windows output tree. Keep malformed worker messages distinct.
-enum ManifestFailure { Protocol(String), Projection(String) }
+enum ManifestFailure { Protocol(String), Projection(String), RootMarker }
+
+pub(super) fn direct_manifest(body: &[u8], nonce: &[u8; 16]) -> Result<Option<Vec<Entry>>, String> {
+    match read_manifest(body, nonce, false, true) {
+        Ok(entries) => Ok(Some(entries)),
+        Err(ManifestFailure::RootMarker) => Ok(None),
+        Err(err) => Err(err.message()),
+    }
+}
 impl ManifestFailure {
     fn message(self) -> String {
-        match self { Self::Protocol(e) | Self::Projection(e) => e }
+        match self {
+            Self::Protocol(e) | Self::Projection(e) => e,
+            Self::RootMarker => "root directory record requires ordinary extraction".into(),
+        }
     }
 }
 impl From<String> for ManifestFailure {
@@ -50,11 +62,10 @@ fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool)
     let (max_items, max_names) = if direct { (512_000, 32 * 1024 * 1024) } else { (MAX_ITEMS, MAX_NAME_UNITS) };
     if (!verification && count==0) || count>max_items {return Err("full worker manifest count limit".into());}
     let mut entries=Vec::with_capacity(count);let mut names=HashSet::new();let mut units=0usize;let mut total=0u64;
+    let mut root_marker = false;
     for _ in 0..count {
         let name=data.wide()?.replace('\\',"/");
         units=units.checked_add(name.encode_utf16().count()).filter(|n|*n<=max_names).ok_or("full worker name budget")?;
-        let key=path_key(&validate_name(&name).map_err(ManifestFailure::Projection)?);
-        if !names.insert(key) {return Err(ManifestFailure::Projection(format!("duplicate or case-colliding archive names: {name}")));}
         let size=data.u64()?;total=total.checked_add(size).ok_or("full worker size overflow")?;
         let is_dir=data.bit()?;let present=data.bit()?;let attrs=data.u32()?;
         let crc_present=data.bit()?;let crc=data.u32()?;
@@ -67,6 +78,18 @@ fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool)
                 chrono::DateTime::<chrono::Utc>::from(time).format("%Y-%m-%d %H:%M:%S%.9fZ").to_string()},
             None=>String::new(),
         };
+        // The worker's output indices include the POSIX root. Never drop a
+        // row and shift file handles. Validate all metadata, then decline before
+        // granting any outputs so the ordinary checked decoder can handle it.
+        if is_dir && matches!(name.as_str(), "." | "./") {
+            if root_marker {
+                return Err(ManifestFailure::Projection("duplicate archive root directory".into()));
+            }
+            root_marker = true;
+            continue;
+        }
+        let key=path_key(&validate_name(&name).map_err(ManifestFailure::Projection)?);
+        if !names.insert(key) {return Err(ManifestFailure::Projection(format!("duplicate or case-colliding archive names: {name}")));}
         // Extraction-only manifest: publishing consumes mtime and readonly;
         // memory qualification consumes name/type/size/CRC. Browse-only method,
         // compressed size and comments are intentionally not synthesized.
@@ -78,6 +101,7 @@ fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool)
     }
     data.end()?;
     if !direct { expected_tree(&entries).map_err(ManifestFailure::Projection)?; }
+    if root_marker { return Err(ManifestFailure::RootMarker); }
     Ok(entries)
 }
 
@@ -222,6 +246,7 @@ fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,opera
                 if !threads_applied {return Err("worker did not confirm decoder thread limit".into());}
                 let entries = match read_manifest(&frame.1, &nonce, verification, false) {
                     Ok(entries) => entries,
+                    Err(ManifestFailure::RootMarker) => return Ok(None),
                     Err(ManifestFailure::Projection(_)) if parallel_zip => return Ok(None),
                     Err(error) => return Err(error.message()),
                 };

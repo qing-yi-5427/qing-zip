@@ -69,7 +69,8 @@ HRESULT selection(IShellItemArray* items, qing::Action action, std::vector<std::
     DWORD count = 0;
     HRESULT hr = items->GetCount(&count);
     if (FAILED(hr)) { return hr; }
-    if (count == 0 || count > 128) { return E_INVALIDARG; }
+    if (count == 0) { return E_INVALIDARG; }
+    if (count > 128) { return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES); }
     for (DWORD index = 0; index < count; ++index) {
         ComPtr<IShellItem> item;
         hr = items->GetItemAt(index, &item);
@@ -155,8 +156,13 @@ public:
         if (!ok_to_be_slow) { *state = ECS_DISABLED; return E_PENDING; }
         try {
             std::wstring executable;
-            if (SUCCEEDED(qing::app_path(module_handle, executable)) && setting_enabled(action_, executable)
-                && SUCCEEDED(selection(items, action_, nullptr))) { *state = ECS_ENABLED; }
+            if (SUCCEEDED(qing::app_path(module_handle, executable)) && setting_enabled(action_, executable)) {
+                const HRESULT hr = selection(items, action_, nullptr);
+                if (SUCCEEDED(hr) || (hr == HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES)
+                    && (action_ == qing::Action::CompressFiles || action_ == qing::Action::CompressFolder))) {
+                    *state = ECS_ENABLED;
+                }
+            }
             return S_OK;
         } catch (const std::bad_alloc&) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
     }
@@ -167,7 +173,12 @@ public:
             if (!setting_enabled(action_, executable)) { return HRESULT_FROM_WIN32(ERROR_NOT_FOUND); }
             std::vector<std::wstring> paths;
             hr = selection(items, action_, &paths);
-            return FAILED(hr) ? hr : qing::launch(executable, action_, paths);
+            if (SUCCEEDED(hr)) { hr = qing::launch(executable, action_, paths); }
+            if (hr == HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES)
+                || hr == HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE)) {
+                return qing::launch_limit(executable);
+            }
+            return hr;
         } catch (const std::bad_alloc&) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
     }
     HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override {

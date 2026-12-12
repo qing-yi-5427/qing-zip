@@ -70,6 +70,9 @@ fn selected_paths(items: &IShellItemArray) -> Result<Vec<String>> {
 }
 
 fn compression_command(exe: &Path, paths: &[String]) -> Result<Command> {
+    if paths.is_empty() || paths.len() > 128 {
+        return Err(Error::new(E_INVALIDARG, "右键入口最多 128 项，请拖入「新建压缩包」"));
+    }
     // Rust quotes argv[0] and whitespace-bearing arguments for CreateProcessW.
     // A validated file path contains no double quotes or terminal backslash.
     let mut units = exe.as_os_str().encode_wide().count() + 3 + 1 + SWITCH.len();
@@ -80,7 +83,7 @@ fn compression_command(exe: &Path, paths: &[String]) -> Result<Command> {
     if units > 32767 {
         return Err(Error::new(
             E_INVALIDARG,
-            "所选文件的路径总长度超出 Windows 命令行上限，请减少选择",
+            "路径总长度超过 Windows 上限，请拖入「新建压缩包」",
         ));
     }
     let mut cmd = Command::new(exe);
@@ -94,13 +97,23 @@ fn compression_command(exe: &Path, paths: &[String]) -> Result<Command> {
 
 fn launch_gui(paths: &[String]) -> Result<()> {
     let exe = std::env::current_exe()?;
-    let mut cmd = compression_command(&exe, paths)?;
     if !crate::associations::file_compression_menu_enabled().map_err(|e| Error::new(E_FAIL, e))? {
         return Err(Error::new(
             E_ACCESSDENIED,
             "普通文件压缩入口已关闭或归属其他安装",
         ));
     }
+    // Forward no paths when a selection cannot travel as one command.
+    // The application displays the next step outside the Explorer process.
+    let mut cmd = match compression_command(&exe, paths) {
+        Ok(cmd) => cmd,
+        Err(err) if err.code() == E_INVALIDARG => {
+            let mut notice = Command::new(&exe);
+            notice.arg("--selection-limit");
+            notice
+        }
+        Err(err) => return Err(err),
+    };
     cmd.spawn()?;
     Ok(())
 }
@@ -162,6 +175,10 @@ impl IExecuteCommand_Impl for Verb_Impl {
             .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
         if self.used.replace(true) {
             return Err(E_UNEXPECTED.into());
+        }
+        if unsafe { selection.GetCount()? } > 128 {
+            // A notice never includes an arbitrary prefix of the selection.
+            return (self.launch)(&[]);
         }
         (self.launch)(&selected_paths(&selection)?)
     }

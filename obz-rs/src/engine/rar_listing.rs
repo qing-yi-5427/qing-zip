@@ -99,7 +99,7 @@ fn rar_entry(
     } else {
         attributes(u32::try_from(attrs.number).map_err(|_| "invalid RAR attributes")?)
     };
-    let Some(is_dir) = validate_listing_member(&path.text, folder.number != 0, &attributes, seen)?
+    let Some(is_dir) = validate_listing_member(&path.text, folder.number != 0, &attributes, (size.kind != 0).then_some(size.number), seen)?
     else {
         return Ok(None);
     };
@@ -168,7 +168,7 @@ fn rar5_may_have_volumes(mut header: &[u8]) -> Option<bool> {
     Some(read_vint(&mut header)? & 1 != 0)
 }
 
-fn rar_format(source: &mut File) -> Result<Option<(u32, bool)>, String> {
+pub(in crate::engine) fn rar_format(source: &mut File) -> Result<Option<(u32, bool)>, String> {
     let mut header = [0u8; 80];
     source.rewind().map_err(|e| e.to_string())?;
     let mut size = 0;
@@ -300,7 +300,7 @@ pub(in crate::engine) fn resolve_later_volume(
     }))
 }
 
-fn capture_siblings(
+pub(in crate::engine) fn capture_siblings(
     path: &Path,
     leaf: &str,
     ctl: &JobControl,

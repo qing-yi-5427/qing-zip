@@ -26,6 +26,7 @@ pub(crate) struct Layout {
 
 pub(crate) fn layout(archive: &str, base: &str, entries: &[Entry], opts: &EngineOptions) -> Result<Layout, String> {
     let selection = engine::Selection::new(&opts.selected);
+    selection.ensure_complete(entries)?;
     let mut roots = Roots::new(archive)?;
     for entry in entries {
         let safe = engine::validate_name(&entry.name)?;

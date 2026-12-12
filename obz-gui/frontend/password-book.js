@@ -12,7 +12,7 @@
    }
   }
   function saveOption(id, checked = automaticSavingEnabled()) {
-   return `<label class="qa-check oa-save-password"><input id="${id}" type="checkbox" ${checked?'checked':''}>本次成功后保存密码到密码本（由当前 Windows 账户保护）</label>`;
+   return `<label class="qa-check oa-save-password"><input id="${id}" type="checkbox" ${checked?'checked':''}>成功后保存到密码本（当前 Windows 账户）</label>`;
   }
   const pickers = new WeakMap();
   const lockIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>';
@@ -192,7 +192,7 @@
    return request.finally(() => { pendingWrite = null; });
   }
 
-  function mountPage(container) {
+  function mountAutomatic(container) {
    const automatic = container.querySelector('[data-book-automatic]');
    if (automatic) {
     const status = container.querySelector('[data-book-preference-status]');
@@ -207,6 +207,10 @@
      }
     };
    }
+  }
+
+  function mountPage(container) {
+   mountAutomatic(container);
    const form = container.querySelector('[data-book-add]');
    const label = form.querySelector('[data-book-label]');
    const note = form.querySelector('#oa-book-note');
@@ -344,6 +348,6 @@
    }
   }
 
-  return {pageMarkup, saveOption, mountPickers, mountPage, closePicker, automaticSavingEnabled};
+  return {pageMarkup, saveOption, mountPickers, mountPage, mountAutomatic, closePicker, automaticSavingEnabled};
  };
 })();

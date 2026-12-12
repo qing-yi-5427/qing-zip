@@ -209,17 +209,27 @@ pub fn discard_clipboard_export(dest: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn publish_clipboard_export(
-    window: tauri::Window, dest: String, paths: Vec<String>,
+    window: tauri::Window, dest: String, members: Vec<String>,
 ) -> Result<(), String> {
     let export = take_clipboard_export(&dest)?.ok_or("剪贴板导出已结束")?;
     let _pin = export.pin_for_read()?;
-    let paths = checked_paths(paths)?;
+    let paths = checked_paths(export_paths(export.path(), &members)?)?;
     let root = canonical_spelling(export.path(), true)?;
     if !paths.iter().all(|p| Path::new(p).starts_with(&root) && p != &root) {
         return Err("所选文件不在本次导出目录中".into());
     }
     let owner = window.hwnd().map_err(|e| e.to_string())?;
     publish_paths(HWND(owner.0), &paths, Some(&export))
+}
+/// Use the same projection as extraction, including POSIX dot prefixes,
+/// reserved device names and characters Windows maps to underscores.
+pub(crate) fn export_paths(root: &Path, members: &[String]) -> Result<Vec<String>, String> {
+    let paths = members.iter().map(|name| {
+        let relative = obz_core::engine::validate_name(name)?;
+        Ok(root.join(relative).to_string_lossy().into_owned())
+    }).collect::<Result<Vec<_>, String>>()?;
+    check_file_drop_capacity(&paths)?;
+    Ok(paths)
 }
 pub(crate) fn checked_paths(paths: Vec<String>) -> Result<Vec<String>, String> {
     check_file_drop_capacity(&paths)?;
@@ -436,6 +446,21 @@ fn recycle_inner_with(paths: Vec<String>, before_perform: impl FnOnce() -> Resul
     let paths = recycle_candidates(paths)?;
     perform_recycle(&paths, before_perform)
 }
+pub(crate) fn recycle_reviewed(paths: &[String], expected: &str) -> Result<usize, String> {
+    let [path] = paths else { return Err("请刷新后选择一个压缩包。".into()); };
+    let control = obz_core::engine::JobControl::new();
+    let check = || obz_core::engine::ReviewedInput::checked(Path::new(path), Some(expected), &control);
+    let reviewed = check()?;
+    perform_recycle(paths, || {
+        // Hold the original through IShellItem preparation. Recheck the
+        // complete family, then yield DELETE access only for PerformOperations.
+        let current = check()?;
+        drop(current);
+        drop(reviewed);
+        Ok(())
+    })
+}
+
 pub(crate) fn perform_recycle(paths: &[String], before_perform: impl FnOnce() -> Result<(), String>) -> Result<usize, String> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
@@ -631,6 +656,33 @@ impl ArchiveRecycleGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_manual_recycle_is_rejected_before_shell_preparation() {
+        // The guard is tested separately from the shell using only ordinary
+        // temporary files. No recycle operation is started by this test.
+        use obz_core::engine::{JobControl, ReviewedInput};
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("new.zip");
+        std::fs::write(&p, b"first").unwrap();
+        let ctl = JobControl::new();
+        let saved = ReviewedInput::capture(&p, &ctl).unwrap().revision().to_owned();
+        std::fs::write(&p, b"other").unwrap();
+        assert!(ReviewedInput::checked(&p, Some(&saved), &ctl).is_err());
+        let current = ReviewedInput::capture(&p, &ctl).unwrap();
+        let verify = ReviewedInput::checked(&p, Some(current.revision()), &ctl).unwrap();
+        assert!(std::fs::write(&p, b"later").is_err());
+        drop((current,verify));
+        assert_eq!(std::fs::read(&p).unwrap(),b"other");
+    }
+
+    #[test]
+    fn export_paths_match_windows_extraction_spelling() {
+        let root = Path::new(r"C:\out");
+        let paths = export_paths(root, &["./a?.txt".into(), "子目录/另一个.txt".into()]).unwrap();
+        assert_eq!(paths, [r"C:\out\a_.txt", r"C:\out\子目录\另一个.txt"]);
+        assert!(export_paths(root, &["../outside.txt".into()]).is_err());
+    }
 
     #[test]
     fn file_drop_capacity_counts_utf16_bytes_instead_of_selected_roots() {

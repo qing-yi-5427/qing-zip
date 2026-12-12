@@ -118,6 +118,8 @@ def choose_skip(browser):
 def exercise(name, executable, case, output, shell, debug, gui, report, with_control):
     archive = case / f"qing-recycle-{name}-{uuid4().hex}.zip"
     with ZipFile(archive, "x", ZIP_DEFLATED) as fixture:
+        if name == "full":
+            fixture.writestr("./", b"")
         for file, contents in CONTENTS.items():
             fixture.writestr(file, contents)
     sha = gui["sha"]
@@ -142,6 +144,32 @@ def exercise(name, executable, case, output, shell, debug, gui, report, with_con
         active = browser.wait('document.querySelector(\'[data-archive-tab][aria-selected="true"]\')?.title')
         if Path(active).resolve(strict=True) != archive.resolve(strict=True):
             raise AssertionError("The selected tab is not the ZIP created for this case")
+        if name in ("manual", "manual-changed"):
+            browser.wait('document.querySelector(\'[data-select="one.txt"]\')?.getClientRects().length')
+            browser.key("Delete", "Delete", 46, modifiers=2)
+            browser.wait("!!document.querySelector('#oa-recycle-selection')")
+            browser.screenshot(output / f"{name}-confirm.png")
+            if name == "manual-changed":
+                replacement = case / "other.zip"
+                with ZipFile(replacement, "x", ZIP_DEFLATED) as fixture:
+                    fixture.writestr("unseen.txt", b"keep these new bytes")
+                replacement.replace(archive)
+                snapshot["replacement_sha256"] = sha(archive)
+            browser.click('[data-action="recycle-confirm"]')
+            if name == "manual-changed":
+                browser.wait("document.body.innerText.includes('请刷新') || document.body.innerText.includes('已变化')")
+                browser.screenshot(output / f"{name}-rejected.png")
+                assert archive.is_file() and recycled_item(shell, archive) is None
+                assert sha(archive) == snapshot["replacement_sha256"]
+                snapshot["replacement_preserved"] = True
+            else:
+                until(lambda: not archive.exists(), "the reviewed ZIP to leave its directory")
+                snapshot["recycle_matches"] = []
+                restore_fixture(shell, archive, snapshot["recycle_matches"])
+                assert sha(archive) == original
+                snapshot["restored_from_recycle_bin"] = True
+            snapshot["source_final_sha256"] = sha(archive)
+            return
         if name == "selected":
             browser.click('[data-select="one.txt"]')
         browser.click('[data-action="extract-menu"]')
@@ -149,7 +177,7 @@ def exercise(name, executable, case, output, shell, debug, gui, report, with_con
         browser.fill("#qa-destination", target)
         if browser.evaluate('document.querySelector("#qa-smart").checked'):
             browser.click("#qa-smart")
-        browser.wait('document.querySelector("#oa-recycle-after").checked')
+        browser.wait('document.querySelector("#oa-recycle-after").value === "recycle"')
         if name == "selected":
             browser.click('input[name="extract-scope"][value="selected"]')
         if name == "skip":
@@ -157,7 +185,7 @@ def exercise(name, executable, case, output, shell, debug, gui, report, with_con
         blocked = name in ("selected", "skip")
         snapshot["recycle_option_blocked"] = browser.evaluate('''(() => {
             const input = document.querySelector("#oa-recycle-after");
-            return input.disabled && !input.checked;
+            return input.disabled && input.value === "keep";
         })()''')
         if blocked != snapshot["recycle_option_blocked"]:
             raise AssertionError("Unexpected recycle eligibility for the chosen extraction options")
@@ -236,7 +264,7 @@ def main():
         if shell.NameSpace(10) is None:
             raise RuntimeError("The runner does not expose a Recycle Bin namespace")
         with tempfile.TemporaryDirectory(dir=parent, prefix="qing-recycle-", ignore_cleanup_errors=True) as scratch:
-            for name in ("selected", "skip", "conflict", "full"):
+            for name in ("selected", "skip", "conflict", "full", "manual-changed", "manual"):
                 case = Path(scratch) / name
                 case.mkdir()
                 with hosted_debug_session(executable, output / f"{name}-desktop-session.json") as debug:

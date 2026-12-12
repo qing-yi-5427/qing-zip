@@ -256,3 +256,86 @@
 .oa-preview-members{max-height:13rem;overflow:auto;overflow-wrap:anywhere;padding-inline-start:1.5rem;margin:.5rem 0}
 .oa-preview-members li{margin:.35rem 0}
 .oa-preview-members li span{display:block;font-size:.9em}
+
+/* The ordinary dialog puts the final path and its check together. */
+#qing-archive .oa-extract-compact .qa-dialog-header {
+  gap: 12px;
+  margin-bottom: 14px;
+}
+#qing-archive .oa-extract-compact .qa-dialog-header h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#qing-archive .oa-dialog-summary {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+#qing-archive .qa-button.oa-compact-close {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+}
+#qing-archive .oa-extraction-form .qa-field.oa-destination-main {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 14px;
+  margin: 4px 0 10px;
+}
+#qing-archive .oa-extract-compact .oa-extract-location {
+  padding-block: 5px;
+  gap: 5px;
+  margin-block: 10px;
+}
+#qing-archive .oa-extract-compact .oa-extract-location > svg {
+  color: var(--qa-accent);
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-inline-end: 4px;
+}
+#qing-archive .oa-extract-compact .oa-extract-location .qa-button {
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+#qing-archive #oa-expected-output-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+#qing-archive .oa-places-heading {
+  font-size: inherit;
+  margin: 14px 0 4px;
+}
+#qing-archive .oa-extract-compact .qa-dialog-footer {
+  border-top: 1px solid var(--qa-line);
+  padding-top: 13px;
+  gap: 8px;
+}
+#qing-archive .oa-extract-compact .oa-original-policy {
+  display: flex;
+  align-items: center;
+  margin-inline-end: auto;
+  gap: 8px;
+  white-space: nowrap;
+}
+#qing-archive #oa-extract-source-status {
+  flex: 1 0 100%;
+  overflow-wrap: anywhere;
+}
+#qing-archive #oa-output-tools button { color: var(--qa-accent); }
+#qing-archive .oa-extract-compact #oa-extract-file-list > p { margin: 5px 0; }
+@media (max-width: 560px) {
+  #qing-archive .oa-extraction-form .qa-field.oa-destination-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  #qing-archive .oa-extract-compact .qa-dialog-header { gap: 5px; }
+  #qing-archive .oa-extract-compact .oa-extract-location { flex-wrap: wrap; }
+  #qing-archive .oa-extract-compact .oa-extract-location-value { flex-basis: 65%; }
+}
