@@ -160,7 +160,13 @@ def exercise(args, root):
         batch["candidate_report"](page, expect, "成功 3 · 已取消 1 · 已中断 1")
         page.locator('[data-view="history"]').click()
         rows = batch["job_rows"](page, root, "#oa-history-list [data-job-card]")
-        assert [row["name"] for row in rows] == ["批量 5/5 · 解压", "批量 4/5 · 解压"], rows
+        # Fifth has a compact success card. Fourth keeps its rename details.
+        assert [row["name"] for row in rows] == ["fifth.zip", "批量 4/5 · 解压"], rows
+        for row, folder in zip(rows, ("5-fifth", "4-fourth"), strict=True):
+            assert row["state"] == "complete" and row["reveal"] and not row["active"], row
+            assert batch["text_without_paths"](str(output / folder), root) in row["text"].splitlines(), row
+        assert "已解压 1 个文件" in rows[0]["text"].splitlines(), rows[0]
+        assert "fourth.zip" in rows[1]["text"] and "file (1).txt" in rows[1]["text"], rows[1]
         result["resumed_in_order"] = [row["name"] for row in reversed(rows)]
         page.screenshot(path=args.out / "completed.png")
         close(page, wait)

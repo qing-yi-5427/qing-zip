@@ -84,6 +84,8 @@ def job_rows(page, root, selector):
     rows = page.locator(selector).evaluate_all("""cards => cards.filter(card => card.getClientRects().length).map(card => ({
       name: card.querySelector('strong')?.textContent,
       state: card.querySelector('.qa-badge')?.dataset.state,
+      active: !!card.querySelector('[data-job-progress], [role="progressbar"], progress, [data-action="canceljob"]'),
+      reveal: !!card.querySelector('[data-action="reveal-output"]:enabled')?.getClientRects().length,
       text: card.innerText
     }))""")
     return [{**row, "text": text_without_paths(row["text"], root)} for row in rows]
@@ -226,8 +228,14 @@ def run_case(page, root, evidence, result, cancel, candidate, show_paths, expect
         for row, name, state in zip(history, ("third", "second", "first"),
                                     ("complete", "cancelled" if cancel else "failed", "complete"), strict=True):
             assert row["state"] == state and f"{name}.zip" in row["text"], row
-            if candidate and state == "complete":
-                assert "100%" in row["text"] and "总进度（步骤）" not in row["text"], row
+            if candidate:
+                # Terminal cards show the outcome and destination, never live progress.
+                assert not row["active"] and "总进度（步骤）" not in row["text"] and "100%" not in row["text"], row
+                if state == "complete":
+                    assert row["name"] == f"{name}.zip" and row["reveal"], row
+                    assert "已解压 1 个文件" in row["text"].splitlines(), row
+                    destination = output / ("1-first" if name == "first" else "3-third")
+                    assert text_without_paths(str(destination), root) in row["text"].splitlines(), row
 
 
 # cancel_and_close may spend 30 seconds stopping jobs safely before it exits.
