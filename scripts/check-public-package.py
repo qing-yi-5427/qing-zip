@@ -82,7 +82,8 @@ def smoke(portable):
             required = {
                 Path("qing-zip.exe"), Path("obz.exe"), Path("obz-worker.exe"), Path("qing_zip_app.dll"),
                 Path("licenses/rust-notices.zip"), Path("runtime/zpaq/sources.zip"),
-                Path("docs/deep-extraction.md"), Path("licenses/THIRD-PARTY-NOTICES.txt"),
+                Path("docs/deep-extraction.md"), Path("docs/archive-recovery.md"),
+                Path("licenses/THIRD-PARTY-NOTICES.txt"), Path("licenses/unicode/UNICODE-LICENSE.txt"),
                 Path("runtime/python/python.exe"), Path("runtime/python/provenance.json"),
                 Path("runtime/7zip/7z.dll"), Path("runtime/nanazip/NanaZip.Core.dll"),
             }

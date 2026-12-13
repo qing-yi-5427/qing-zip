@@ -319,7 +319,8 @@ pub fn conflicts(
     if dest.trim().is_empty() {
         return Err("请选择目标文件夹。".into());
     }
-    let entries = crate::operations::list_archive_once(path, opts)?;
+    // Keep the approved destination bound to the same projected names the user saw.
+    let (entries, _) = super::browse::list(path, opts, false, false)?;
     let dest = if smart {
         crate::smart_extract::destination(path, dest, &entries, opts)?
     } else {

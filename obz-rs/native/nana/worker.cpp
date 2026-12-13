@@ -20,7 +20,8 @@ namespace {
 constexpr size_t frame_limit = 16 * 1024 * 1024;
 constexpr size_t direct_manifest_limit = 128 * 1024 * 1024;
 constexpr size_t zip_read_ahead_size = 64 * 1024;
-constexpr size_t small_limit = 64 * 1024;
+constexpr size_t legacy_small_limit = 64 * 1024;
+constexpr size_t small_limit = 512 * 1024;
 constexpr size_t batch_limit = 2 * 1024 * 1024;
 constexpr uint32_t batch_items = 256;
 constexpr uint32_t no_index = UINT32_MAX;
@@ -112,7 +113,8 @@ struct Worker {
   bool verification = false, hashing = false, reuse = false, direct = false;
   uint32_t parallel = 0;
   bool batch_capable = false;
-  bool batching = false;
+  bool batching = false, planned = false;
+  std::vector<uint8_t> inline_mask;
   // A decoder can hold one unfinished item. The batch contains only closed,
   // successfully verified items. All accesses are protected by stream_lock.
   struct Slot { uint32_t index = no_index; Bytes bytes; };
@@ -123,7 +125,7 @@ struct Worker {
   }
   Bytes batch;
   uint32_t batched = 0;
-  bool inline_item(uint32_t index) const { return batching && sizes[index] <= small_limit; }
+  bool inline_item(uint32_t index) const { return batching && inline_mask[index]; }
   void flush_batch() {
     if (!batched) return;
     channel.send(30, batch);
@@ -172,11 +174,23 @@ struct Worker {
           const auto extension = r.get<uint32_t>();
           // Protocol 3 only enables bounded inline output. Keep the single
           // SDK handler and require it to acknowledge the requested limit.
-          if (extension == 3 && thread_limit && !units && count == 1) {
+          planned = extension == 4 || extension == 5;
+          if ((extension == 7 || extension == 8) && single_mode == 2 && !units && count == 1 &&
+              (extension == 7 || !thread_limit)) {
+            cp_present = 1;
+            codepage = r.get<uint32_t>();
+            switch (codepage) {
+              case 65001: case 936: case 950: case 932: case 949: case 437: case 866: break;
+              default: throw std::runtime_error("unsupported ZIP filename page");
+            }
+            reuse = extension == 8;
+          } else if (extension == 6 && single_mode == 2 && !thread_limit && !units && count == 1) {
+            reuse = true;
+          } else if ((extension == 3 || extension == 5) && thread_limit && !units && count == 1) {
             batch_capable = true;
-          } else if ((extension == 1 || extension == 2) && !thread_limit && !units && count == 1) {
+          } else if ((extension == 1 || extension == 2 || extension == 4) && !thread_limit && !units && count == 1) {
             batch_capable = true;
-            parallel = extension;
+            parallel = planned ? 2 : extension;
           } else {
             throw std::runtime_error("invalid direct decode extension");
           }
@@ -333,12 +347,22 @@ HRESULT __stdcall accept_manifest(void *context, const QzSelectedItem *items, ui
       public_zip &= !items[i].encrypted;
       if(w.hashing)w.sizes[i]=items[i].size;
     }
+    if (w.direct && w.cp_present && !public_zip) return E_FAIL;
+    if (w.direct && w.reuse && (!public_zip || std::find(w.selected.begin(), w.selected.end(), 1) == w.selected.end())) return E_FAIL;
     if (w.direct && r.at != r.bytes.size()) {
-      if (r.get<uint32_t>() != small_limit || !w.batch_capable || !public_zip || !w.password.empty() ||
+      const size_t limit = w.planned ? small_limit : legacy_small_limit;
+      if (r.get<uint32_t>() != limit || !w.batch_capable || !public_zip || !w.password.empty() ||
           std::find(w.selected.begin(), w.selected.end(), 0) != w.selected.end()) return E_FAIL;
       w.batching = true;
       w.sizes.reserve(count);
-      for (uint32_t i = 0; i < count; ++i) w.sizes.push_back(items[i].size);
+      w.inline_mask.reserve(count);
+      for (uint32_t i = 0; i < count; ++i) {
+        const auto eligible = !items[i].is_dir && items[i].size <= limit;
+        const auto use_inline = w.planned ? r.get<uint8_t>() : uint8_t(eligible);
+        if (use_inline > 1 || (use_inline && !eligible)) return E_FAIL;
+        w.sizes.push_back(items[i].size);
+        w.inline_mask.push_back(use_inline);
+      }
     }
     r.end();
     if ((w.direct || (w.verification && w.parallel)) && w.single_mode == 2 && w.sources.size() == 1 &&
@@ -504,6 +528,8 @@ HRESULT __stdcall observe(void *p, uint32_t event, uint32_t index, int32_t index
 }
 }
 
+extern "C" HRESULT __stdcall qz_extract_named_zip(const QzSelectedRequest *, QzSelectedReceipt *, uint32_t, uint32_t, bool);
+extern "C" HRESULT __stdcall qz_extract_zip_items(const QzSelectedRequest *, QzSelectedReceipt *);
 extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *, QzSelectedReceipt *, uint32_t, const wchar_t *, uint32_t, uint32_t);
 
 static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
@@ -515,7 +541,9 @@ static int selected_worker_main(const wchar_t *runtime, bool single) noexcept {
                           uint32_t(w.volumes.size()), w.single_mode, &host};
     QzSelectedReceipt result{};
     const auto units = static_cast<uint32_t>(w.password.size());
-    HRESULT hr = w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel)
+    HRESULT hr = w.direct && w.cp_present ? qz_extract_named_zip(&req, &result, w.thread_limit, w.codepage, w.reuse)
+        : w.direct && w.reuse ? qz_extract_zip_items(&req, &result)
+        : w.direct ? qz_extract_direct(&req, &result, w.thread_limit, w.password.data(), units, w.parallel)
         : w.verification && w.parallel ? qz_verify_parallel_zip(&req, &result)
         : single ? (w.verification ? qz_verify_single_with_threads(&req, &result, w.thread_limit, w.password.data(), units, w.cp_present, w.codepage)
                                    : qz_extract_single_with_threads(&req, &result, w.thread_limit))

@@ -30,10 +30,20 @@ fn name(prefix: &str, suffix: &str, number: usize, width: usize) -> String {
     format!("{prefix}{number:0width$}{suffix}")
 }
 
+fn rar_problem(path: &Path, reported_missing: bool) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "rar" && !(ext.len() == 3 && (ext.starts_with('r')
+        || (matches!(ext.as_bytes()[0], b's'..=b'z') && path.with_extension("rar").is_file()))) {
+        return None;
+    }
+    crate::rar_family::Family::discover(path)?.problem(reported_missing)
+}
+
 /// A missing or truncated volume for the set that `path` belongs to, if any.
 pub fn problem(path: &str) -> Option<String> {
     let path = Path::new(path);
     let file = path.file_name()?.to_str()?;
+    if let Some(problem) = rar_problem(path, false) { return Some(problem); }
     let terminal = path.extension()?.eq_ignore_ascii_case("zip");
     let (prefix, suffix, current, width) = if terminal {
         (format!("{}.z", path.file_stem()?.to_str()?), String::new(), 0, 2)
@@ -72,17 +82,19 @@ pub fn problem(path: &str) -> Option<String> {
     }) {
         return None;
     }
-    if let Some(gap) = (1..last).find(|n| !present.contains(n)) {
-        return Some(format!("missing archive volume: {}", name(&prefix, &suffix, gap, width)));
-    }
+    // Keep the diagnostic bounded even for very sparse numerical suffixes.
     // WinZip-style sets end with name.zip after name.z01 .. name.zNN.
-    if zip_disks {
+    let mut gaps = (1..last).filter(|n| !present.contains(n))
+        .map(|gap| name(&prefix, &suffix, gap, width));
+    let mut names = gaps.by_ref().take(8).collect::<Vec<_>>();
+    if gaps.next().is_some() {
+        names.push("…".into());
+    } else if zip_disks && !terminal {
         let final_name = format!("{}zip", &prefix[..prefix.len() - 1]);
-        if !terminal && !parent.join(&final_name).is_file() {
-            return Some(format!("missing archive volume: {final_name}"));
-        }
-        return None;
+        if !parent.join(&final_name).is_file() { names.push(final_name); }
     }
+    if !names.is_empty() { return Some(format!("missing archive volume: {}", names.join("、"))); }
+    if zip_disks { return None; }
     // Raw numbered chunks have no individual volume ID. Keep the selected
     // file, and only suggest the first one after an open failure. Missing
     // first or interior parts have already been identified above.
@@ -100,6 +112,13 @@ pub fn problem(path: &str) -> Option<String> {
 pub fn explain(path: &str, error: String) -> String {
     // What a short or absent volume produces; listing failures also echo the
     // first volume's records ("Volume Index").
+    if matches!(error.as_str(), "RAR archive is missing a required volume" | "missing archive volume")
+        || (error.starts_with("archive engine failed") && error.lines().any(|line| {
+            let line = line.trim().strip_prefix("ERROR = ").unwrap_or(line.trim());
+            line.starts_with("Missing volume : ") || line.starts_with("Missing volume: ")
+        })) {
+        return rar_problem(Path::new(path), true).or_else(|| problem(path)).unwrap_or(error);
+    }
     let truncated = matches!(error.as_str(), "missing final ZIP volume" | "ZIP volume is outside the contiguous family")
         || ["Unexpected end of archive", "Cannot open the file as", "Can't open as archive", "Headers Error"]
         .iter().any(|marker| error.contains(marker))
@@ -137,6 +156,17 @@ mod tests {
             std::fs::write(dir.path().join(format!("{stem}.004")), b"chunk").unwrap();
             assert_eq!(explain(selected, failure.into()), format!("missing archive volume: {stem}.003"));
         }
+    }
+
+    #[test]
+    fn lists_multiple_numbered_and_zip_disk_gaps_without_guessing() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in ["set.7z.001", "set.7z.004", "old.z01", "old.z04"] {
+            std::fs::write(dir.path().join(file), b"chunk").unwrap();
+        }
+        let message = |name| problem(dir.path().join(name).to_str().unwrap()).unwrap();
+        assert_eq!(message("set.7z.001"), "missing archive volume: set.7z.002、set.7z.003");
+        assert_eq!(message("old.z01"), "missing archive volume: old.z02、old.z03、old.zip");
     }
 
     #[test]

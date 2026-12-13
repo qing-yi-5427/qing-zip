@@ -68,7 +68,7 @@ function commands(ctx,group='main'){
   );
   case 'tools':return sections(
    [command('batch','批量处理…'),command('checksum-tool','文件校验值…'),
-    command('repair-tool','修复 ZIP 压缩包…'),command('recover-tool','密码恢复…')],
+    command('repair-tool','修复 ZIP 压缩包…'),command('recovery-rar-tool','恢复 RAR…'),command('recover-tool','密码恢复…')],
    [command('password-book','解压密码本…'),command('profiles','压缩预设…'),
     command('shell-settings','资源管理器右键设置…')],
    [command('external-sessions','外部编辑会话…'),command('external-copies','保留的编辑副本…')],
@@ -81,14 +81,15 @@ function commands(ctx,group='main'){
   case 'file':return sections(
    [nested&&command('save-nested','保存至外层压缩包','Ctrl+S','',pending),
     !ctx.multiVolume&&command('save-as','另存为…','','',busy),
+    ctx.repack&&command('recovery-repack','解压后重新打包…','','',pending),
     !nested&&command('reveal','打开所在文件夹'),
     command('refresh-archive','刷新','Ctrl+R','',busy),
-    ctx.zip&&!ctx.multiVolume&&command('comment','ZIP 注释…','Ctrl+Shift+M','',pending),
+    ctx.zip&&canEdit&&!ctx.multiVolume&&command('comment','ZIP 注释…','Ctrl+Shift+M','',pending),
     command('archive-properties','压缩包属性')],
    [command('close-archive','关闭当前标签','Ctrl+W','',busy),
     ctx.multiple&&command('close-all-tabs','关闭所有标签','','',busy)],
    [canRecycle&&!ctx.multiVolume&&command('extract-recycle','完整解压后回收原包…','','',pending),
-    !nested&&!hasChild&&!ctx.multiVolume&&command('recycle-archive','将原包移到回收站…','Ctrl+Del','',pending)]
+    !nested&&!hasChild&&!ctx.multiVolume&&!ctx.conflicts&&command('recycle-archive','将原包移到回收站…','Ctrl+Del','',pending)]
   );
   case 'edit':return sections(
    [canEdit&&command('add','添加文件…','Ins','',pending),

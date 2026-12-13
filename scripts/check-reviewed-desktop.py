@@ -72,6 +72,8 @@ def main():
         action(p, "app-menu")
         click(p, '[data-menu="tools"]')
         action(p, "batch")
+        if p.js("!!document.querySelector('[data-action=batch-new]')"):
+            action(p, "batch-new")
         fill(p, "qa-batch-inputs", "\n".join(str(v) for v in files))
         fill(p, "qa-batch-op", "extract", "change")
         fill(p, "qa-batch-dest", folder)
@@ -466,9 +468,8 @@ def main():
                     "[...document.querySelectorAll('#qa-rows [data-select]')].map(e=>e.dataset.select)"
                 )
                 initial = names()
-                assert "明确的UTF8.txt" in initial
+                assert "明确的UTF8.txt" in initial and name in initial, initial
                 if codec == "gbk":
-                    assert name in initial, initial
                     assert p.js(
                         "!!document.querySelector('button[data-action=codepage]')"
                     )

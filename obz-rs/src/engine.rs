@@ -19,6 +19,8 @@ pub mod nested;
 pub mod file_parts;
 pub mod archive_properties;
 #[cfg(windows)]
+pub(crate) mod rar_repair;
+#[cfg(windows)]
 pub mod file_workspace;
 mod file_workspace_ea;
 mod file_workspace_efs;
@@ -39,8 +41,13 @@ mod bounded_archive_stage;
 pub mod benchmark;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub mod deep_extract;
+#[cfg(windows)]
+pub mod recovery_files;
 pub(crate) mod zip_volume_view;
 mod zip_input_probe;
+mod zip_projection;
+pub use zip_projection::Conflict as NameConflict;
+pub mod browse;
 #[cfg(windows)]
 pub(crate) mod edit_source;
 #[cfg(windows)]
@@ -211,6 +218,11 @@ pub struct EngineOptions {
     pub reviewed_source: Option<String>,
     #[serde(skip)]
     pub legacy_names: Option<Arc<AtomicBool>>,
+    #[serde(skip)]
+    pub name_choices: Option<Arc<std::sync::OnceLock<Vec<crate::zip_names::Candidate>>>>,
+    /// Issued by the dedicated recovery command only, never accepted from IPC.
+    #[serde(skip)]
+    pub zip_salvage: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed_conflicts: Option<String>,
     #[serde(skip)]
@@ -266,6 +278,8 @@ impl Default for EngineOptions {
             reviewed_archive: None,
             reviewed_source: None,
             legacy_names: None,
+            name_choices: None,
+            zip_salvage: false,
             reviewed_conflicts: None,
             publication_conflicts: None,
             verified_replacements: None,
@@ -3482,13 +3496,19 @@ fn extract_raw_to(
         None
     };
     #[cfg(nana_selected_worker)]
-    let direct = if !tar_streamed && stored_rar.is_none() && _volume_guards.is_empty() && opts.verification_reuse.is_none()
-        && crate::stream_formats::raw_format(path).is_none()
-    {
+    let direct_allowed = !tar_streamed && stored_rar.is_none() && _volume_guards.is_empty()
+        && opts.verification_reuse.as_ref().is_none_or(|proof| proof.is_zip())
+        && crate::stream_formats::raw_format(path).is_none();
+    #[cfg(nana_selected_worker)]
+    let direct = if direct_allowed && (opts.codepage.is_none() || opts.zip_salvage) {
         selected_worker::direct_worker::prepare(&source_path, &mut source_guard, opts, &ctl)?
     } else { None };
     #[cfg(nana_selected_worker)]
     let prefetched = if !tar_streamed && stored_rar.is_none() && direct.is_none() && _volume_guards.is_empty() {selected_worker::full_worker::prepare(path,&source_guard,opts,&ctl)?}else{None};
+    #[cfg(nana_selected_worker)]
+    if opts.zip_salvage && !direct.as_ref().is_some_and(|(_, worker)| worker.is_zip()) {
+        return Err("此 ZIP 无法安全地单独校验选中项".into());
+    }
     let mut inventory = || match &mut tar {
         Some(projected) => Ok((std::mem::take(&mut projected.entries), PayloadSource::Engine)),
         None => list_raw_with_source(path, opts, &mut source_guard),
@@ -3497,7 +3517,25 @@ fn extract_raw_to(
     let (all_entries,mut payload_source,mut full_worker,mut direct_worker)=match (direct,prefetched) {
         (Some((entries,pending)), _) => (entries,PayloadSource::Engine,None,Some(pending)),
         (None, Some((entries,pending))) => (entries,PayloadSource::Engine,pending,None),
-        (None, None) => {let (entries,payload)=inventory()?;(entries,payload,None,None)},
+        (None, None) => {
+            let listed = inventory();
+            // Ordinary legacy ZIPs keep their existing path. Only re-open
+            // through the ordinal worker if path-only extraction is ambiguous.
+            let needs_ordinals = direct_allowed && opts.codepage.is_some() && match &listed {
+                Err(error) => zip_projection::collision_error(error),
+                Ok((entries, _)) => zip_projection::file_parent(entries),
+            };
+            if needs_ordinals {
+                source_guard.rewind().map_err(|e| e.to_string())?;
+                let claim = selected_worker::direct_worker::prepare(&source_path, &mut source_guard, opts, &ctl)?;
+                let (entries, worker) = claim.filter(|(_, p)| p.is_zip() && !p.conflicts.is_empty())
+                    .ok_or("duplicate or case-colliding archive names: no verified ZIP member mapping")?;
+                (entries, PayloadSource::Engine, None, Some(worker))
+            } else {
+                let (entries, payload) = listed?;
+                (entries, payload, None, None)
+            }
+        },
     };
     #[cfg(not(nana_selected_worker))]
     let (all_entries, payload_source) = inventory()?;
@@ -3577,7 +3615,14 @@ fn extract_raw_to(
     }
     #[cfg(nana_selected_worker)]
     if let Some(mut pending) = direct_worker.take() {
-        if !unencrypted_projection {
+        // A ZIP selection must stay private until every decoder has finished,
+        // even for a new directory or more than one rollback window of files.
+        let projected_zip = !pending.conflicts.is_empty();
+        if projected_zip && (opts.overwrite == "overwrite"
+            || (opts.selected.is_empty() && opts.overwrite != "rename")) {
+            return Err("ZIP member name conflicts: choose rename to keep numbered copies".into());
+        }
+        if !unencrypted_projection && !projected_zip && !(pending.is_zip() && !opts.selected.is_empty()) {
             let claim = {
                 let _timer = PhaseTimer::new("direct-extract-destination");
                 selected_worker::direct_worker::eligible_destination(&dest, &entries, &mut output_guards, &ctl)?
@@ -3592,7 +3637,7 @@ fn extract_raw_to(
         if rar {
             let volumes = std::mem::take(&mut pending.volumes).into_iter().map(|(_, pin)| pin).collect();
             payload_source = PayloadSource::Rar { _volumes: volumes };
-        } else if !unencrypted_projection && !opts.selected.is_empty() {
+        } else if !unencrypted_projection && (!opts.selected.is_empty() || projected_zip) {
             // A destination conflict changes publication, not the decoder.
             // Keep the pinned worker and its exact, already validated indices.
             direct_worker = Some(pending);
@@ -3622,7 +3667,10 @@ fn extract_raw_to(
     // must fail the atomic claim, never turn this into an existing-root job.
     let initially_absent_destination = !dest.try_exists().map_err(|e| e.to_string())?
         && dest.parent().is_some_and(Path::is_dir);
-    let defer_preflight = (opts.selected.is_empty() || selected_zip_candidate)
+    if opts.zip_salvage && (!initially_absent_destination || expected.len() > 65_536) {
+        return Err("抢救选中项需要一个尚不存在的新目录，最多支持 65,536 个路径".into());
+    }
+    let defer_preflight = (opts.selected.is_empty() || selected_zip_candidate || opts.zip_salvage)
         && initially_absent_destination;
     if !defer_preflight {
         preflight_output_targets(&entries, &dest, &opts.overwrite, &mut output_guards)?;
@@ -3630,6 +3678,15 @@ fn extract_raw_to(
     ctl.check()?;
     #[cfg(nana_selected_worker)]
     let stage_selection = direct_worker.is_some();
+    #[cfg(nana_selected_worker)]
+    let zip_proof_eligible = direct_worker.as_ref().is_some_and(|p| p.is_zip() && p.conflicts.is_empty())
+        && !opts.zip_salvage && !opts.selected.is_empty() && opts.threads.is_none()
+        && opts.password.is_none() && opts.codepage.is_none() && opts.reviewed_archive.is_some()
+        && source_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        && all_entries.iter().all(|entry| !entry.encrypted && (entry.is_dir || !entry.crc.is_empty()))
+        && all_entries.iter().map(|entry| entry.size).sum::<u64>() >= 16 * 1024 * 1024;
+    #[cfg(not(nana_selected_worker))]
+    let zip_proof_eligible = false;
     #[cfg(not(nana_selected_worker))]
     let stage_selection = false;
     let mut skipped_before_decode = HashSet::new();
@@ -3783,7 +3840,7 @@ fn extract_raw_to(
         let root = stage.as_ref().ok_or("selected worker stage unavailable")?.path();
         let guards = stage_guards.as_mut().ok_or("missing selected worker stage guards")?;
         guards.check(root)?;
-        ctl.set("decoding", None, "Verifying all archive entries");
+        ctl.set("decoding", None, if opts.zip_salvage { "仅校验抢救的选中项" } else { "Verifying all archive entries" });
         selected_worker::decode(plan, &source_guard, &_volume_guards, &all_entries, opts, root, guards, &ctl)?
     } else { false };
     #[cfg(not(nana_selected_worker))]
@@ -3813,7 +3870,7 @@ fn extract_raw_to(
             selection.contains_entry(entry) && !skipped_before_decode.contains(entry.name.as_str())
         }).collect();
         let target = selected_worker::direct_worker::Destination::Stage(mask);
-        ctl.set("decoding", None, "Verifying all archive entries");
+        ctl.set("decoding", None, if opts.zip_salvage { "仅校验抢救的选中项" } else { "Verifying all archive entries" });
         let count = pending.extract(&all_entries, root, target, opts, guards, &ctl)?;
         if PhaseTimer::enabled() {
             eprintln!("OA_SELECTED_STAGE files={count} skipped={} total={}", skipped_before_decode.len(), all_entries.len());
@@ -4211,7 +4268,7 @@ fn extract_raw_to(
     // commit. Capture suppresses issuance for a partial reuse operation: only
     // the continuously held original full proof can authorize future reuse.
     #[cfg(windows)]
-    if publication.is_ok() && split_streamed && ctl.check().is_ok() {
+    if publication.is_ok() && (split_streamed || zip_proof_eligible) && ctl.check().is_ok() {
         if let Some(capture)=&opts.verification_capture {
             capture.complete(source_path, source_guard, _volume_guards, all_entries);
         }
@@ -6801,7 +6858,15 @@ fn preview_raw(path: &str, name: &str, opts: &EngineOptions, limit: u64) -> Resu
     let requested = validate_name(name)?;
     let path_abs = absolute(path)?;
     let mut source = crate::engine_stream::pin(&path_abs)?;
-    let (list, payload_source) = list_raw_with_source(path, opts, &mut source)?;
+    let listed = list_raw_with_source(path, opts, &mut source);
+    #[cfg(nana_selected_worker)]
+    if match &listed {
+        Err(e) => zip_projection::collision_error(e),
+        Ok((entries, _)) => zip_projection::file_parent(entries),
+    } && direct_preview_zip(&mut source)? {
+        return zip_projection::preview(&path_abs, &mut source, name, opts, limit, false).map(|p| p.0);
+    }
+    let (list, payload_source) = listed?;
     // Engine listings have already rejected duplicate mapped names in
     // validate_listing_member. A literal match is therefore unambiguous.
     // Preserve mapped-name lookup for aliases and other directory sources.
@@ -6917,7 +6982,18 @@ pub fn with_preview_batch<T>(
         };
         let typed_zip = zip && extension.eq_ignore_ascii_case("zip") && direct_preview_zip(&mut source)?;
         let perform = || {
-            let (entries, payload_source) = list_raw_with_source(source_path, opts, &mut source)?;
+            let listed = list_raw_with_source(source_path, opts, &mut source);
+            #[cfg(nana_selected_worker)]
+            if typed_zip && match &listed {
+                Err(e) => zip_projection::collision_error(e),
+                Ok((entries, _)) => zip_projection::file_parent(entries),
+            } {
+                return read(&mut |name, limit, prefix| {
+                    if !names.contains(&name) { return Err("preview entry not found".into()); }
+                    zip_projection::preview(&path, &mut source, name, opts, limit, prefix)
+                });
+            }
+            let (entries, payload_source) = listed?;
             let requested: HashSet<_> = names.iter().filter_map(|name| validate_name(name).ok()).collect();
             let mut members = HashMap::new();
             // Reuse the validated path, but finish checking every entry and
@@ -7167,6 +7243,28 @@ fn list_as_named(path: &str, opts: &EngineOptions) -> Result<Vec<Entry>, String>
     if result.is_err() && edit_source::recover_missing(Path::new(path))? { return read(); }
     result
 }
+#[cfg(nana_selected_worker)]
+pub(crate) fn salvage_zip(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, String> {
+    let _policy = crate::machine_policy::native("ZIP item recovery")?;
+    if opts.selected.is_empty() || opts.overwrite != "error" || opts.password.is_some()
+        || opts.threads.is_some() {
+        return Err("抢救仅支持未加密 ZIP 的选中项，不能覆盖已有文件".into());
+    }
+    let path = absolute(path)?;
+    let mut source = crate::engine_stream::pin(&path)?;
+    if zip_volume_view::single_disk_record(&mut source)?.is_none() {
+        return Err("抢救仅支持有完整目录的单卷 ZIP".into());
+    }
+    let path_str = path.to_str().ok_or("无效的 ZIP 路径")?;
+    let detected = crate::operations::with_name_codepage(path_str, opts);
+    let codepage = detected.as_ref().unwrap_or(opts).codepage;
+    let options = EngineOptions {
+        selected: opts.selected.clone(), zip_salvage: true, codepage, control: opts.control.clone(),
+        zone_identifier: Some(crate::motw::archive_context(&path)?), ..Default::default()
+    };
+    extract_raw_with_selection(path_str, dest, &options, false)
+}
+
 pub fn extract(path: &str, dest: &str, opts: &EngineOptions) -> Result<usize, String> {
     extract_with_projection(path, dest, opts, false)
 }

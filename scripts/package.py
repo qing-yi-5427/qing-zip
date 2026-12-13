@@ -35,7 +35,8 @@ def main():
                (root / "CONTRIBUTING.md", "CONTRIBUTING.md"),
                (root / "SECURITY.md", "SECURITY.md"),
                (root / "LICENSE", "LICENSE"),
-               (root / "docs/deep-extraction.md", "docs/deep-extraction.md")]
+               (root / "docs/deep-extraction.md", "docs/deep-extraction.md"),
+               (root / "docs/archive-recovery.md", "docs/archive-recovery.md")]
     if args.architecture == "x64":
         sources.insert(3, (binaries / "qing_zip_app.dll", "qing_zip_app.dll"))
     for source, _ in sources:

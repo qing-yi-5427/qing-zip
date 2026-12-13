@@ -4,7 +4,8 @@ use super::*;
 use std::sync::atomic::AtomicUsize;
 
 const ROLLBACK_FILES: usize = 4096;
-const SMALL_LIMIT: u32 = 64 * 1024;
+const SMALL_LIMIT: u32 = 512 * 1024;
+const COPY_BUDGET: u32 = 128 * 1024;
 const BATCH_ITEMS: usize = 256;
 const BATCH_LIMIT: usize = 2 * 1024 * 1024;
 
@@ -35,7 +36,13 @@ pub(in crate::engine) struct Pending {
     nonce: [u8; 16],
     mode: u32,
     parallel: bool,
+    selected_only: bool,
     batch_capable: bool,
+    pub(in crate::engine) conflicts: Vec<zip_projection::Conflict>,
+}
+
+impl Pending {
+    pub(in crate::engine) fn is_zip(&self) -> bool { self.mode == 2 }
 }
 
 pub(in crate::engine) fn prepare(
@@ -55,7 +62,10 @@ fn prepare_protocol(
     extensions: bool,
 ) -> Result<Option<(Vec<Entry>, Pending)>, String> {
     let probe = PhaseTimer::new("direct-extract-probe");
-    if opts.codepage.is_some()
+    // A legacy name table must be opened with the same code page as the
+    // ordinary listing. Never downgrade an explicit mapping on old helpers.
+    if opts.codepage.is_some_and(|cp| !extensions || opts.password.is_some()
+        || !matches!(cp, 65001 | 936 | 950 | 932 | 949 | 437 | 866))
         || crate::machine_policy::scope().restricted()
         || !using_process_token()
     {
@@ -89,6 +99,9 @@ fn prepare_protocol(
         } else {
             return Ok(None);
         };
+    if opts.codepage.is_some() && (mode != 2 || !volumes.is_empty()) {
+        return Ok(None);
+    }
     let Some(runtime) = runtime_dir()? else {
         return Ok(None);
     };
@@ -114,11 +127,15 @@ fn prepare_protocol(
     }
     drop(probe);
     let _timer = PhaseTimer::new("direct-extract-manifest");
-    let batch_capable = extensions
+    let selected_only = extensions && mode == 2 && volumes.is_empty() && !opts.selected.is_empty()
+        && opts.password.is_none() && opts.threads.is_none()
+        && (opts.zip_salvage || (opts.overwrite != "skip" && opts.verification_capture.is_some()
+            && opts.verification_reuse.as_ref().is_some_and(|proof| proof.is_zip())));
+    let batch_capable = extensions && !selected_only && opts.codepage.is_none()
         && bounded_directory
         && opts.password.is_none()
-        && opts.selected.is_empty()
-        && volumes.is_empty();
+        && volumes.is_empty()
+        && (opts.selected.is_empty() || (mode == 2 && opts.threads.is_none()));
     // Bounded transport and independent decoder lanes are separate capabilities.
     // Keep the SDK thread limit and its ACK on explicitly capped jobs.
     let parallel = batch_capable && opts.threads.is_none();
@@ -130,7 +147,9 @@ fn prepare_protocol(
         nonce,
         mode,
         parallel,
+        selected_only,
         batch_capable,
+        conflicts: Vec::new(),
     };
     pending._runtime = pin_runtime(&runtime, ctl)?;
     let leaf = match mode {
@@ -170,12 +189,19 @@ fn prepare_protocol(
     request.extend_from_slice(&(mode + 9).to_le_bytes());
     let threads = opts.threads;
     request.extend_from_slice(&threads.unwrap_or(0).to_le_bytes());
-    if parallel {
-        // Version 1 hosts only understand 3..=8 lanes. Older workers reject
-        // the new extension before the manifest, when retry is still safe.
-        request.extend_from_slice(&2u32.to_le_bytes());
+    if let Some(codepage) = opts.codepage {
+        // Single-handler protocols 7 and 8 preserve the verified directory
+        // order even when the worker's default OEM page differs.
+        request.extend_from_slice(&(if selected_only { 8u32 } else { 7u32 }).to_le_bytes());
+        request.extend_from_slice(&codepage.to_le_bytes());
+    } else if selected_only {
+        request.extend_from_slice(&6u32.to_le_bytes());
+    } else if parallel {
+        // Negotiate per-entry batching before any output grant. Old helpers
+        // reject these versions at startup, where retry is still safe.
+        request.extend_from_slice(&4u32.to_le_bytes());
     } else if batch_capable {
-        request.extend_from_slice(&3u32.to_le_bytes());
+        request.extend_from_slice(&5u32.to_le_bytes());
     }
     ctl.set("listing", None, "Reading archive directory");
     pending.session.send(11, request, ctl)?;
@@ -203,9 +229,26 @@ fn prepare_protocol(
             }
             26 if thread_ack => {
                 let _timer = PhaseTimer::new("direct-manifest-parse");
-                let Some(entries) = full_worker::direct_manifest(&body, &nonce)? else {
+                let Some(mut entries) = full_worker::direct_manifest(&body, &nonce, mode == 2)? else {
                     return Ok(None);
                 };
+                if mode == 2 {
+                    pending.conflicts = zip_projection::project(&mut entries)?;
+                }
+                if selected_only && !opts.zip_salvage {
+                    let trusted = pending.conflicts.is_empty() && opts.verification_reuse.as_ref().is_some_and(|p|
+                        p.matches(path.to_str().unwrap_or_default(), source, &[], &entries, opts)
+                            && opts.verification_capture.as_ref().is_some_and(|c| c.begin_reuse(p.clone(), ctl)));
+                    if !trusted {
+                        if let Some(proof) = &opts.verification_reuse { proof.revoke(); }
+                        // This worker is still waiting for the manifest ACK.
+                        // Retry full verification without sending any grants.
+                        drop(pending);
+                        source.rewind().map_err(|e| e.to_string())?;
+                        let fresh = EngineOptions { verification_reuse: None, ..opts.clone() };
+                        return prepare_protocol(path, source, &fresh, ctl, true);
+                    }
+                }
                 if password_requested && units != 0 {
                     if let Some(evidence) = &opts.extraction_password_use {
                         evidence.confirm();
@@ -231,7 +274,8 @@ fn prepare_protocol(
     // A previous helper rejects trailing request fields with exit code 3.
     // Retry only that pre-manifest rejection, without any new capabilities.
     // Never retry a decoder failure after the manifest or an output grant.
-    if batch_capable && pending.session.wait_exit(ctl)? == 3 {
+    if (opts.codepage.is_some() || batch_capable || (selected_only && !opts.zip_salvage)) && pending.session.wait_exit(ctl)? == 3 {
+        if opts.codepage.is_some() { return Ok(None); }
         drop(pending);
         source.rewind().map_err(|e| e.to_string())?;
         return prepare_protocol(path, source, opts, ctl, false);
@@ -453,12 +497,68 @@ fn finish_output(
     restore_open_file_metadata(output.as_file(), entry)
 }
 
+// Estimate the saved round trips, including nonce/index framing. Spend a
+// bounded byte budget on copying: a run of slightly larger members gradually
+// shifts to direct handles, instead of dropping the entire batch at 64 KiB.
+// The mask is a transport decision, never an output selection.
+fn batch_plan(sizes: impl ExactSizeIterator<Item = Option<u64>>) -> Vec<u8> {
+    const MIN_SAVINGS: usize = 16;
+    if sizes.len() <= MIN_SAVINGS { return Vec::new(); }
+    let mut plan = Vec::with_capacity(sizes.len());
+    let (mut credit, mut items, mut frames) = (0u32, 0usize, 0usize);
+    let (mut used, mut in_frame) = (16usize, 0usize);
+    for size in sizes {
+        let mut inline = false;
+        if let Some(bytes) = size.filter(|&s| s <= u64::from(SMALL_LIMIT)) {
+            let size = bytes as u32;
+            credit = (credit + COPY_BUDGET.min(SMALL_LIMIT - size)).min(SMALL_LIMIT);
+            if size <= credit {
+                credit -= size;
+                inline = true;
+                if in_frame == BATCH_ITEMS || used + 4 + size as usize > BATCH_LIMIT {
+                    used = 16;
+                    in_frame = 0;
+                }
+                if in_frame == 0 { frames += 1; }
+                in_frame += 1;
+                used += 4 + size as usize;
+                items += 1;
+            }
+        }
+        plan.push(u8::from(inline));
+    }
+    if items - frames >= MIN_SAVINGS { plan } else { Vec::new() }
+}
+
+#[cfg(test)]
+mod batch_plan_tests {
+    use super::*;
+    #[test]
+    fn estimate_counts_only_useful_frames_and_spreads_medium_files() {
+        let count = |n, size| batch_plan(std::iter::repeat_n(Some(size), n)).into_iter().map(usize::from).sum::<usize>();
+        for size in [0, 65_535, 65_536, 65_537, 120 * 1024, 128 * 1024] {
+            assert_eq!(count(256, size), 256);
+        }
+        assert!(count(256, 131_073) >= 250);
+        assert_eq!(count(256, 256 * 1024), 128);
+        assert_eq!(count(256, 512 * 1024), 0);
+        assert_eq!(count(16, 1), 0);
+        let mut mixed = vec![Some(20); 300];
+        mixed[133] = Some(u64::MAX);
+        mixed[37] = None;
+        let mask = batch_plan(mixed.into_iter());
+        assert_eq!(mask.len(), 300);
+        assert_eq!((mask[133], mask[37], mask[134]), (0, 0, 1));
+    }
+}
+
 // No untrusted length or path accompanies an item. The manifest fixes both.
 // Validate the complete frame before granting its first output.
 fn parse_batch<'a>(
     mut data: Fields<'a>,
     entries: &[Entry],
     seen: &mut [bool],
+    inline: &[u8],
 ) -> Result<Vec<(usize, &'a [u8])>, String> {
     if data.0.is_empty() || data.0.len() > BATCH_LIMIT - 16 {
         return Err("invalid direct batch size".into());
@@ -471,6 +571,7 @@ fn parse_batch<'a>(
             || entry.is_dir
             || entry.encrypted
             || entry.size > u64::from(SMALL_LIMIT)
+            || inline.get(index) != Some(&1)
             || seen[index]
         {
             return Err("unexpected direct batch member".into());
@@ -591,7 +692,7 @@ impl Pending {
         let selection = Selection::new(&opts.selected);
         let staging = matches!(destination, Destination::Stage(_));
         let chosen = match &destination {
-            Destination::Stage(mask) if mask.len() == entries.len() && !opts.selected.is_empty() => {
+            Destination::Stage(mask) if mask.len() == entries.len() && (!opts.selected.is_empty() || !self.conflicts.is_empty()) => {
                 for (entry, wanted) in entries.iter().zip(mask) {
                     if *wanted && !selection.contains_entry(entry) {
                         return Err("invalid stage selection".into());
@@ -602,6 +703,12 @@ impl Pending {
             Destination::Stage(_) => return Err("invalid stage mask".into()),
             _ => entries.iter().map(|e| selection.contains_entry(e)).collect(),
         };
+        if self.selected_only && (!staging || chosen.iter().all(|v| !*v)
+            || entries.iter().any(|e| e.encrypted)
+            || entries.iter().zip(&chosen).any(|(e, yes)| *yes && !e.is_dir && e.crc.is_empty())) {
+            return Err("只能单独提取有校验值的未加密 ZIP 条目".into());
+        }
+        let completion_count = if self.selected_only { chosen.iter().filter(|v| **v).count() } else { entries.len() };
         if !staging && !chosen.iter().any(|wanted| *wanted) {
             return Err("selected archive entries were not found".into());
         }
@@ -621,20 +728,16 @@ impl Pending {
                     )
                 });
         let journal = PublicationJournal::default();
-        let ordinary = opts.password.is_none()
-            && opts.selected.is_empty()
-            && entries.iter().all(|entry| !entry.encrypted);
+        let public = opts.password.is_none() && entries.iter().all(|entry| !entry.encrypted);
+        let ordinary = public && opts.selected.is_empty() && !staging;
         let workers = thread::available_parallelism()
             .map_or(1, |n| n.get())
             .min(10)
             .min(opts.threads.unwrap_or(u32::MAX).max(1) as usize);
-        let batching = ordinary
-            && self.batch_capable
-            && entries
-                .iter()
-                .filter(|e| !e.is_dir && e.size <= u64::from(SMALL_LIMIT))
-                .nth(63)
-                .is_some();
+        let inline = if ordinary && self.batch_capable {
+            batch_plan(entries.iter().map(|e| (!e.is_dir).then_some(e.size)))
+        } else { Vec::new() };
+        let batching = !inline.is_empty();
         if PhaseTimer::enabled() {
             eprintln!("OA_DIRECT_WRITERS limit={workers} batch={batching} parallel={}", self.parallel);
         }
@@ -673,6 +776,7 @@ impl Pending {
             }
             if batching {
                 ack.extend_from_slice(&SMALL_LIMIT.to_le_bytes());
+                ack.extend_from_slice(&inline);
             }
             self.session.send(3, ack, ctl)?;
             let mut writer = worker_ack::AckWriter::new(&self.session)?;
@@ -692,7 +796,8 @@ impl Pending {
                 }
                 match kind {
                     31 if self.parallel
-                        && ordinary
+                        && public
+                        && (ordinary || (self.mode == 2 && staging))
                         && lanes == 1
                         && count == 0
                         && active.is_empty()
@@ -709,7 +814,7 @@ impl Pending {
                     }
                     30 if batching => {
                         let _timer = PhaseTimer::new("direct-batch");
-                        let batch = parse_batch(data, entries, &mut verified_files)?;
+                        let batch = parse_batch(data, entries, &mut verified_files, &inline)?;
                         let mut jobs = Vec::with_capacity(batch.len());
                         for (index, data) in batch {
                             ctl.check()?;
@@ -750,7 +855,7 @@ impl Pending {
                         let entry = entries.get(index).ok_or("invalid direct output index")?;
                         if entry.is_dir
                             || !chosen[index]
-                            || (batching && entry.size <= u64::from(SMALL_LIMIT))
+                            || inline.get(index) == Some(&1)
                             || active.contains_key(&index)
                             || verified_files[index]
                             || completed
@@ -854,10 +959,10 @@ impl Pending {
                 || receipt.result != 0
                 || receipt.outcome != 2
                 || receipt.count != entries.len()
-                || receipt.completed != entries.len()
+                || receipt.completed != completion_count
                 || receipt.errors != [0, 0]
                 || receipt.open != 0
-                || receipt.decoded != total
+                || receipt.decoded != if self.selected_only { selected } else { total }
                 || receipt.written != selected
                 || receipt.code != -1
                 || count != file_count
@@ -884,6 +989,9 @@ impl Pending {
             }
             ctl.check()?;
             policy.validate_output()?;
+            if self.selected_only && PhaseTimer::enabled() {
+                eprintln!("OA_ZIP_ITEMS reused={} salvaged={} verified={} decoded={}", !opts.zip_salvage, opts.zip_salvage, completion_count, receipt.decoded);
+            }
             // Empty directories and folder timestamps are finalized only after
             // the decoder confirms success for the complete archive.
             let mut directories = entries

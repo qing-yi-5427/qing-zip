@@ -8,6 +8,7 @@ pub mod util;
 pub mod zipfmt;
 pub mod zip_names;
 pub mod volume_set;
+mod rar_family;
 
 pub mod extract;
 pub mod engine;

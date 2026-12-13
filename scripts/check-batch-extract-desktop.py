@@ -59,6 +59,8 @@ def fill_batch(page, paths, output, expect):
     page.locator('[data-menu="tools"]').click()
     page.locator('#oa-menu [data-action="batch"]').click()
     expect(page.get_by_role("heading", name="批量处理")).to_be_visible()
+    if page.locator('[data-action="batch-new"]').is_visible():
+        page.locator('[data-action="batch-new"]').click()
     page.locator("#qa-batch-inputs").fill("\n".join(map(str, paths)))
     page.locator("#qa-batch-op").select_option("extract")
     page.locator("#qa-batch-dest").fill(str(output))

@@ -6,6 +6,7 @@
 //! UTF-8. Members with a valid Info-ZIP Unicode Path already have a name.
 //! Some legacy byte sequences are valid UTF-8 too, so an explicit choice wins.
 
+mod guess;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -18,22 +19,37 @@ pub fn implicit_utf8_names(path: &str) -> bool {
     detect(path) == Encoding::Utf8
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct Candidate {
+    pub codepage: u32,
+    pub preview: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Encoding {
     #[default]
     Unspecified,
     Utf8,
     Gbk,
     Legacy,
+    Detected { page: u32, alternatives: Vec<Candidate> },
 }
 impl Encoding {
     pub(crate) fn codepage(self, opts: &crate::engine::EngineOptions) -> Option<u32> {
-        if matches!(self, Self::Gbk | Self::Legacy) {
+        if matches!(self, Self::Gbk | Self::Legacy | Self::Detected { .. }) {
             if let Some(hint) = &opts.legacy_names {
                 hint.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        match self { Self::Utf8 => Some(65001), Self::Gbk => Some(936), _ => None }
+        match self {
+            Self::Utf8 => Some(65001),
+            Self::Gbk => Some(936),
+            Self::Detected { page, alternatives } => {
+                if let Some(choices) = &opts.name_choices { let _ = choices.set(alternatives); }
+                Some(page)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -211,23 +227,49 @@ fn ambiguous_gbk(bytes: &[u8], text: &str) -> bool {
         && crate::util::encode_codepage(&candidate, 936).as_deref() == Some(bytes)
 }
 
-/// Read at most one member's name and extra fields at a time.
 fn decide(
     mut central: BufReader<impl Read + Seek>,
-    mut remaining: u64,
+    size: u64,
     entries: u64,
 ) -> std::io::Result<Encoding> {
-    let mut found = Encoding::Unspecified;
+    let mut evidence = guess::Evidence::default();
+    let complete = visit_names(&mut central, size, entries, |name| { evidence.add(name); true })?;
+    if !complete { return Ok(Encoding::Unspecified); }
+    let sampled = evidence.sampled();
+    let mut choice = evidence.decide();
+    if let Encoding::Detected { page, alternatives } = &mut choice {
+        // Sampling ranks languages. The final choice must round-trip every
+        // unmarked member, including names outside that bounded sample.
+        if sampled {
+            central.seek_relative(-(size as i64))?;
+            let reversible = visit_names(&mut central, size, entries, |name| {
+                let Some(_) = guess::reversible(name, *page) else { return false; };
+                alternatives.retain(|c| c.codepage == *page || guess::reversible(name, c.codepage).is_some());
+                true
+            })?;
+            if !reversible { return Ok(Encoding::Legacy); }
+        }
+    }
+    Ok(choice)
+}
+
+/// Read at most one member's name and extra fields at a time.
+fn visit_names(
+    central: &mut BufReader<impl Read + Seek>,
+    mut remaining: u64,
+    entries: u64,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> std::io::Result<bool> {
     let mut header = [0u8; 46];
     let mut name = Vec::new();
     let mut extra = Vec::new();
     for _ in 0..entries {
         if remaining < header.len() as u64 {
-            return Ok(Encoding::Unspecified);
+            return Ok(false);
         }
         central.read_exact(&mut header)?;
         if header[..4] != *b"PK\x01\x02" {
-            return Ok(Encoding::Unspecified);
+            return Ok(false);
         }
         let u16_at = |i: usize| u16::from_le_bytes([header[i], header[i + 1]]);
         let name_len = u16_at(28) as usize;
@@ -235,7 +277,7 @@ fn decide(
         let comment_len = usize::from(u16_at(32));
         let record_size = (header.len() + name_len + extra_len + comment_len) as u64;
         if record_size > remaining {
-            return Ok(Encoding::Unspecified);
+            return Ok(false);
         }
         let mut skip = name_len + extra_len + comment_len;
         if u16_at(8) & 0x800 == 0 {
@@ -246,27 +288,22 @@ fn decide(
                 extra.resize(extra_len, 0);
                 central.read_exact(&mut extra)?;
                 skip -= extra_len;
-                if !has_unicode_path(&extra, &name) {
-                    let Ok(text) = std::str::from_utf8(&name) else {
-                        return Ok(Encoding::Legacy);
-                    };
-                    if found != Encoding::Utf8 {
-                        found = if ambiguous_gbk(&name, text) { Encoding::Gbk } else { Encoding::Utf8 };
-                    }
+                if !has_unicode_path(&extra, &name) && !visit(&name) {
+                    return Ok(false);
                 }
             }
         }
         central.seek_relative(skip as i64)?;
         remaining -= record_size;
     }
-    Ok(if remaining == 0 { found } else { Encoding::Unspecified })
+    Ok(remaining == 0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn detected(names: &[(&[u8], u16)]) -> bool {
+    fn decision(names: &[(&[u8], u16)]) -> Encoding {
         let mut out = Vec::new();
         for (name, flags) in names {
             let mut record = vec![0u8; 46];
@@ -282,7 +319,20 @@ mod tests {
             size,
             names.len() as u64,
         )
-        .unwrap() == Encoding::Utf8
+        .unwrap()
+    }
+
+    fn detected(names: &[(&[u8], u16)]) -> bool { decision(names) == Encoding::Utf8 }
+
+    #[test]
+    fn one_unsampled_name_can_veto_a_lossy_code_page() {
+        let good = b"\xb1\xa8\xb1\xed.txt".as_slice();
+        let mut files = vec![(good, 0); 180];
+        assert!(matches!(decision(&files), Encoding::Detected { page: 936, .. }));
+        let mut bad = vec![b'x'; 2050];
+        bad.push(0x81);
+        files.push((&bad, 0));
+        assert_eq!(decision(&files), Encoding::Legacy);
     }
 
     #[test]

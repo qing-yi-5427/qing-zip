@@ -276,10 +276,17 @@ pub(in crate::engine) fn resolve_later_volume(
     let Some((format, true)) = rar_format(&mut selected)? else {
         return Ok(None);
     };
-    let first = path.with_file_name(expected);
-    let Ok(mut first_pin) = crate::engine_stream::pin(&first) else {
-        return Ok(None);
-    };
+    // part10.rar can belong to either part1.rar or part01.rar. Resolve the
+    // actual spelling before deciding that a continuation is missing its head.
+    let first = path.with_file_name(&expected);
+    let first = if !first.try_exists().map_err(|e| e.to_string())? {
+        match crate::rar_family::Family::discover(&path) {
+            Some(family) if family.files.contains_key(&1) => path.with_file_name(&family.files[&1]),
+            Some(family) => return Err(family.problem(true).unwrap_or_else(|| format!("missing archive volume: {expected}"))),
+            None => return Err(format!("missing archive volume: {expected}")),
+        }
+    } else { first };
+    let mut first_pin = crate::engine_stream::pin(&first)?;
     if rar_format(&mut first_pin)? != Some((format, true)) {
         return Ok(None);
     }

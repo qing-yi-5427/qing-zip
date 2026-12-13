@@ -6,10 +6,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 struct Registry { generation: u128, proofs: Vec<Arc<VerifiedArchive>> }
 static REGISTRY: OnceLock<Mutex<Registry>>=OnceLock::new();
 fn registry()->&'static Mutex<Registry>{REGISTRY.get_or_init(Default::default)}
-pub(crate) struct Pending { generation:u128, capture:Capture }
+pub(crate) struct Pending { generation:u128, capture:Capture, previous:Option<Arc<VerifiedArchive>> }
 pub(crate) fn prepare(request:&mut Request,recycle:bool)->Option<Pending>{
     // Listing is the UI's non-mutating refresh. Full metadata is still compared
     // again before reuse; every other non-extract request revokes before work.
+    if request.options.password.is_some() || request.options.codepage.is_some() || request.password_id.is_some() || request.options.threads.is_some() {
+        revoke();
+        return None;
+    }
     if request.operation=="list" && !recycle{return None;}
     if request.operation!="extract" || recycle {revoke();return None;}
     if request.options.selected.is_empty(){return None;}
@@ -19,11 +23,19 @@ pub(crate) fn prepare(request:&mut Request,recycle:bool)->Option<Pending>{
     let path=std::fs::canonicalize(&request.path).ok();
     request.options.verification_reuse=state.proofs.iter().find(|p|Some(p.path())==path.as_deref()).cloned();
     let generation=state.generation;
-    Some(Pending{generation,capture})
+    Some(Pending{generation,capture,previous:request.options.verification_reuse.clone()})
 }
 impl Pending {
     pub(crate) fn finish(self,success:bool){
-        let Some(proof)=self.capture.take().filter(|_|success) else{return};
+        let proof = self.capture.take();
+        if !success || (proof.is_none() && !self.capture.reused()) {
+            if let Some(previous) = self.previous {
+                previous.revoke();
+                registry().lock().unwrap_or_else(|e| e.into_inner()).proofs.retain(|p| !Arc::ptr_eq(p, &previous));
+            }
+            return;
+        }
+        let Some(proof)=proof else{return};
         let mut state=registry().lock().unwrap_or_else(|e|e.into_inner());
         if self.generation!=state.generation{return;}
         state.proofs.retain(|old|{if old.path()==proof.path(){old.revoke();false}else{true}});
@@ -114,4 +126,52 @@ mod tests {
         drop(previous);revoke();assert!(fs::OpenOptions::new().write(true).open(first).is_ok());
     }
 
+
+    #[test]
+    fn zip_jobs_reuse_only_the_reviewed_source_and_cancel_on_tab_close() {
+        let _serial = crate::jobs::test_registry_guard();
+        revoke();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("archive.zip");
+        let selected = root.path().join("payload.bin");
+        let large = root.path().join("other.bin");
+        fs::write(&selected, b"selected").unwrap();
+        fs::write(&large, vec![b'A'; 16 * 1024 * 1024]).unwrap();
+        engine::create(
+            path.to_str().unwrap(),
+            &[selected.display().to_string(), large.display().to_string()],
+            "zip",
+            &EngineOptions::default(),
+        ).unwrap();
+        let revision = engine::ReviewedInput::capture(&path, &engine::JobControl::new())
+            .unwrap().revision().to_owned();
+        let mut previous = None;
+        for round in 0..2 {
+            let out = root.path().join(format!("round-{round}"));
+            let mut req = request(&path, &out);
+            req.options.reviewed_archive = Some(revision.clone());
+            let id = crate::jobs::start_operation(req, None).unwrap();
+            loop {
+                let status = serde_json::to_value(crate::jobs::operation_status(id).unwrap()).unwrap();
+                if status["status"] != "running" {
+                    assert_eq!(status["status"], "complete", "{status}");
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            crate::jobs::forget_operation(id).unwrap();
+            assert_eq!(fs::read(out.join("payload.bin")).unwrap(), b"selected");
+            assert!(!out.join("other.bin").exists());
+            let proof = registry().lock().unwrap().proofs.first().cloned().unwrap();
+            assert!(proof.is_zip());
+            if let Some(first) = &previous {
+                assert!(Arc::ptr_eq(first, &proof));
+            }
+            previous = Some(proof);
+        }
+        drop(previous);
+        revoke_archive_verification();
+        assert!(registry().lock().unwrap().proofs.is_empty());
+        assert!(fs::OpenOptions::new().write(true).open(&path).is_ok());
+    }
 }

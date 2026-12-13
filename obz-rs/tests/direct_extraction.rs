@@ -160,9 +160,11 @@ fn cancel_selected_zip_verification_rolls_back_the_selected_output() {
         if progress.phase == "decoding" && progress.work.is_some_and(|work| work.items_done == 1) {
             break;
         }
-        assert!(!job.is_finished() && Instant::now() < deadline, "selected output was never committed during verification");
+        assert!(!job.is_finished() && Instant::now() < deadline, "selected output was never staged during verification");
         thread::sleep(Duration::from_millis(1));
     }
+    // The selection is still private until verification of later members.
+    assert!(!destination.join("file-25000.txt").exists());
     // Opening without writing witnesses the retained source lock during decode.
     assert!(fs::File::options().write(true).open(&source).is_err());
     control.cancel();
@@ -324,11 +326,12 @@ fn direct_large_zip_default_and_single_thread_restore_identical_members() {
             result.status.success() && stderr.contains("OA_DIRECT_EXTRACT files=295 mode=2"),
             "{stderr}"
         );
-        assert_eq!(
-            stderr.contains("OA_PHASE direct-batch "),
-            !limited && thread::available_parallelism().is_ok_and(|n| n.get() > 1),
-            "{stderr}"
-        );
+        // One writer can transfer many verified small members per frame.
+        // The explicit cap still rules out concurrent writers and decoder lanes.
+        assert!(stderr.contains("OA_PHASE direct-batch "), "{stderr}");
+        if limited {
+            assert!(stderr.contains("OA_DIRECT_WRITERS limit=1 batch=true parallel=false"), "{stderr}");
+        }
         let lanes = stderr
             .lines()
             .find_map(|line| line.strip_prefix("OA_DIRECT_LANES "));

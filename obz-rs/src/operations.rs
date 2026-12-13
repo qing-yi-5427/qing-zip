@@ -36,6 +36,8 @@ pub struct Request {
     pub capture_revision: bool,
     pub allow_unencrypted_projection: bool,
     pub require_selection: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub require_new_folder: bool,
     pub hashes: Vec<String>,
     pub benchmark: Option<engine::benchmark::Options>,
     #[cfg(all(windows,target_pointer_width="64"))]
@@ -198,6 +200,8 @@ pub enum OperationResponse {
         header_encrypted: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         archive_revision: Option<String>,
+        #[serde(skip_serializing_if = "engine::browse::Details::hide_from_cli")]
+        details: engine::browse::Details,
         #[serde(skip)]
         legacy_names: bool,
         #[serde(skip)]
@@ -225,8 +229,9 @@ fn serialize_listing_entries<S: serde::Serializer>(entries: &[engine::Entry], se
 /// Compatibility entry point for callers that inspect or mutate the JSON tree.
 pub fn execute(r: Request) -> Result<Value, String> {
     match execute_request(r)? {
-        OperationResponse::Listing { entries, header_encrypted, archive_revision, .. } => {
+        OperationResponse::Listing { entries, header_encrypted, archive_revision, details, .. } => {
             let mut result = json!({ "entries": entries });
+            if !details.hide_from_cli() { result["details"] = json!(details); }
             if let Some(encrypted) = header_encrypted {
                 result["header_encrypted"] = json!(encrypted);
             }
@@ -250,7 +255,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
     if r.operation != "add" && r.options.update_mode != engine::UpdateMode::Add {
         return Err("更新模式仅适用于添加文件".into());
     }
-    let archive_operation = matches!(r.operation.as_str(), "capabilities" | "archive-properties" | "list" | "test" | "extract" | "create" | "add" | "archive-add" | "archive-move" | "archive-copy" | "archive-export" | "delete" | "rename" | "preview" | "repair" | "comment-get" | "comment-set" | "recover");
+    let archive_operation = matches!(r.operation.as_str(), "capabilities" | "archive-properties" | "list" | "test" | "extract" | "create" | "add" | "archive-add" | "archive-move" | "archive-copy" | "archive-export" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "comment-get" | "comment-set" | "recover");
     let policy = archive_operation.then(crate::machine_policy::scope);
     let restricted = policy.as_ref().is_some_and(|p| p.restricted());
     if let Some(id) = &r.password_id {
@@ -278,8 +283,8 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         if r.detect_header_encryption && r.options.password.is_some() {
             let mut no_password = r.options.clone();
             no_password.password = None;
-            match list_archive(&r.path, &no_password) {
-                Ok(entries) => return Ok(OperationResponse::Listing { entries, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() }),
+            match engine::browse::list(&r.path, &no_password, multi_volume, true) {
+                Ok((entries, details)) => return Ok(OperationResponse::Listing { entries, details, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() }),
                 Err(error) => {
                     let error_lower = error.to_ascii_lowercase();
                     if !["password", "encrypted archive"].iter().any(|term| error_lower.contains(term)) {
@@ -287,10 +292,11 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
                     }
                 }
             }
-            let entries = list_archive(&r.path, &r.options)?;
-            return Ok(OperationResponse::Listing { entries, header_encrypted: Some(true), archive_revision, multi_volume, legacy_names: legacy_names() });
+            let (entries, details) = engine::browse::list(&r.path, &r.options, multi_volume, true)?;
+            return Ok(OperationResponse::Listing { entries, details, header_encrypted: Some(true), archive_revision, multi_volume, legacy_names: legacy_names() });
         }
-        return Ok(OperationResponse::Listing { entries: list_archive(&r.path, &r.options)?, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() });
+        let (entries, details) = engine::browse::list(&r.path, &r.options, multi_volume, true)?;
+        return Ok(OperationResponse::Listing { entries, details, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() });
     }
     #[cfg(windows)]
     let atime=if r.options.preserve_input_atime && matches!(r.operation.as_str(),"add"|"archive-add"|"archive-move"|"create") {
@@ -302,7 +308,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         if let Some(options)=with_name_codepage(&r.path,&r.options) { r.options=options; }
     }
     #[cfg(windows)]
-    let _reviewed_read = if matches!(r.operation.as_str(), "extract" | "archive-export" | "preview") {
+    let _reviewed_read = if matches!(r.operation.as_str(), "extract" | "archive-export" | "preview" | "salvage-zip") {
         let (path, revision) = match &r.source_archive {
             Some(source) if r.operation == "archive-export" => (&source.path, &r.options.reviewed_source),
             _ => (&r.path, &r.options.reviewed_archive),
@@ -402,6 +408,16 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
                 r.options.publication_conflicts = Some(current.destination_revision);
             }
             if r.dest.is_empty() { return Err("extraction destination required".into()); }
+            #[cfg(windows)]
+            if r.require_new_folder {
+                if r.smart || !r.options.selected.is_empty() || r.options.overwrite != "error"
+                    || r.options.reviewed_archive.as_deref().is_none_or(str::is_empty) {
+                    return Err("请重新打开压缩包，选择新的解压文件夹".into());
+                }
+                return engine::browse::repack_input(&r.path, &r.dest, &r.options);
+            }
+            #[cfg(not(windows))]
+            if r.require_new_folder { return Err("无法创建独立的解压文件夹".into()); }
             let projection = r.allow_unencrypted_projection && r.options.password.is_none();
             if r.smart {
                 let archive = std::path::Path::new(&r.path);
@@ -499,6 +515,13 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
         "file-split" => engine::file_parts::split(&r.path, &r.dest, r.max_bytes.ok_or("请填写分块大小")?, &r.options),
         #[cfg(windows)]
         "file-combine" => engine::file_parts::combine(&r.path, &r.dest, r.max_bytes, &r.options),
+        #[cfg(nana_selected_worker)]
+        "salvage-zip" => Ok(json!({
+            "verified_selection": engine::salvage_zip(&r.path, &r.dest, &r.options)?,
+            "archive_verified": false, "directory": r.dest
+        })),
+        #[cfg(windows)]
+        "repair-rar" => engine::rar_repair::repair(&r.path, &r.dest, &r.options),
         "repair" => Ok(json!(services::repair_zip_with_options(&r.path, &r.dest, r.max_bytes.unwrap_or(512 * 1024 * 1024), r.options.password.as_deref(), r.options.codepage)?)),
         "checksum-files" => crate::checksum::checksum_files(&r.inputs, &r.hashes, &r.options),
         "checksum-manifest" => crate::checksum::verify_manifest(&r.path, &r.dest, &r.options),
@@ -643,7 +666,7 @@ fn base64(data: &[u8]) -> String {
         };
         for entries in [Vec::new(), vec![entry]] {
             let legacy = json!({ "entries": &entries });
-            let response = OperationResponse::Listing { entries, header_encrypted: None, archive_revision: None, multi_volume: false, legacy_names: false };
+            let response = OperationResponse::Listing { entries, details: Default::default(), header_encrypted: None, archive_revision: None, multi_volume: false, legacy_names: false };
             assert_eq!(serde_json::to_vec_pretty(&response).unwrap(), serde_json::to_vec_pretty(&legacy).unwrap());
             assert_eq!(serde_json::to_vec(&response).unwrap(), serde_json::to_vec(&legacy).unwrap());
         }

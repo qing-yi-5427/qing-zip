@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const gib=1073741824;
 const defaults={depth:8,archives:256,files:100000,bytes:20*gib,reserve_bytes:gib,recovery_directory:null};
-window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,appearance,toast,error,archiveParent,joinExtractionPath,folderForSource,conflictHelp,recycleSummary,sourceDisposition,onRecycled,onBrowse,passwordRequiredForSource,currentReport,canContinue})=>{
+window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,dialog,$,run,invoke,appearance,toast,error,archiveParent,joinExtractionPath,folderForSource,conflictHelp,recycleSummary,sourceDisposition,onRecycled,onBrowse,passwordRequiredForSource,currentReport,canContinue})=>{
  s.deepExtract=!!pref.deepExtract;s.deepLimits={...defaults,...pref.deepLimits};
  const sessionOptions=new Map();
  const button=(label,action,extra='',variant='')=>`<button type="button" class="qa-button ${variant}" data-deep-action="${action}" ${extra}>${label}</button>`;
@@ -248,7 +248,7 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
   const item=currentReport(id)?.pending?.find(item=>item.node===node);
   if(!item)return;
   $('oa-deep-node-source').textContent=item.source||item.name;
-  $('oa-deep-node-reason').textContent=item.reason;
+  $('oa-deep-node-reason').textContent=archiveDirectoryError?.(item.reason)||item.reason;
   if(clearPassword){
    const input=$('oa-deep-password');
    input.value='';
@@ -360,6 +360,6 @@ window.QingDeepExtract=({passwordBook,root,s,pref,esc,btn,dialog,$,run,invoke,ap
    }
   }catch(cause){error(cause);}
  });
- return {switchMarkup,limitsMarkup,settings,sync,passwordMarkup,syncPasswordField,batch,acceptDrop,jobActions,finish};
+ return {switchMarkup,limitsMarkup,settings,sync,passwordMarkup,syncPasswordField,batch,acceptDrop,jobActions,finish,manage};
 };
 })();

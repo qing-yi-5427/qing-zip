@@ -31,6 +31,12 @@ impl VerifiedArchive {
         if self.revoked.load(Ordering::SeqCst) || opts.password.is_some() || opts.codepage.is_some() || opts.threads.is_some()
             || entries.iter().any(|e| e.encrypted) || entries != self.entries || parts.len()!=self.parts.len()
             || std::fs::canonicalize(path).ok().as_ref()!=Some(&self.path) || !family_matches(&self.path,parts.len()+1) { return false; }
+        if self.is_zip() {
+            let Ok(current) = crate::engine_stream::pin(&self.path) else { return false };
+            let Ok(identity) = super::directory_identity(&current) else { return false };
+            return parts.is_empty() && super::directory_identity(first).ok() == Some(identity)
+                && super::directory_identity(&self._first).ok() == Some(identity);
+        }
         let leaf=self.path.file_name().unwrap().to_str().unwrap();let prefix=&leaf[..leaf.len()-3];
         std::iter::once(first).chain(parts.iter()).zip(std::iter::once(&*self._first).chain(self.parts.iter())).enumerate()
             .all(|(index,(fresh,held))| {
@@ -43,6 +49,9 @@ impl VerifiedArchive {
             })
     }
 
+    pub fn is_zip(&self) -> bool {
+        self.parts.is_empty() && self.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    }
     pub fn path(&self) -> &std::path::Path { &self.path }
     pub fn volume_count(&self) -> usize { self.parts.len() + 1 }
     pub fn retained_handle_count(&self) -> usize { self._first.retained_handle_count()+self.parts.len() }
@@ -57,6 +66,7 @@ impl VerifiedArchive {
 #[derive(Clone, Default)]
 pub struct Capture(Arc<Mutex<Option<Arc<VerifiedArchive>>>>, Arc<AtomicBool>, Arc<Mutex<Option<ActiveReuse>>>);
 impl Capture {
+    pub fn reused(&self) -> bool { self.1.load(Ordering::SeqCst) }
     pub fn take(&self) -> Option<Arc<VerifiedArchive>> { self.0.lock().unwrap_or_else(|e|e.into_inner()).take() }
     pub(super) fn begin_reuse(&self,proof:Arc<VerifiedArchive>,ctl:&super::JobControl)->bool {
         let mut ticket=self.2.lock().unwrap_or_else(|e|e.into_inner());
@@ -72,6 +82,9 @@ impl Capture {
         let Some(ticket)=self.2.lock().unwrap_or_else(|e|e.into_inner()).take() else{return Ok(())};
         #[cfg(test)]
         BEFORE_REUSE_COMMIT.with(|h|{if let Some(f)=h.borrow_mut().take(){f();}});
+        if ticket.proof.is_zip() && !family_matches(&ticket.proof.path, 1) {
+            ticket.proof.revoke();
+        }
         // Final publication fence: no IO under this lock. Revocation either
         // cancels this still-active operation, or follows completed publication.
         let mut active=ticket.proof.active.lock().unwrap_or_else(|e|e.into_inner());
@@ -106,6 +119,23 @@ impl Drop for ReuseScope {fn drop(&mut self){self.0.2.lock().unwrap_or_else(|e|e
 // digit widths. This is a namespace check, NOT discovery permission for a codec.
 fn family_matches(path:&std::path::Path,count:usize)->bool {
     let Some(name)=path.file_name().and_then(|n|n.to_str()) else{return false};
+    if count == 1 && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
+        let (Some(parent), Some(stem)) = (path.parent(), path.file_stem().and_then(|s| s.to_str())) else { return false };
+        let Ok(iter) = std::fs::read_dir(parent) else { return false };
+        let z = format!("{}.z", stem.to_lowercase());
+        let numbered = format!("{}.zip.", stem.to_lowercase());
+        for (i, item) in iter.enumerate() {
+            if i >= 65_536 { return false; }
+            let Ok(item) = item else { return false };
+            let Ok(leaf) = item.file_name().into_string() else { return false };
+            let lower = leaf.to_lowercase();
+            if lower.strip_prefix(&z).or_else(|| lower.strip_prefix(&numbered))
+                .is_some_and(|digits| digits.len() >= 2 && digits.bytes().all(|b| b.is_ascii_digit())) {
+                return false;
+            }
+        }
+        return true;
+    }
     let Some(prefix)=name.strip_suffix("001") else{return false};
     let Some(parent)=path.parent() else{return false};
     let Ok(iter)=std::fs::read_dir(parent) else{return false};
@@ -144,6 +174,57 @@ mod tests {
         let first=t.path().join("source.7z.001");assert!(first.exists());(t,first,bytes)
     }
     fn options(capture:&Capture)->EngineOptions{EngineOptions{selected:vec!["payload.bin".into()],verification_capture:Some(capture.clone()),..Default::default()}}
+    #[test]
+    fn zip_items_reuse_only_pinned_full_verification() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("selection.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for i in 0..16 {
+            zip.start_file(format!("sample-{i}"), options).unwrap();
+            zip.write_all(&vec![i; 1024 * 1024]).unwrap();
+        }
+        drop(zip.finish().unwrap());
+        let before = fs::read(&path).unwrap();
+        let raw = path.to_str().unwrap();
+        let revision = engine::ReviewedInput::capture(&path, &JobControl::new()).unwrap().revision().to_owned();
+        let capture = Capture::default();
+        let mut opts = EngineOptions { selected: vec!["sample-2".into()], reviewed_archive: Some(revision),
+            verification_capture: Some(capture.clone()), ..Default::default() };
+        let first = temp.path().join("first");
+        assert_eq!(engine::extract(raw, first.to_str().unwrap(), &opts).unwrap(), 1);
+        let proof = capture.take().expect("a full ZIP ledger and committed output");
+        assert!(proof.is_zip());
+        assert_eq!(proof.member_count(), 16);
+        opts.verification_reuse = Some(proof.clone());
+        let next = Capture::default();
+        opts.verification_capture = Some(next.clone());
+        opts.selected = vec!["sample-8".into()];
+        let second = temp.path().join("second");
+        assert_eq!(engine::extract(raw, second.to_str().unwrap(), &opts).unwrap(), 1);
+        assert_eq!(fs::read(second.join("sample-8")).unwrap(), vec![8; 1024*1024]);
+        assert_eq!(fs::read_dir(second).unwrap().count(), 1);
+        assert!(next.1.load(Ordering::SeqCst));
+        assert!(next.take().is_none());
+        fs::write(temp.path().join("selection.z01"), b"new sibling").unwrap();
+        let changed = Capture::default();
+        opts.verification_capture = Some(changed.clone());
+        let third = temp.path().join("third");
+        assert_eq!(engine::extract(raw, third.to_str().unwrap(), &opts).unwrap(), 1);
+        assert!(!changed.reused());
+        assert!(changed.take().is_none());
+        assert!(proof.revoked.load(Ordering::SeqCst));
+        fs::remove_file(temp.path().join("selection.z01")).unwrap();
+        let last = Capture::default();
+        opts.verification_capture = Some(last.clone());
+        let fourth = temp.path().join("fourth");
+        assert_eq!(engine::extract(raw, fourth.to_str().unwrap(), &opts).unwrap(), 1);
+        assert!(!last.reused());
+        assert!(last.take().is_some());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        proof.revoke();
+    }
+
     #[test]
     fn complete_selected_decode_retains_every_original_volume_until_drop(){
         let(t,first,bytes)=fixture();let c=Capture::default();let out=t.path().join("out");

@@ -67,7 +67,8 @@ test('ZIP repair moves from home to a labeled toolbox group while recent files r
  assert.doesNotMatch(home,/repair-tool|修复/);
  assert.equal(toolbox.match(/class="oa-toolgrid"/g).length,3);
  const cards=[...toolbox.matchAll(/class="oa-toolcard"[^>]+>[\s\S]*?<svg[^>]*>(.*?)<\/svg>[\s\S]*?<\/button>/g)];
- assert.equal(cards.length,14);
+ assert.equal(cards.length,15);
+ assert.match(toolbox,/data-action="recovery-rar-tool"[\s\S]*?恢复 RAR</);
  assert.match(toolbox,/data-launch-tool="checksum-manifest"/);
  assert.equal(new Set(cards.map(card=>card[1])).size,cards.length);
  assert.match(toolbox,/data-action="repair-tool"[\s\S]*?修复 ZIP</);
@@ -93,6 +94,8 @@ function fixture(responses, chosen = []) {
   error(reason){calls.push(['error',String(reason)]);},
   navigate(page){calls.push(['navigate',page]);},
   enqueueArchives:paths=>calls.push(['queue',Array.from(paths)]),
+  archiveRecovery:{rarDialog:path=>calls.push(['restore',path])},
+  showOpenFailure:(path,reason)=>calls.push(['volume',path,reason]),
   openDialog:file=>calls.push(['password',file]),
   async openArchive(file,_password,{listing,show}){calls.push(['browse',file,listing.entries,show]);},
   async invoke(command,args){
@@ -282,4 +285,19 @@ test('large home drops limit concurrent probes and keep order across a second dr
  }
  await pending;
  assert.deepEqual(calls,[['compression',paths]]);
+});
+
+test('a volume gap opens recheck and matching REV files open recovery without starting a write',async()=>{
+ const path='C:/档案.part01.rar',reason='missing archive volume: 档案.part02.rar';
+ const f=fixture({[path]:{route:'review',path,reason}});
+ await f.context.routeHomeArchives([path]);
+ assert.deepEqual(f.calls.at(-1),['volume',path,reason]);
+ const parts=['C:/档案.part01.rev','C:/档案.part02.REV'];
+ const files=Object.fromEntries(parts.map(path=>[path,{route:'review',path,compression_source:'file'}]));
+ const g=fixture(files);
+ await g.context.routeHomeArchives(parts);
+ assert.deepEqual(g.calls.at(-1),['restore',parts[0]]);
+ const folder=fixture({[path]:{route:'review',path,compression_source:'directory'}});
+ await folder.context.routeHomeArchives([path]);
+ assert.deepEqual(folder.calls.at(-1),['compression',[path]]);
 });

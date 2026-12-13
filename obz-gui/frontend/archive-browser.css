@@ -255,3 +255,33 @@
   color: var(--qa-accent);
   margin: 0 5px;
 }
+
+/* The DOM and row-window anchors stay intact across resizes. Explicit user
+   layouts always keep all chosen columns and the horizontal navigation. */
+#qing-archive .oa-column-options { justify-content: space-between; flex-wrap: wrap; }
+#qing-archive .qa-dialog.oa-column-dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#qing-archive .oa-column-dialog :is(.qa-dialog-header, .qa-dialog-footer) { flex: none; flex-wrap: wrap; }
+#qing-archive .oa-column-dialog .oa-dialog-body { padding: 4px; }
+#qing-archive .oa-archive-selection > [data-action="recovery-conflicts"] { color: var(--qa-accent); margin-inline: 6px; }
+#qing-archive #oa-selected-count { white-space: nowrap; }
+#qing-archive #oa-toolbar [data-action="add"][hidden],
+#qing-archive #oa-selection-actions .qa-button[hidden],
+#qing-archive #oa-toolbar .oa-divider:has(+ [data-action="add"][hidden]) { display: none; }
+@container (max-width: 789px) {
+  #qing-archive .oa-archive-scroll table[data-fit-columns] { min-width: 100% !important; width: 100%; }
+  #qing-archive .oa-archive-scroll [data-fit-columns] [data-column]:not([data-column=name], [data-column=size]) {
+    display: none;
+  }
+  #qing-archive .oa-archive-scroll [data-fit-columns] col[data-column=name] { width: auto !important; }
+  #qing-archive .oa-archive-scroll [data-fit-columns] col[data-column=size] { width: min(108px, 26cqi) !important; }
+  #qing-archive .oa-archive-selection > .oa-selection-actions { padding-inline: 6px; gap: 4px; flex-wrap: wrap; }
+  #qing-archive .oa-archive-selection .qa-actions { gap: 3px; flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+  #qing-archive .oa-column-setting { flex-wrap: wrap; }
+  #qing-archive .oa-column-setting>label:first-child { flex-basis: 100%; }
+}

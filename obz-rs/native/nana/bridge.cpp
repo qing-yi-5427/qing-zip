@@ -1005,7 +1005,9 @@ uint32_t decoder_count(IInArchive *arc, const Shared &state, uint32_t mode,
   for (size_t i = 0; i < state.items.size(); ++i) {
     const auto &item = state.items[i];
     names += item.name.size();
-    if ((!verifying && !state.selected[i]) || item.value.encrypted || names > mib) return 0;
+    // ZIP groups are independent. Keep unselected groups in the same
+    // verification ledger; their output streams remain discard-only.
+    if ((!verifying && mode != 2 && !state.selected[i]) || item.value.encrypted || names > mib) return 0;
   }
   if (mode == 3 && state.solid && version < 2) return 0;
   if (!decode_groups(arc, state, mode, groups)) return 0;
@@ -1205,7 +1207,9 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     }
     state = std::make_shared<Shared>(operation);
     state->reuse=reuse; state->direct=direct;
-    if(reuse && (verification || request->reserved || units)) fail("invalid reuse configuration");
+    if (reuse && (verification || units || thread_limit || (cp_present && !direct) || parallel ||
+        (direct ? request->reserved != 2 || map.sizes.size() != 1 : request->reserved != 0)))
+      fail("invalid reuse configuration");
     manifest(inner.get(), *state, map.total, request->reserved, verification, rar ? &map : nullptr, direct,
              nullptr, direct && !thread_limit && !units && map.sizes.size() == 1, verify_zip);
     exact(state->check(), "cancelled");
@@ -1217,7 +1221,7 @@ static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelecte
     }
     // Direct jobs may have a nonempty, validated selection all of whose
     // destinations were skipped. Still require the complete decode ledger.
-    approve_manifest(*state, verification || (direct && !parallel));
+    approve_manifest(*state, verification || (direct && (!parallel || request->reserved == 2)));
     if (verify_zip && std::find(state->selected.begin(), state->selected.end(), 1) != state->selected.end())
       fail("parallel verification cannot accept output handles");
     exact(host.prepare_private_tree(host.context), "private selected directory preparation");
@@ -1280,6 +1284,21 @@ extern "C" HRESULT __stdcall qz_verify_parallel_zip(const QzSelectedRequest *req
 }
 extern "C" HRESULT __stdcall qz_extract_single_with_threads(const QzSelectedRequest *request, QzSelectedReceipt *receipt, uint32_t threads) {
   return extract_selected_impl(request, receipt, nullptr, 0, threads);
+}
+
+// A legacy ZIP uses the same single handler for mapping and decoding. No
+// extra lane can accidentally reopen its directory under a different OEM page.
+extern "C" HRESULT __stdcall qz_extract_named_zip(const QzSelectedRequest *request,
+    QzSelectedReceipt *receipt, uint32_t threads, uint32_t codepage, bool items_only) {
+  if (!request || request->reserved != 2 || (items_only && threads)) return E_INVALIDARG;
+  return extract_selected_impl(request, receipt, nullptr, 0, threads, false, 1, codepage, items_only, true, 0);
+}
+
+// One independent, public ZIP. The parent chooses this route only after
+// full proof validation or a separate user-initiated item recovery request.
+extern "C" HRESULT __stdcall qz_extract_zip_items(const QzSelectedRequest *request, QzSelectedReceipt *receipt) {
+  if (!request || request->reserved != 2) return E_INVALIDARG;
+  return extract_selected_impl(request, receipt, nullptr, 0, 0, false, 0, 0, true, true, 0);
 }
 
 extern "C" HRESULT __stdcall qz_extract_direct(const QzSelectedRequest *request,

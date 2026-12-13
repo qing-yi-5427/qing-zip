@@ -16,7 +16,8 @@ test('returning to a filtered toolbox matches only the named tools and their des
     ['校验文件大小',[]],
     ['校验',['checksum-tool','checksum-manifest']],
     ['右键',['shell-settings']],
-    ['RAR',['capabilities']],
+    ['RAR',['recovery-rar-tool','capabilities']],
+    ['REV',['recovery-rar-tool']],['恢复 RAR',['recovery-rar-tool']],
     ...['sha-256','SHA256'].map(term=>[term,['checksum-tool','checksum-manifest']]),
     ...['MD5','哈希','校验值'].map(term=>[term,['checksum-tool']]),
   ]) {

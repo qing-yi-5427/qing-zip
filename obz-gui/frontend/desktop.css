@@ -720,3 +720,58 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
   #qing-archive :is(.oa-toolcard, .qa-jobcard, .oa-home-action, .oa-extract-location) { border: 1px solid CanvasText; }
   #qing-archive :is(.oa-toolcard, .oa-home-action, .qa-button):focus-visible { outline: 2px solid Highlight; }
 }
+
+#qing-archive .oa-setting-jumps {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-block: 5px;
+  background: var(--qa-surface);
+  border-block-end: 1px solid var(--qa-line);
+}
+#qing-archive .oa-setting-jumps .qa-button {
+  padding: 5px 10px;
+  min-height: 33px;
+  color: var(--qa-accent);
+}
+#qing-archive .qa-setting-group :is(h3,button,select,input) { scroll-margin-top: 61px; }
+#qing-archive .qa-setting-group h3:focus-visible { outline-offset: 4px; }
+#qing-archive .oa-history-heading { flex-wrap: wrap; gap: 8px; }
+#qing-archive .oa-history-heading>div:first-child { margin-inline-end: auto; }
+#qing-archive .oa-batch-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#qing-archive .oa-batch-form #oa-last-result { float: right; margin-block-end: 8px; }
+#qing-archive .oa-batch-form .oa-source-heading { clear: both; }
+#qing-archive .oa-batch-form #qa-batch-inputs { width: 100%; min-height: 66px; }
+#qing-archive .oa-batch-form .oa-batch-submit { margin-block: 10px; }
+#qing-archive .oa-batch-form #oa-batch-projection { margin-block: 10px; }
+#qing-archive .oa-batch-form #oa-batch-projection summary { color: var(--qa-accent); cursor: pointer; }
+#qing-archive :is(#oa-batch-form, #oa-last-result, #oa-batch-projection, #oa-batch-result)[hidden] { display: none; }
+@media (max-height: 740px), (max-width: 900px) {
+  #qing-archive[data-page=batch] .oa-page, #qing-archive[data-page=settings] .oa-page { padding: 14px 18px; }
+  #qing-archive[data-page=batch] .oa-page-back { float: right; margin-bottom: 0; }
+  #qing-archive[data-page=batch] .qa-heading, #qing-archive .oa-settings-heading { margin-bottom: 8px; }
+  #qing-archive .oa-batch-form .qa-field { margin-block: 7px; gap: 5px; }
+  #qing-archive .oa-batch-form :is(.qa-field,.oa-extract-retry-conflict) {
+    display: grid;
+    grid-template-columns: 80px minmax(0,1fr);
+    align-items: center;
+  }
+  #qing-archive .oa-batch-form .oa-source-heading { margin-block: 5px; }
+  #qing-archive .oa-batch-form #qa-batch-conflict-help { margin-block: 4px; }
+  #qing-archive .qa-setting-group { margin-block: 14px; }
+}
+@media (max-width: 540px) {
+  #qing-archive .qa-setting-group :is(h3,button,select,input) { scroll-margin-top: 99px; }
+  #qing-archive .oa-batch-form :is(.qa-field,.oa-extract-retry-conflict) { grid-template-columns: minmax(0,1fr); }
+  #qing-archive .oa-setting-jumps .qa-button { padding-inline: 6px; }
+}
+
+@media (min-width: 541px) and (max-width: 900px), (min-width: 541px) and (max-height: 740px) {
+  #qing-archive #oa-batch-form .qa-field.oa-extract-retry-conflict {
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 5px;
+  }
+}

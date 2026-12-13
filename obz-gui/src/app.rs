@@ -85,7 +85,7 @@ fn project_extraction(path: String, smart: bool, roots: Vec<(String, bool)>, mem
 #[tauri::command]
 async fn preview_archive_names(path: String, options: EngineOptions) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let entries = obz_core::operations::list_archive_once(&path, &options)?;
+        let (entries, _) = engine::browse::list(&path, &options, false, false)?;
         let mut names = Vec::new();
         for entry in &entries {
             if !entry.name.is_ascii() {
@@ -353,6 +353,8 @@ fn main() {
             open_archive,
             extract_archive,
             create_zip,
+            deep_extract::recovery_folders, deep_extract::recycle_recovery_folders,
+            deep_extract::suggest_recovery_folder,
             pick_files, home_intake::inspect_home_archive, home_intake::pick_home_files, home_intake::source_kinds,
             pick_folder,
             pick_save, pick_copy_save,

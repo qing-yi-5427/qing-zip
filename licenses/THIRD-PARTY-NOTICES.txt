@@ -2,6 +2,13 @@ qing-zip third-party notices
 ===============================
 
 Preserved upstream license and attribution files accompany this inventory.
+
+Unicode 17.0.0 Unihan and CLDR 48 | Unicode-3.0
+  https://github.com/unicode-org/cldr/blob/release-48/common/main/ko.xml
+  https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip
+  Notices: unicode/UNICODE-LICENSE.txt
+  Derived common-character flags for ZIP filename detection. Rebuild using scripts/generate-unihan.py.
+
 Rust dependencies: locked Windows x64 and ARM64 GUI graphs, including CLI core and build dependencies.
 The inventory is conservative; it is not a binary link map.
 Crate source archives and upstream repositories are listed below.

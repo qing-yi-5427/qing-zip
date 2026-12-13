@@ -192,6 +192,7 @@ pub fn execute(
         return Ok(OperationResponse::Json(result));
     }
     if request.operation == "deep-resume" {
+        state.engine.verify_recovery()?;
         if !["error", "overwrite", "skip", "rename"].contains(&request.options.overwrite.as_str()) {
             return Err("同名文件处理方式无效".into());
         }
@@ -223,6 +224,9 @@ pub fn execute(
         }
     };
     let finished = report.finished;
+    if !finished && state.engine.record_recovery(request.operation == "deep-extract").is_err() {
+        report.summary.push_str(" 请保留恢复目录路径，本次未能登记恢复副本。");
+    }
     let cancelled = control.cancelled.load(Ordering::SeqCst);
     if state.recycle.is_some() {
         if cancelled {
@@ -297,4 +301,116 @@ pub fn execute(
             .remove(&id);
     }
     Ok(OperationResponse::Json(result))
+}
+
+
+fn active_recovery() -> Result<BTreeMap<PathBuf, u64>, String> {
+    let jobs = sessions().try_lock().map_err(|_| "深度解压正在更新，请稍后重试")?;
+    let mut active = BTreeMap::new();
+    for (id, job) in jobs.iter() {
+        let state = job.try_lock().map_err(|_| "深度解压正在运行，请稍后重试")?;
+        if let Some(path) = state.engine.recovery_location() {
+            active.insert(path.to_owned(), *id);
+        }
+    }
+    Ok(active)
+}
+
+#[tauri::command]
+pub async fn recovery_folders() -> Result<Vec<obz_core::engine::recovery_files::Folder>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut folders = obz_core::engine::recovery_files::list()?;
+        let live = active_recovery();
+        for folder in &mut folders {
+            folder.busy = live.is_err();
+            folder.session = live.as_ref().ok().and_then(|m| m.get(&PathBuf::from(&folder.path))).copied();
+            folder.can_recycle &= !folder.busy && folder.session.is_none();
+        }
+        Ok(folders)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn recycle_recovery_folders(selected: Vec<(String, String)>) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use obz_core::engine::recovery_files;
+        let check = || {
+            let held = recovery_files::review_selection(&selected)?;
+            let live = active_recovery()?;
+            if held.paths.iter().any(|path| live.contains_key(&PathBuf::from(path))) {
+                return Err("请先结束对应的深度解压会话".to_string());
+            }
+            Ok(held)
+        };
+        let held = check()?;
+        let paths = crate::desktop::recycle_candidates(held.paths.clone())?;
+        if held.paths != paths { return Err("恢复目录路径已变化，请刷新后再试".into()); }
+        let count = crate::desktop::perform_recycle(&paths, || {
+            let current = check()?;
+            if current.paths != paths { return Err("恢复目录清单已变化".into()); }
+            drop(current);
+            drop(held);
+            Ok(())
+        })?;
+        for path in paths { recovery_files::retire_missing(std::path::Path::new(&path)); }
+        Ok(count)
+    }).await.map_err(|e| e.to_string())?
+}
+
+// A convenience suggestion, never a reservation. Publication still requires
+// a new directory and checks the actual destination under the parent handle.
+fn free_recovery_folder(value: &str) -> Option<String> {
+    use std::path::{Component, Path, Prefix};
+    let path = Path::new(value);
+    if !path.is_absolute()
+        || !matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        || path.components().any(|p| matches!(p, Component::ParentDir))
+    {
+        return None;
+    }
+    let leaf = path.file_name()?.to_str()?;
+    if leaf.contains(':') || !["-恢复", "-解包", "-取回"].iter().any(|s| leaf.ends_with(s)) {
+        return None;
+    }
+    let parent = path.parent()?;
+    crate::desktop::no_links(parent).ok()?;
+    for number in 0..=1000 {
+        let candidate = if number == 0 {
+            path.to_owned()
+        } else {
+            parent.join(format!("{leaf} ({number})"))
+        };
+        match std::fs::symlink_metadata(&candidate) {
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return candidate.to_str().map(str::to_owned);
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn suggest_recovery_folder(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || free_recovery_folder(&path)).await.ok().flatten()
+}
+
+#[cfg(test)]
+mod recovery_suggestions {
+    use super::free_recovery_folder;
+
+    #[test]
+    fn numbered_suggestion_skips_existing_files_and_directories_without_creating_anything() {
+        let temp = tempfile::tempdir().unwrap();
+        for suffix in ["-恢复", "-取回", "-解包"] {
+            let path = temp.path().join(format!("示例{suffix}"));
+            let value = path.to_str().unwrap();
+            assert_eq!(free_recovery_folder(value).as_deref(), Some(value));
+            std::fs::create_dir(&path).unwrap();
+            std::fs::write(format!("{value} (1)"), b"keep").unwrap();
+            assert_eq!(free_recovery_folder(value), Some(format!("{value} (2)")));
+            assert!(!std::path::Path::new(&format!("{value} (2)")).exists());
+        }
+    }
 }

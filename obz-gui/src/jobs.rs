@@ -370,6 +370,7 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
     #[derive(Serialize)]
     struct Payload<'a> {
         rows: crate::archive_listing::Listing<'a>,
+        details: &'a obz_core::engine::browse::Details,
         archive_revision: &'a str,
         legacy_names: bool,
         multi_volume: bool,
@@ -387,8 +388,8 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
             state.result.take().unwrap()
         };
         match result.as_ref() {
-            OperationResponse::Listing { entries, header_encrypted, archive_revision, multi_volume, legacy_names } => {
-                crate::archive_listing::response(Payload { rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, multi_volume: *multi_volume, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
+            OperationResponse::Listing { entries, details, header_encrypted, archive_revision, multi_volume, legacy_names } => {
+                crate::archive_listing::response(Payload { details, rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, multi_volume: *multi_volume, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
             }
             OperationResponse::Json(_) => unreachable!(),
         }

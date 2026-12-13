@@ -114,6 +114,7 @@ pub struct Report {
 }
 pub struct Session {
     stage: Option<ShellDragDirectory>,
+    pause_snapshot: Option<String>,
     plan: Plan,
     sources: HashMap<String, Source>,
     options: EngineOptions,
@@ -147,6 +148,12 @@ impl Drop for Session {
         if !self.finished {
             if let Some(stage) = self.stage.as_ref() {
                 stage.retain_for_shell();
+            }
+        } else if self.pause_snapshot.is_some() {
+            if let Some(stage) = self.stage.take() {
+                let path = stage.path().to_owned();
+                drop(stage);
+                super::recovery_files::retire_missing(&path);
             }
         }
         self.options.password = None;
@@ -802,8 +809,7 @@ impl Session {
         }
         options.verification_capture = None;
         options.verification_reuse = None;
-        let note="这是深度解压的恢复目录。node-* 包含已校验的中间结果；发生中断时可从这里恢复文件。此目录不保存密码。\r\n";
-        fs::write(stage.path().join("恢复说明.txt"), note).map_err(|e| e.to_string())?;
+        fs::write(stage.path().join("恢复说明.txt"), super::recovery_files::NOTE).map_err(|e| e.to_string())?;
         if let Some(password) = options.password.as_deref() {
             crate::engine_password::validate(password)?;
         }
@@ -812,6 +818,7 @@ impl Session {
         let passwords = options.password.take().into_iter().collect();
         Ok(Self {
             stage: Some(stage),
+            pause_snapshot: None,
             plan,
             sources,
             options,
@@ -1010,6 +1017,12 @@ impl Session {
         let result = match source.kind {
             Kind::Archive => with_zip_source(&string(&source.path)?, &opts, |p| {
                 extract_raw_to(p, &opts, true, Some(reserve), prepare)
+            })
+            .map_err(|error| {
+                if ctl.cancelled.load(Ordering::SeqCst) {
+                    return error;
+                }
+                crate::volume_set::explain(&source.path.to_string_lossy(), error)
             })
             .map(|_| ()),
             Kind::Stream(format) => {
@@ -1541,6 +1554,32 @@ impl Session {
         }
         Ok(())
     }
+    pub fn recovery_location(&self) -> Option<&Path> {
+        self.stage.as_ref().map(ShellDragDirectory::path)
+    }
+
+    /// The in-memory snapshot follows the session. A later pause must never
+    /// silently expand what the original on-disk receipt permits recycling.
+    pub fn record_recovery(&mut self, first: bool) -> Result<(), String> {
+        let stage = self.stage.as_ref().ok_or("恢复目录已关闭")?;
+        self.pause_snapshot = None;
+        let _pin = stage.pin_for_read()?;
+        let folder = super::recovery_files::snapshot(stage.path())?;
+        self.pause_snapshot = Some(folder.revision.clone());
+        if first { super::recovery_files::record(stage.path(), &folder)?; }
+        Ok(())
+    }
+
+    pub fn verify_recovery(&self) -> Result<(), String> {
+        let stage = self.stage.as_ref().ok_or("恢复目录已关闭")?;
+        let _pin = stage.pin_for_read()?;
+        let expected = self.pause_snapshot.as_ref().ok_or("无法确认恢复文件，请先取回所需文件再重新解压")?;
+        if super::recovery_files::snapshot(stage.path())?.revision != *expected {
+            return Err("恢复文件已变化，已停止续试。请取回所需文件，再重新解压。".into());
+        }
+        Ok(())
+    }
+
     pub fn report(&self) -> Report {
         let pending = self
             .plan

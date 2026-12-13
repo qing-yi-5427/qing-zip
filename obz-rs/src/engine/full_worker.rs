@@ -28,14 +28,14 @@ fn manifest_entries_mode(body:&[u8],nonce:&[u8;16],verification:bool)->Result<Ve
 }
 #[cfg(test)]
 pub(super) fn parse_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool) -> Result<Vec<Entry>,String> {
-    read_manifest(body, nonce, verification, direct).map_err(ManifestFailure::message)
+    read_manifest(body, nonce, verification, direct, false).map_err(ManifestFailure::message)
 }
 // Integrity testing can accept archives whose names cannot be projected
 // onto a Windows output tree. Keep malformed worker messages distinct.
 enum ManifestFailure { Protocol(String), Projection(String), RootMarker }
 
-pub(super) fn direct_manifest(body: &[u8], nonce: &[u8; 16]) -> Result<Option<Vec<Entry>>, String> {
-    match read_manifest(body, nonce, false, true) {
+pub(super) fn direct_manifest(body: &[u8], nonce: &[u8; 16], zip_ordinals: bool) -> Result<Option<Vec<Entry>>, String> {
+    match read_manifest(body, nonce, false, true, zip_ordinals) {
         Ok(entries) => Ok(Some(entries)),
         Err(ManifestFailure::RootMarker) => Ok(None),
         Err(err) => Err(err.message()),
@@ -55,7 +55,7 @@ impl From<String> for ManifestFailure {
 impl From<&str> for ManifestFailure {
     fn from(s: &str) -> Self { Self::Protocol(s.into()) }
 }
-fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool) -> Result<Vec<Entry>, ManifestFailure> {
+fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool, zip_ordinals: bool) -> Result<Vec<Entry>, ManifestFailure> {
     let mut data=Fields(body);
     if data.take(16)? != nonce {return Err("full worker nonce mismatch".into());}
     let count=data.u32()? as usize;
@@ -89,7 +89,7 @@ fn read_manifest(body: &[u8], nonce: &[u8;16], verification: bool, direct: bool)
             continue;
         }
         let key=path_key(&validate_name(&name).map_err(ManifestFailure::Projection)?);
-        if !names.insert(key) {return Err(ManifestFailure::Projection(format!("duplicate or case-colliding archive names: {name}")));}
+        if !zip_ordinals && !names.insert(key) {return Err(ManifestFailure::Projection(format!("duplicate or case-colliding archive names: {name}")));}
         // Extraction-only manifest: publishing consumes mtime and readonly;
         // memory qualification consumes name/type/size/CRC. Browse-only method,
         // compressed size and comments are intentionally not synthesized.
@@ -244,7 +244,7 @@ fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,opera
         match frame.0 {
             2=> {
                 if !threads_applied {return Err("worker did not confirm decoder thread limit".into());}
-                let entries = match read_manifest(&frame.1, &nonce, verification, false) {
+                let entries = match read_manifest(&frame.1, &nonce, verification, false, false) {
                     Ok(entries) => entries,
                     Err(ManifestFailure::RootMarker) => return Ok(None),
                     Err(ManifestFailure::Projection(_)) if parallel_zip => return Ok(None),

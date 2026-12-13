@@ -125,6 +125,16 @@ jobs:
             if ($code) { exit $code }
             if ($result -notmatch 'test result: ok\. 1 passed; 0 failed;') { throw "Expected exactly one passing pure test: $testName" }
           }
+      - name: Validate recovery ownership, volume gaps, filename detection and verification reuse
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib -- recovery_files:: batch_plan_tests:: zip_projection:: rar_family:: volume_set:: zip_names:: zip_items_reuse_only --test-threads=1
+          exit $LASTEXITCODE
+      - name: Check ordinary direct ZIP extraction with automatic and capped writers
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path obz-rs/Cargo.toml --test direct_extraction -- direct_large_zip_default_and_single_thread_restore_identical_members corrupt_unselected_payload_rolls_back_earlier_output_and_preserves_existing_files direct_batch_mixed_sizes_and_late_crc_failure_preserve_existing_files --test-threads=1
+          exit $LASTEXITCODE
       - name: Deep extraction memory state and ordinary archive fixtures
         shell: pwsh
         run: |
@@ -294,6 +304,28 @@ jobs:
         with:
           name: x64-archive-compatibility
           path: ${{ runner.temp }}/compatibility.json
+          if-no-files-found: warn
+      - name: Exercise packaged ZIP name conflicts, selective rescue and RAR recovery
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $cli = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter obz.exe)
+          if ($cli.Count -ne 1) { throw 'Expected one packaged CLI' }
+          $cargoRoot = $env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')
+          $fixtures = Get-Item (Join-Path $cargoRoot 'registry/src/*/rars-0.11.0/tests/fixtures') -ErrorAction Stop | Select-Object -First 1
+          python -B scripts/check-zip-recovery.py --single-names --cli $cli[0].FullName --receipt "$env:RUNNER_TEMP/zip-recovery.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/check-rar-recovery.py --cli $cli[0].FullName --fixtures $fixtures.FullName --receipt "$env:RUNNER_TEMP/rar-recovery.json"
+          exit $LASTEXITCODE
+      - name: Save recovery receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x64-archive-recovery
+          path: |
+            ${{ runner.temp }}/zip-recovery.json
+            ${{ runner.temp }}/rar-recovery.json
           if-no-files-found: warn
       - name: ZIP AES independent 7-Zip interoperability
         shell: pwsh

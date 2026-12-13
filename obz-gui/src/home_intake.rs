@@ -1,6 +1,5 @@
 use obz_core::{
     engine::{self, deep_extract, EngineOptions, Entry},
-    operations,
 };
 use serde::Serialize;
 use std::path::{Component, Path, Prefix};
@@ -17,6 +16,7 @@ enum Intake {
     Browse {
         path: String,
         entries: Vec<Entry>,
+        details: engine::browse::Details,
         archive_revision: String,
         legacy_names: bool,
         multi_volume: bool,
@@ -71,6 +71,7 @@ pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, 
         Browse {
             path: &'a str,
             rows: crate::archive_listing::Listing<'a>,
+            details: &'a engine::browse::Details,
             archive_revision: &'a str,
             legacy_names: bool,
             multi_volume: bool,
@@ -89,7 +90,8 @@ pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, 
     tauri::async_runtime::spawn_blocking(move || {
         let result = inspect(path);
         let payload = match &result {
-            Intake::Browse { path, entries, archive_revision, multi_volume, legacy_names } => Payload::Browse {
+            Intake::Browse { path, entries, archive_revision, multi_volume, legacy_names, details } => Payload::Browse {
+                details,
                 legacy_names: *legacy_names,
                 multi_volume: *multi_volume,
                 archive_revision,
@@ -182,11 +184,11 @@ fn inspect(path: String) -> Intake {
     let pin = engine::ReviewedInput::capture(source, &engine::JobControl::new()).ok();
     let multi_volume = pin.as_ref().is_some_and(engine::ReviewedInput::is_multi_volume);
     let revision = || pin.as_ref().map_or("", |file| file.revision()).to_owned();
-    match operations::list_archive_once(&path, &options) {
-        Ok(entries) if application || deep_extract::application_container(&entries) => {
-            Intake::Browse { path, entries, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) }
+    match engine::browse::list(&path, &options, multi_volume, false) {
+        Ok((entries, details)) if !details.conflicts.is_empty() || application || deep_extract::application_container(&entries) => {
+            Intake::Browse { path, entries, details, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) }
         }
-        Ok(entries)
+        Ok((entries, _))
             if disguised
                 || volume
                 || (deep_extract::home_nested_candidate(source, &entries)
@@ -194,7 +196,10 @@ fn inspect(path: String) -> Intake {
         {
             Intake::Deep { path }
         }
-        Ok(entries) => Intake::Browse { path, entries, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) },
+        Ok((entries, details)) => Intake::Browse { path, entries, details, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) },
+        Err(reason) if reason.starts_with("missing archive volume: ")
+            || reason.starts_with("archive volumes may be incomplete after: ")
+            || reason == "RAR archive is missing a required volume" => review(path, reason),
         Err(reason) if volume || (disguised && requires_password(&reason)) => Intake::Deep { path },
         Err(_) if !named && !disguised => {
             let compression_source =

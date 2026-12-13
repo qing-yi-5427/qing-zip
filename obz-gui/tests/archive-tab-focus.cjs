@@ -84,3 +84,20 @@ test('background Escape has no close side effects; modal and menu Escape preserv
  press({isComposing:true});press({keyCode:229});assert.equal(c.closed,0);
  press();assert.equal(c.closed,1);
 });
+
+test('closing the last filtered tab releases the search snapshot and conflict map',async()=>{
+ const f=fixture(),c=f.context;
+ const entries=[{name:'large.txt'}],snapshot={entries,selected:new Set(['large.txt'])};
+ const details={conflicts:[{ordinal:1}]};
+ const tab=c.archiveTabs[0];
+ Object.assign(tab,{entries,searchOrigin:snapshot,archiveDetails:details});
+ Object.assign(c.s,{entries,searchOrigin:snapshot,archiveDetails:details});
+ await c.removeArchiveTabs(c.archiveTabs.slice());
+ f.flush();
+ assert.equal(c.currentTabId,null);
+ for(const state of [c.s,tab]){
+  assert.equal(state.searchOrigin,null);
+  assert.equal(state.archiveDetails,null);
+  assert.equal(state.entries.length,0);
+ }
+});

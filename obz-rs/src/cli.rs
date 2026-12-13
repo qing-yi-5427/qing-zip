@@ -23,6 +23,8 @@ USAGE:
   obz rename        <archive> <old> <new> ...
   obz preview       <archive> <entry>       (image data URL as JSON)
   obz repair        <broken.zip> <new.zip>  (keeps original)
+  obz salvage-zip   <damaged.zip> <new-directory> --include <entry>
+  obz repair-rar    <volume.rar|volume.rev> <new-directory>  (verify before saving)
   obz recover       <archive> --candidates <file> --max-attempts 1000
   obz checksum      <file...> [--hash NAME]     (repeat --hash, or --hash '*')
   obz checksum-algorithms                   (available hash algorithms)
@@ -91,7 +93,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 _ => Err(format!("unknown setup subcommand\n{USAGE}")),
             }
         }
-        "list" | "extract" | "create" | "test" | "add" | "delete" | "rename" | "preview" | "repair" | "checksum" | "checksum-algorithms" | "recover" | "capabilities" | "vault-list" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => cmd_operation(args),
+        "list" | "extract" | "create" | "test" | "add" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "checksum" | "checksum-algorithms" | "recover" | "capabilities" | "vault-list" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => cmd_operation(args),
         "json" => cmd_json(&args[1..]),
         other => Err(format!("unknown command {other}\n{USAGE}")),
     }
@@ -319,7 +321,7 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
     }
     match r.operation.as_str() {
         "checksum" if pos.len() > 1 => { r.operation = "checksum-files".into(); r.inputs = pos; }
-        "extract"|"repair"=>r.dest=pos.get(1).ok_or("destination required")?.clone(),
+        "extract"|"repair"|"repair-rar"|"salvage-zip"=>r.dest=pos.get(1).ok_or("destination required")?.clone(),
         "create"|"add"|"delete"|"rename"=>r.inputs=pos.into_iter().skip(1).collect(),
         "preview"=>{r.name=pos.get(1).ok_or("entry name required")?.clone();},
         _=>{},
