@@ -127,9 +127,7 @@ jobs:
           }
       - name: Validate recovery ownership, volume gaps, filename detection and verification reuse
         shell: pwsh
-        run: |
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib -- recovery_files:: batch_plan_tests:: zip_projection:: rar_family:: volume_set:: zip_names:: zip_items_reuse_only --test-threads=1
-          exit $LASTEXITCODE
+        run: ./scripts/check-recovery-units.ps1
       - name: Check ordinary direct ZIP extraction with automatic and capped writers
         shell: pwsh
         run: |
