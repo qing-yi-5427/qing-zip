@@ -104,7 +104,7 @@ def outcome(page, destination, failure, expected_files, strategy=None):
     else:
         expect(page.locator("#oa-task-output")).to_be_visible()
     page.locator('[data-view="history"]').click()
-    card = page.locator(f'[data-job-card="{job}"]')
+    card = page.locator(f'#oa-history-list [data-job-card="{job}"]')
     expect(card).to_be_visible()
     summary = card.locator(".qa-jobresult").first
     if failure:
