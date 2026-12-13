@@ -35,7 +35,8 @@ class ExistingScaleTest(unittest.TestCase):
                 return False
             if 'getBoundingClientRect' in expression:
                 return {'hidden': False, 'left': 10, 'top': 10, 'right': 210,
-                        'bottom': 310, 'width': 200, 'height': 300, 'items': 7}
+                        'bottom': 310, 'width': 200, 'height': 300, 'items': 8,
+                        'primary': True, 'tools': True}
             return True
 
         with TemporaryDirectory() as directory:

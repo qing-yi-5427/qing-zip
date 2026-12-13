@@ -1,0 +1,77 @@
+/* Title-bar and file menus share one popup. Scroll the lists, not the flyout's parent. */
+#qing-archive .qa-app-menu[aria-expanded=true] {
+  color:var(--qa-accent);
+  background:var(--qa-glass);
+}
+#qing-archive #oa-menu[data-command-menu] {
+  width:min(238px, calc(100vw - 24px));
+  max-height:none;
+  padding:5px;
+  overflow:visible;
+}
+#qing-archive #oa-menu:is([data-command-menu=row],[data-inline]) {
+  width:min(268px, calc(100vw - 24px));
+}
+#oa-menu :is(.oa-command-list,.oa-command-flyout) {
+  max-height:calc(100vh - 76px);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+#oa-menu:not([data-inline]) .oa-command-flyout {
+  position:absolute;
+  z-index:1;
+  width:268px;
+  padding:5px;
+  background:inherit;
+  border:inherit;
+  border-radius:inherit;
+  box-shadow:inherit;
+}
+#oa-menu:not([data-inline]) .oa-command-flyout[data-group=help] { width:190px; }
+#oa-menu:not([data-inline]) .oa-command-flyout:is([data-group=view],[data-group=tools]) { width:220px; }
+#oa-menu:not([data-inline]) .oa-command-flyout:is([data-group=file],[data-group=select]) { width:244px; }
+#oa-menu[data-command-menu] button {
+  display:grid;
+  grid-template-columns:17px minmax(0,1fr) auto;
+  gap:10px;
+  align-items:center;
+  min-height:32px;
+  padding:5px 9px;
+  border-radius:6px;
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+#oa-menu .oa-command-flyout:not([data-group=view]) button:not([data-menu-back]) {
+  grid-template-columns:minmax(0,1fr) auto;
+  padding-inline:12px;
+}
+#oa-menu .oa-command-flyout:not([data-group=view]) .oa-command-icon:empty { display:none; }
+#oa-menu[data-command-menu] hr { margin:4px 7px; }
+#oa-menu[data-command-menu] small { white-space:nowrap; }
+#oa-menu[data-command-menu] button:disabled { background:transparent; }
+#oa-menu[data-command-menu] button:is(:enabled:hover,[aria-expanded=true]) { background:var(--qa-soft); }
+#oa-menu[data-command-menu] button:enabled:active { background:var(--qa-tint); }
+#oa-menu .oa-command-icon { display:grid; place-items:center; color:var(--qa-sub); }
+#oa-menu .oa-command-icon svg { width:16px; height:16px; }
+#oa-menu[data-command-menu] button > svg { width:13px; height:13px; justify-self:end; }
+#oa-menu button:is([aria-checked=true],[aria-expanded=true],:enabled:hover) .oa-command-icon { color:var(--qa-accent); }
+#oa-menu [data-menu-back] svg { transform:rotate(180deg); }
+#oa-menu [data-menu-back] { font-weight:600; }
+#oa-menu[data-command-menu] button[data-action=recycle-archive]:enabled { color:var(--qa-danger); }
+
+@keyframes oa-flyout-in { from { opacity:.75; } to { opacity:1; } }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  #oa-menu:not([data-inline]) .oa-command-flyout {
+    animation:oa-flyout-in var(--qa-dur-quick) var(--qa-ease-out);
+  }
+}
+
+@media (forced-colors:active) {
+  #qing-archive .qa-app-menu[aria-expanded=true],
+  #qing-archive #oa-menu[data-command-menu] button:is(:enabled:hover,[aria-expanded=true],:focus-visible) {
+    outline:2px solid Highlight;
+    outline-offset:-2px;
+  }
+  #oa-menu:not([data-inline]) .oa-command-flyout { border-color:ButtonText; background:Canvas; box-shadow:none; }
+  #oa-menu[data-command-menu] hr { border-color:ButtonText; }
+}

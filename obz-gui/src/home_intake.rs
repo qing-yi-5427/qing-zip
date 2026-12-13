@@ -19,6 +19,7 @@ enum Intake {
         entries: Vec<Entry>,
         archive_revision: String,
         legacy_names: bool,
+        multi_volume: bool,
     },
     Deep {
         path: String,
@@ -72,6 +73,7 @@ pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, 
             rows: crate::archive_listing::Listing<'a>,
             archive_revision: &'a str,
             legacy_names: bool,
+            multi_volume: bool,
         },
         Deep {
             path: &'a str,
@@ -87,8 +89,9 @@ pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, 
     tauri::async_runtime::spawn_blocking(move || {
         let result = inspect(path);
         let payload = match &result {
-            Intake::Browse { path, entries, archive_revision, legacy_names } => Payload::Browse {
+            Intake::Browse { path, entries, archive_revision, multi_volume, legacy_names } => Payload::Browse {
                 legacy_names: *legacy_names,
+                multi_volume: *multi_volume,
                 archive_revision,
                 path,
                 rows: crate::archive_listing::Listing(entries),
@@ -177,10 +180,11 @@ fn inspect(path: String) -> Intake {
     let hint = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let options = EngineOptions { legacy_names: Some(hint.clone()), ..Default::default() };
     let pin = engine::ReviewedInput::capture(source, &engine::JobControl::new()).ok();
+    let multi_volume = pin.as_ref().is_some_and(engine::ReviewedInput::is_multi_volume);
     let revision = || pin.as_ref().map_or("", |file| file.revision()).to_owned();
     match operations::list_archive_once(&path, &options) {
         Ok(entries) if application || deep_extract::application_container(&entries) => {
-            Intake::Browse { path, entries, archive_revision: revision(), legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) }
+            Intake::Browse { path, entries, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) }
         }
         Ok(entries)
             if disguised
@@ -190,7 +194,7 @@ fn inspect(path: String) -> Intake {
         {
             Intake::Deep { path }
         }
-        Ok(entries) => Intake::Browse { path, entries, archive_revision: revision(), legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) },
+        Ok(entries) => Intake::Browse { path, entries, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) },
         Err(reason) if volume || (disguised && requires_password(&reason)) => Intake::Deep { path },
         Err(_) if !named && !disguised => {
             let compression_source =

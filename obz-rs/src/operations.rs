@@ -200,6 +200,8 @@ pub enum OperationResponse {
         archive_revision: Option<String>,
         #[serde(skip)]
         legacy_names: bool,
+        #[serde(skip)]
+        multi_volume: bool,
     },
     Json(Value),
 }
@@ -265,6 +267,10 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         let archive_revision = r.capture_revision.then(|| pin.as_ref().map_or("", |p| p.revision()).to_owned());
         #[cfg(not(windows))]
         let archive_revision = None;
+        #[cfg(windows)]
+        let multi_volume = pin.as_ref().is_some_and(engine::ReviewedInput::is_multi_volume);
+        #[cfg(not(windows))]
+        let multi_volume = false;
         let hint = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         if r.capture_revision { r.options.legacy_names = Some(hint.clone()); }
         let legacy_names = || hint.load(std::sync::atomic::Ordering::Relaxed);
@@ -273,7 +279,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
             let mut no_password = r.options.clone();
             no_password.password = None;
             match list_archive(&r.path, &no_password) {
-                Ok(entries) => return Ok(OperationResponse::Listing { entries, header_encrypted, archive_revision, legacy_names: legacy_names() }),
+                Ok(entries) => return Ok(OperationResponse::Listing { entries, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() }),
                 Err(error) => {
                     let error_lower = error.to_ascii_lowercase();
                     if !["password", "encrypted archive"].iter().any(|term| error_lower.contains(term)) {
@@ -282,9 +288,9 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
                 }
             }
             let entries = list_archive(&r.path, &r.options)?;
-            return Ok(OperationResponse::Listing { entries, header_encrypted: Some(true), archive_revision, legacy_names: legacy_names() });
+            return Ok(OperationResponse::Listing { entries, header_encrypted: Some(true), archive_revision, multi_volume, legacy_names: legacy_names() });
         }
-        return Ok(OperationResponse::Listing { entries: list_archive(&r.path, &r.options)?, header_encrypted, archive_revision, legacy_names: legacy_names() });
+        return Ok(OperationResponse::Listing { entries: list_archive(&r.path, &r.options)?, header_encrypted, archive_revision, multi_volume, legacy_names: legacy_names() });
     }
     #[cfg(windows)]
     let atime=if r.options.preserve_input_atime && matches!(r.operation.as_str(),"add"|"archive-add"|"archive-move"|"create") {
@@ -637,7 +643,7 @@ fn base64(data: &[u8]) -> String {
         };
         for entries in [Vec::new(), vec![entry]] {
             let legacy = json!({ "entries": &entries });
-            let response = OperationResponse::Listing { entries, header_encrypted: None, archive_revision: None, legacy_names: false };
+            let response = OperationResponse::Listing { entries, header_encrypted: None, archive_revision: None, multi_volume: false, legacy_names: false };
             assert_eq!(serde_json::to_vec_pretty(&response).unwrap(), serde_json::to_vec_pretty(&legacy).unwrap());
             assert_eq!(serde_json::to_vec(&response).unwrap(), serde_json::to_vec(&legacy).unwrap());
         }

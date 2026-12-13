@@ -317,7 +317,7 @@ def exercise(args, fixture, report):
         assert pid != report["first_process_id"] and not sessions(page, fixture)
         report["cold_process_id"] = pid
         page.locator('[data-action="app-menu"]').click()
-        page.locator('#oa-menu [data-menu="edit"]').click()
+        page.locator('#oa-menu [data-menu="tools"]').click()
         page.locator('#oa-menu [data-action="external-copies"]').click()
         overlay = page.locator('#qa-overlay:not([hidden])')
         expect(overlay).to_contain_text("没有保留的编辑副本")

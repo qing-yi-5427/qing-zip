@@ -132,7 +132,15 @@ test('Ctrl+Del freezes the original and refuses stale confirmations before and d
   const node={};
   p.$=id=>id==='oa-recycle-selection'?node:null;
   p.btn=()=>'';p.dialog=()=>{};
-  vm.runInNewContext('async function recycle(name){switch(name){'+block("case'recycle-archive':","case'copy-path':")+'}}',p);
+  vm.runInNewContext(block('function hasChildArchive(', 'function canExtractAndRecycle(')
+    +'async function recycle(name){switch(name){'+block("case'recycle-archive':","case'copy-path':")+'}}',p);
+  p.archiveTabs[1].parentArchive=p.s.archive;
+  let blocked;
+  p.toast=message=>{blocked=message;};
+  await p.recycle('recycle-archive');
+  assert.match(blocked,/关闭内层标签/);
+  assert.equal(node.oaSelection,undefined);
+  delete p.archiveTabs[1].parentArchive;
   p.s.listStale=true;
   await assert.rejects(p.recycle('recycle-archive'),/刷新/);
   p.s.listStale=false;

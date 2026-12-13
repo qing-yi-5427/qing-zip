@@ -152,7 +152,7 @@ def stop_own(process, browser):
 
 def retained_dialog(page, evidence, case):
     page.locator('[data-action="app-menu"]').click()
-    page.locator('[data-menu="edit"]').click()
+    page.locator('[data-menu="tools"]').click()
     page.locator('[data-action="external-copies"]').click()
     dialog = page.locator('#qa-overlay:not([hidden])')
     expect(dialog).to_be_visible(timeout=10000)

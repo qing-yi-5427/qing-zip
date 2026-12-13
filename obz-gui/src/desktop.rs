@@ -449,7 +449,13 @@ fn recycle_inner_with(paths: Vec<String>, before_perform: impl FnOnce() -> Resul
 pub(crate) fn recycle_reviewed(paths: &[String], expected: &str) -> Result<usize, String> {
     let [path] = paths else { return Err("请刷新后选择一个压缩包。".into()); };
     let control = obz_core::engine::JobControl::new();
-    let check = || obz_core::engine::ReviewedInput::checked(Path::new(path), Some(expected), &control);
+    let check = || {
+        let input = obz_core::engine::ReviewedInput::checked(Path::new(path), Some(expected), &control)?;
+        if input.as_ref().is_some_and(obz_core::engine::ReviewedInput::is_multi_volume) {
+            return Err("不能只回收其中一卷。请在资源管理器中核对整套分卷。".to_string());
+        }
+        Ok(input)
+    };
     let reviewed = check()?;
     perform_recycle(paths, || {
         // Hold the original through IShellItem preparation. Recheck the

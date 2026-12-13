@@ -77,7 +77,10 @@ def verify_menu(call, js, output, executable, test_form=False):
                     background:style.backgroundColor, image:style.backgroundImage,
                     text:getComputedStyle(item).color,
                     transition:getComputedStyle(item).transitionDuration,
-                    items:menu.querySelectorAll('button').length};
+                    items:menu.querySelectorAll('button').length,
+                    primary:['open','compress','open-path','settings','exit'].every(a=>
+                      menu.querySelector('.oa-command-list > [role=menuitem][data-action='+a+']')?.getClientRects().length > 0),
+                    tools:!!menu.querySelector('.oa-command-list > [data-menu=tools][aria-haspopup=menu]')};
         })()""")
 
     original, original_animation = read_os()
@@ -94,7 +97,7 @@ def verify_menu(call, js, output, executable, test_form=False):
             while time.monotonic() < deadline:
                 js("if(document.querySelector('#oa-menu').hidden)document.querySelector('[data-action=app-menu]').click()")
                 view = state["webview"] = snapshot()
-                if (view["visible"] and view["items"] == 7 and view["forced"] == high
+                if (view["visible"] and view["primary"] and view["tools"] and view["forced"] == high
                         and view["reduced"] == (not animated) and (not high or view["material"] == "solid")):
                     break
                 time.sleep(0.20)

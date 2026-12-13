@@ -707,10 +707,11 @@ fn reviewed_zip_rar_and_7z_bind_all_pinned_volumes() {
         &EngineOptions::default(),
     )
     .unwrap();
-    let data = fs::read(seven).unwrap();
+    let data = fs::read(&seven).unwrap();
     fs::write(root.join("review.7z.001"), &data[..32]).unwrap();
     fs::write(root.join("review.7z.002"), &data[32..]).unwrap();
     let ctl = JobControl::new();
+    assert!(!ReviewedInput::capture(&seven, &ctl).unwrap().is_multi_volume());
     for (entry, other) in [
         ("review.7z.001", "review.7z.002"),
         ("split.zip", "split.z02"),
@@ -729,6 +730,7 @@ fn reviewed_zip_rar_and_7z_bind_all_pinned_volumes() {
         let original = fs::read(&companion).unwrap();
         let version = listing_revision(&input);
         let guard = ReviewedInput::checked(&input, Some(&version), &ctl).unwrap();
+        assert!(guard.as_ref().unwrap().is_multi_volume(), "{entry}");
         assert!(
             fs::OpenOptions::new().write(true).open(&companion).is_err(),
             "{entry}"

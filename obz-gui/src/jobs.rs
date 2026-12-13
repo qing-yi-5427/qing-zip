@@ -372,6 +372,7 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
         rows: crate::archive_listing::Listing<'a>,
         archive_revision: &'a str,
         legacy_names: bool,
+        multi_volume: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         header_encrypted: Option<bool>,
     }
@@ -386,8 +387,8 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
             state.result.take().unwrap()
         };
         match result.as_ref() {
-            OperationResponse::Listing { entries, header_encrypted, archive_revision, legacy_names } => {
-                crate::archive_listing::response(Payload { rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
+            OperationResponse::Listing { entries, header_encrypted, archive_revision, multi_volume, legacy_names } => {
+                crate::archive_listing::response(Payload { rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, multi_volume: *multi_volume, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
             }
             OperationResponse::Json(_) => unreachable!(),
         }

@@ -124,8 +124,11 @@ with tempfile.TemporaryDirectory(prefix='qz-menu-', ignore_cleanup_errors=True) 
             js('document.querySelector("[data-view=files]").click()')
             js('document.querySelector("[data-action=app-menu]").click()')
             time.sleep(.3)
-            case = js('''(()=>{let e=document.querySelector('#oa-menu'),s=getComputedStyle(e),r=e.getBoundingClientRect();return {background:s.backgroundColor,filter:s.backdropFilter,color:s.color,border:s.borderColor,rect:{x:r.x,y:r.y,width:r.width,height:r.height},items:e.querySelectorAll('button').length,material:document.querySelector('#qing-archive').dataset.material,forced:matchMedia('(forced-colors: active)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches}})()''')
-            assert case['items'] == 7 and case['rect']['width'] > 0, case
+            case = js('''(()=>{let e=document.querySelector('#oa-menu'),s=getComputedStyle(e),r=e.getBoundingClientRect();return {background:s.backgroundColor,filter:s.backdropFilter,color:s.color,border:s.borderColor,rect:{x:r.x,y:r.y,width:r.width,height:r.height},items:e.querySelectorAll('button').length,
+                    primary:['open','compress','open-path','settings','exit'].every(a=>
+                      e.querySelector('.oa-command-list > [role=menuitem][data-action='+a+']')?.getClientRects().length > 0),
+                    tools:!!e.querySelector('.oa-command-list > [data-menu=tools][aria-haspopup=menu]'),material:document.querySelector('#qing-archive').dataset.material,forced:matchMedia('(forced-colors: active)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches}})()''')
+            assert case['primary'] and case['tools'] and case['rect']['width'] > 0, case
             assert case['rect']['x'] >= 0 and case['rect']['y'] >= 0 and case['rect']['x'] + case['rect']['width'] <= report['viewport'][0] and case['rect']['y'] + case['rect']['height'] <= report['viewport'][1], case
             if name == 'solid': assert case['material'] == 'solid', case
             if name == 'forced': assert case['material'] == 'solid', case

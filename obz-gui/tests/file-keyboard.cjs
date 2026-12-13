@@ -16,7 +16,7 @@ function fixture(count=8,columns=1){
  const viewport={scrollTop:0,scrollLeft:120,clientHeight:200,querySelector:()=>null,getBoundingClientRect:()=>({left:0,top:0})};
  const context={s:state,root:{querySelectorAll:()=>buttons},archiveViewport:()=>viewport,overlay:{hidden:true},document,
   window:{getSelection:()=>({removeAllRanges(){}})},visibleEntries:()=>buttons.map(b=>({name:b.dataset.entry})),refreshSelection(){},
-  entry:async name=>calls.push(['open',name]),error:message=>calls.push(['error',message]),showMenu:(group,row)=>calls.push(['menu',group,row.dataset.row]),showMore:()=>calls.push(['more']),
+  entry:async name=>calls.push(['open',name]),error:message=>calls.push(['error',message]),showRowMenu:row=>calls.push(['menu','row',row.dataset.row]),commandMenu:{keyboard:()=>menu,back:()=>false},
   $:()=>menu,menuReturnFocus:null,locateSearchResult:name=>calls.push(['locate',name])};
  context.root.querySelector=()=>null;
  vm.createContext(context);vm.runInContext([keyboard,select,compositionGuard,source.slice(source.indexOf('function hideMenu('),source.indexOf('function rememberMenuFocus('))].join('\n'),context);
@@ -61,7 +61,7 @@ test('Ctrl+Enter in search locates the focused result without opening it',()=>{
 });
 test('keyboard context menu keeps existing multiple selection and anchors to row',()=>{
  const f=fixture();f.state.selected=new Set(['file1','file2']);f.press(1,'F10',{shiftKey:true});
- assert.deepEqual([...f.state.selected],['file1','file2']);assert.deepEqual(f.calls,[['menu','edit','file1']]);
+ assert.deepEqual([...f.state.selected],['file1','file2']);assert.deepEqual(f.calls,[['menu','row','file1']]);
  f.press(4,'ContextMenu');assert.deepEqual([...f.state.selected],['file4']);assert.equal(f.state.cursor,'file4');
 });
 test('active task or modal does not trigger archive keyboard actions',()=>{
@@ -78,15 +78,29 @@ test('all menu types support wrapping, Home/End, Escape and focus return',()=>{
  f.context.handleMenuKeydown(event('Home'));assert.equal(f.document.activeElement,items[0]);
  f.context.handleMenuKeydown(event('Escape'));assert.equal(f.menu.hidden,true);assert.equal(f.document.activeElement,origin);
 });
-test('context submenu uses the supplied location; app submenu retains original trigger anchor',()=>{
- const f=fixture();const positions=[];f.context.menuGroups={edit:[]};f.context.rememberMenuFocus=()=>{};f.context.btn=()=>'';
- f.context.positionMenu=(box,anchor)=>positions.push(anchor.getBoundingClientRect());
- f.context.root.querySelector=()=>({getBoundingClientRect:()=>({left:20,bottom:50})});
- f.context.$=()=>({querySelector:()=>({focus(){}})});
- vm.runInContext(source.split('\n').find(line=>line.startsWith('function showMenu(')),f.context);
- f.context.showMenu('edit',{getBoundingClientRect:()=>({left:700,bottom:420})});assert.deepEqual(positions[0],{left:700,bottom:420});
- f.context.menuAnchorRect={left:20,bottom:50};f.context.showMenu('edit',{closest:()=>true,getBoundingClientRect:()=>({left:40,bottom:200})});
- assert.equal(positions[1].left,20);assert.equal(positions[1].bottom,50);
+test('context menu stays at the row or pointer; app menu is anchored to its own trigger',()=>{
+ const {context:c}=fixture(),positions=[];
+ c.rememberMenuFocus=()=>{};
+ c.commandMenu.show=(name,anchor,last=false)=>positions.push([name,anchor.getBoundingClientRect(),last]);
+ const trigger={setAttribute(){},getBoundingClientRect:()=>({left:20,bottom:50})};
+ c.root.querySelector=()=>trigger;
+ vm.runInContext(source.slice(source.indexOf('function showRowMenu('),source.indexOf('// File and menu keyboard'))+
+  source.slice(source.indexOf('function showMore('),source.indexOf('// Thumbnail requests')),c);
+ c.showRowMenu({getBoundingClientRect:()=>({left:700,bottom:420})});
+ c.showMore(true);
+ assert.deepEqual(positions,[['row',{left:700,bottom:420},false],['main',{left:20,bottom:50},true]]);
+ assert.equal(c.menuReturnFocus,trigger);
+});
+
+test('popup navigation never forwards close or delete shortcuts to the archive',()=>{
+ const {context:c,menu,document}=fixture();
+ const button={dataset:{action:'open'},focus(){document.activeElement=this;}};
+ menu.items=[button];menu.hidden=false;button.focus();
+ for(const key of ['Delete','F2','w','ArrowLeft']){
+  let stopped=false;
+  c.handleMenuKeydown({key,ctrlKey:key==='w',target:button,preventDefault(){},stopPropagation(){},stopImmediatePropagation(){stopped=true;}});
+  assert.ok(stopped);assert.ok(!menu.hidden);
+ }
 });
 
 test('range selection and keyboard focus use the logical order outside the mounted window',()=>{
@@ -146,6 +160,7 @@ test('extract flyout is anchored to its split group and resets expanded state wh
  const arrow={parentElement,setAttribute(name,value){frames.push([name,value]);}};
  f.context.root.querySelector=()=>arrow;
  f.context.rememberMenuFocus=()=>{};
+ f.context.canExtractAndRecycle=()=>true;
  f.context.positionMenu=(menu,anchor,alignEnd)=>{assert.equal(menu,f.menu);assert.equal(anchor,parentElement);assert.equal(alignEnd,true);menu.hidden=false;};
  vm.runInContext(source.slice(source.indexOf('function showExtractMenu('),source.indexOf('function renderChrome(')),f.context);
  f.context.showExtractMenu();
@@ -154,4 +169,7 @@ test('extract flyout is anchored to its split group and resets expanded state wh
  f.context.hideMenu();
  assert.deepEqual(frames,[['aria-expanded','true'],['aria-expanded','false']]);
  assert.equal(f.menu.hidden,true);
+ f.context.canExtractAndRecycle=()=>false;
+ f.context.showExtractMenu();
+ assert.doesNotMatch(f.menu.innerHTML,/extract-recycle/);
 });

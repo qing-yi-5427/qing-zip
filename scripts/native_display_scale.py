@@ -185,9 +185,12 @@ def verify_scale(call, js, output, executable, pid):
             const menu = document.querySelector('#oa-menu');
             const r = menu.getBoundingClientRect();
             return {hidden:menu.hidden, left:r.left, top:r.top, right:r.right, bottom:r.bottom,
-                    width:r.width, height:r.height, items:menu.querySelectorAll('button').length};
+                    width:r.width, height:r.height, items:menu.querySelectorAll('button').length,
+                    primary:['open','compress','open-path','settings','exit'].every(a=>
+                      menu.querySelector('.oa-command-list > [role=menuitem][data-action='+a+']')?.getClientRects().length > 0),
+                    tools:!!menu.querySelector('.oa-command-list > [data-menu=tools][aria-haspopup=menu]')};
         })()""")
-        if (box["hidden"] or box["items"] != 7 or box["width"] <= 0 or box["height"] <= 0
+        if (box["hidden"] or not box["primary"] or not box["tools"] or box["width"] <= 0 or box["height"] <= 0
                 or box["left"] < 0 or box["top"] < 0
                 or box["right"] > webview["width"] or box["bottom"] > webview["height"]):
             raise RuntimeError(f"{label}: visible Fluent menu must be entirely inside the viewport")

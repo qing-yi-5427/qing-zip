@@ -9,7 +9,7 @@ use std::{
 
 pub struct ReviewedInput {
     _anchor: PinnedSource,
-    _parts: Vec<(PathBuf, File)>,
+    parts: Vec<(PathBuf, File)>,
     revision: String,
 }
 
@@ -132,12 +132,16 @@ impl ReviewedInput {
         };
         Ok(Self {
             _anchor: anchor,
-            _parts: parts,
+            parts,
             revision,
         })
     }
     pub fn revision(&self) -> &str {
         &self.revision
+    }
+    /// Use the same pinned family as the revision, including classic .rar and terminal .zip names.
+    pub fn is_multi_volume(&self) -> bool {
+        self.parts.len() > 1
     }
     pub fn checked(
         path: &Path,

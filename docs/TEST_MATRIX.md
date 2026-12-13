@@ -5,6 +5,7 @@
 | 范围 | 入口 | 核对内容 |
 | --- | --- | --- |
 | x64 运行时与前端 | `python scripts/verify-runtime.py`、`node --test obz-gui/tests/*.cjs` | 随包组件与来源清单一致，任务、密码、选择、创建参数及键盘操作回归 |
+| 主菜单与右键 | `python scripts/check-command-menu.py --exe <qing-zip.exe> --out <新目录>` | 在私有桌面检查键盘、悬停、文件选择、缩放与高对比度模拟、视图记忆、只读格式和分卷。依赖 pywin32、Playwright。 |
 | ZIP、7z、RAR 互读 | [普通文件对照](../scripts/compare-common-extraction.py)、[格式互读](../scripts/check-archive-interop.py) | 独立工具解压到空目录，比较相对路径、完整文件内容及原包哈希 |
 | 原包与选区 | [日常回归](../scripts/check-daily-archive-regressions.ps1)、[改动保护](../obz-rs/tests/reviewed_operations.rs) | 同名换包、替换后续卷、选项缺失、根目录标记、同包跨目录复制和混合编码写回。拒绝时核对当前原件 |
 | 异构来源 | [兼容性矩阵](../scripts/check-release-compatibility.py) | Windows tar 创建的 ZIP、拼接 GZip、压缩 TAR、旧编码和加密分卷，比较独立工具的清单和内容 |

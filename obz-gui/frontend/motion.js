@@ -118,7 +118,7 @@
   function menuShown(box, anchorRect, wasOpen) {
     if (!enabled()) return;
     const t = token();
-    const depth = box.querySelector('.oa-submenu-head') ? 1 : 0;
+    const depth = box.dataset?.inline ? 1 : 0;
     const previous = menuDepth.get(box) ?? depth;
     menuDepth.set(box, depth);
     if (wasOpen) {
