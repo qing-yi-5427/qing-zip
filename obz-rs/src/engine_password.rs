@@ -19,12 +19,18 @@ pub fn password_error(error: &str) -> bool {
     // File names can include phrases such as "wrong password". Also, the
     // console echoes its prompt on data and I/O errors following a valid login.
     if message.starts_with("archive engine failed (") || message.starts_with("stream decode/checksum failed (") {
-        return message.contains("wrong password?")
-            || message.lines().any(|line| line.trim().starts_with("error: wrong password :")
-                || line.trim().starts_with("cannot open encrypted archive."))
-            || message.ends_with(": wrong password")
+        // The first diagnostic can follow the exit code directly. Both engines
+        // can redraw progress with bare CR before printing the next diagnostic.
+        let Some((_, output)) = message.split_once("):") else { return false; };
+        return output.contains("wrong password?")
+            || output.split(['\r', '\n']).any(|line| {
+                let line = line.trim();
+                matches!(line, "wrong password" | "error: wrong password")
+                    || line.starts_with("error: wrong password :")
+                    || line.starts_with("cannot open encrypted archive.")
+            })
             || (message.starts_with("archive engine failed (255):")
-                && message.contains("enter password (will not be echoed):"));
+                && output.contains("enter password (will not be echoed):"));
     }
     matches!(message.trim_end_matches(['.', '。', '?', ':']),
         "password required" | "password required for encrypted archive" | "password is required"
@@ -168,6 +174,17 @@ mod tests {
         assert!(stopped_at_prompt(prompt, stopped));
         assert!(!stopped_at_prompt(b"", stopped));
         assert!(!stopped_at_prompt(b"Path = Enter password (will not be echoed):\r\n", stopped));
+    }
+
+    #[test]
+    fn password_diagnostics_survive_console_progress_updates() {
+        let progress = "archive engine failed (2):    0M Scan sample\\\r        \r  0%\r    \r";
+        let suffix = " : 最终文件.txt\r\n100% - 最终文件.txt\r        \r";
+        assert!(password_error(&format!("{progress}ERROR: Wrong password{suffix}")));
+        assert!(password_error("archive engine failed (2): ERROR: Wrong password : sample.txt"));
+        assert!(!password_error(&format!("{progress}ERROR: CRC Failed{suffix}")));
+        assert!(!password_error(&format!("{progress}ERROR: Data Error : Wrong password.txt\r")));
+        assert!(!password_error(&format!("{progress}ERROR: CRC Failed : Wrong password\r")));
     }
 
     #[test]
