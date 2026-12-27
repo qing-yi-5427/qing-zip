@@ -4,10 +4,13 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}};
 use std::{io::{Read, Seek, SeekFrom}, fs::File, process::{Command, Stdio}, time::{Duration, Instant}};
 
-struct Job { control: JobControl, state: Mutex<JobState>, finished: std::sync::Condvar }
+struct Job { control: JobControl, state: Mutex<JobState>, finished: std::sync::Condvar, matched_id: OnceLock<String> }
 struct JobState { status: String, result: Option<Arc<OperationResponse>>, error: Option<String> }
 #[derive(Serialize)]
 pub struct Snapshot { id: u64, status: String, progress: Progress, result: Option<Arc<OperationResponse>>, error: Option<String> }
+impl Snapshot {
+    pub(crate) fn completed(&self) -> bool { self.status == "complete" }
+}
 static JOBS: OnceLock<Mutex<BTreeMap<u64, Arc<Job>>>> = OnceLock::new();
 static NEXT: AtomicU64 = AtomicU64::new(1);
 fn registry() -> &'static Mutex<BTreeMap<u64, Arc<Job>>> { JOBS.get_or_init(Default::default) }
@@ -52,18 +55,28 @@ fn validate_recycle_request(request: &Request) -> Result<(), String> {
     }
     Ok(())
 }
-fn validate_archive_header(header: &str) -> Result<(), String> {
+fn validate_archive_header(header: &str, source_size: u64) -> Result<(), String> {
     let mut types = Vec::new();
+    let (mut single, mut count, mut size) = (false, false, None);
     for line in header.lines() {
         let Some((key,value)) = line.split_once(" = ") else {continue};
         let key=key.trim().to_ascii_lowercase(); let value=value.trim().to_ascii_lowercase();
         if key=="type" {types.push(value.clone());}
+        if key=="multivolume" { single = value == "-"; }
+        if key=="volumes" { count = value == "1"; }
+        if key=="physical size" { size = value.parse::<u64>().ok(); }
         if (key=="multivolume" && value!="-")
             || (key=="volumes" && value!="1")
             || ((key=="volume index" || key=="volumeindex") && value!="0")
             || (key=="type" && value=="split") {
             return Err("引擎检测到分卷压缩包，不能自动回收".into());
         }
+    }
+    // A RAR may use old .r00 names or an encrypted volume header.
+    // Require affirmative engine evidence for the entire pinned file.
+    if matches!(types.as_slice(), [kind] if matches!(kind.as_str(), "rar" | "rar5"))
+        && single && count && size == Some(source_size) && source_size > 0 {
+        return Ok(());
     }
     if types.is_empty() || types.iter().any(|t| !["zip","7z","tar","gzip","bzip2","xz"].contains(&t.as_str())) {
         return Err("引擎未确认受支持的单卷格式，请使用普通解压".into());
@@ -124,7 +137,7 @@ pub(crate) fn confirm_single_volume(request: &Request, control: &JobControl) -> 
     if !status.success(){return Err("无法确认压缩包完整且为单卷，未解压或回收，请使用普通解压查看原因".into());}
     let text=String::from_utf8_lossy(&bytes);
     let (header,_)=text.split_once("----------").ok_or("归档信息不完整，不能自动回收")?;
-    validate_archive_header(header)?;
+    validate_archive_header(header, std::fs::metadata(&request.path).map_err(|e| e.to_string())?.len())?;
     if header.lines().any(|line| line.trim().eq_ignore_ascii_case("Type = zip"))
         && pinned_zip_entries(&File::open(&request.path).map_err(|error| error.to_string())?)?.is_none()
     {
@@ -232,7 +245,7 @@ fn execute_job(mut request: Request, recycle_after: bool, control: &JobControl) 
         request.options.password=Some(obz_core::services::Vault::open(operations::vault_path()?)?.password_book_password(&id)?);
     }
     if request.operation == "external-edit" {return crate::nested::edit_job(request.path,request.name,request.options,request.label);}
-    if matches!(request.operation.as_str(),"deep-extract"|"deep-resume"|"deep-discard"){return crate::deep_extract::execute(request,recycle_after,control);}
+    if matches!(request.operation.as_str(),"deep-extract"|"deep-resume"|"deep-discard"){return crate::deep_extract::execute(request,recycle_after,control,false);}
     if request.operation == "external-save" {return crate::nested::external_save_job(&request.path,control);}
     if request.operation == "nested-open" { return crate::nested::open_job(request.path,request.name,request.options); }
     if request.operation == "nested-save" { return crate::nested::save_job(&request.path, control); }
@@ -301,11 +314,35 @@ fn execute_archive_job_with_recycler(
     Ok(OperationResponse::Json(result))
 }
 
+#[cfg(test)]
 pub fn start_operation(request: Request, recycle_after: Option<bool>) -> Result<u64, String> {
     start_controlled(request, recycle_after.unwrap_or(false), JobControl::new(), |_| {})
 }
 
-pub(super) fn start_controlled(mut request: Request, recycle_after: bool, control: JobControl,
+pub(crate) fn start_desktop_operation(request: Request, recycle_after: bool, use_book: bool) -> Result<u64, String> {
+    start_worker(request, recycle_after, JobControl::new(), use_book, |_| {})
+}
+
+pub(super) fn start_controlled(request: Request, recycle_after: bool, control: JobControl,
+    finished: impl FnOnce(bool) + Send + 'static) -> Result<u64, String> {
+    start_worker(request, recycle_after, control, false, finished)
+}
+
+fn run_worker(request: Request, recycle: bool, use_book: bool, job: &Job) -> Result<OperationResponse, String> {
+    if !use_book { return execute_job(request, recycle, &job.control); }
+    if matches!(request.operation.as_str(), "deep-extract" | "deep-resume") && request.password_id.is_none() {
+        return crate::deep_extract::execute(request, recycle, &job.control, true);
+    }
+    let (mut output, matched) = crate::password_book::try_saved(request, &job.control,
+        crate::password_book::saved, |request| execute_job(request, recycle, &job.control))?;
+    if let (Some(id), OperationResponse::Listing { header_encrypted, .. }) = (matched, &mut output) {
+        *header_encrypted = Some(true);
+        let _ = job.matched_id.set(id);
+    }
+    Ok(output)
+}
+
+fn start_worker(mut request: Request, recycle_after: bool, control: JobControl, use_book: bool,
     finished: impl FnOnce(bool) + Send + 'static) -> Result<u64, String> {
     let mut jobs = registry().lock().map_err(|_|"job registry unavailable")?;
     let running = jobs.values().filter(|j|j.state.lock().map(|s|s.status=="running").unwrap_or(true)).count();
@@ -316,10 +353,10 @@ pub(super) fn start_controlled(mut request: Request, recycle_after: bool, contro
     }
     request.options.control=Some(control.clone());
     let verification=crate::verification::prepare(&mut request,recycle_after);
-    let job=Arc::new(Job{control,state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new()});
+    let job=Arc::new(Job{control,state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
     let id=NEXT.fetch_add(1,Ordering::Relaxed); jobs.insert(id,job.clone());
     let worker = std::thread::Builder::new().spawn(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||execute_job(request,recycle_after,&job.control)))
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||run_worker(request,recycle_after,use_book,&job)))
             .unwrap_or_else(|_|Err("归档任务异常结束".into()));
         if let Some(pending)=verification {pending.finish(result.is_ok() && !job.control.cancelled.load(Ordering::SeqCst));}
         finished(result.is_ok());
@@ -376,6 +413,8 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
         multi_volume: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         header_encrypted: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        matched_password_id: Option<&'a String>,
     }
 
     let job=registry().lock().map_err(|_|"job registry unavailable")?.get(&id).cloned().ok_or("任务不存在或已释放")?;
@@ -389,7 +428,7 @@ pub async fn take_archive_listing(id: u64) -> Result<tauri::ipc::Response, Strin
         };
         match result.as_ref() {
             OperationResponse::Listing { entries, details, header_encrypted, archive_revision, multi_volume, legacy_names } => {
-                crate::archive_listing::response(Payload { details, rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, multi_volume: *multi_volume, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted })
+                crate::archive_listing::response(Payload { details, rows: crate::archive_listing::Listing(entries), legacy_names: *legacy_names, multi_volume: *multi_volume, archive_revision: archive_revision.as_deref().unwrap_or_default(), header_encrypted: *header_encrypted, matched_password_id: job.matched_id.get() })
             }
             OperationResponse::Json(_) => unreachable!(),
         }
@@ -539,7 +578,7 @@ pub fn forget_operation(id:u64)->Result<(),String>{
 
     #[test]
     fn completion_wait_handles_finished_and_inflight_jobs_without_lost_wakeup() {
-        let job=Arc::new(Job{control:JobControl::new(),state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new()});
+        let job=Arc::new(Job{control:JobControl::new(),state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
         assert_eq!(wait_snapshot(&job,1,Duration::from_millis(1)).unwrap().status,"running");
         let worker=job.clone();
         let thread=std::thread::spawn(move||{
@@ -577,10 +616,20 @@ pub fn forget_operation(id:u64)->Result<(),String>{
     }
     #[test] fn recycle_checks_real_archive_header_instead_of_extension() {
         for header in ["Type = 7z\n", "Type = zip\n", "Type = gzip\nType = tar\n", "Type = xz\n"] {
-            assert!(validate_archive_header(header).is_ok());
+            assert!(validate_archive_header(header, 80).is_ok());
         }
         for header in ["", "Type = Split\nType = 7z\n", "Type = Rar\n", "Type = zip\nVolumes = 2\n", "Type = zip\nMultivolume = +\n", "Type = zip\nVolumeIndex = 1\n"] {
-            assert!(validate_archive_header(header).is_err(),"{header}");
+            assert!(validate_archive_header(header, 80).is_err(),"{header}");
+        }
+        for kind in ["Rar", "Rar5"] {
+            let header = format!("Type = {kind}\nPhysical Size = 80\nMultivolume = -\nVolumes = 1\n");
+            assert!(validate_archive_header(&header, 80).is_ok());
+            assert!(validate_archive_header(&header, 81).is_err());
+            for field in ["Multivolume = -", "Volumes = 1", "Physical Size = 80"] {
+                assert!(validate_archive_header(&header.replace(field, ""), 80).is_err());
+            }
+            assert!(validate_archive_header(&header.replace(" = -", " = +"), 80).is_err());
+            assert!(validate_archive_header(&header.replace("Volumes = 1", "Volumes = 2"), 80).is_err());
         }
     }
     #[test] fn recycle_header_check_uses_password_stdin_and_keeps_split_safety() {

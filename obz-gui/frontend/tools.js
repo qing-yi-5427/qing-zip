@@ -223,7 +223,9 @@ try{
  QingProgress.render(progress,null);
  show('progress',!query);
  if(op.startsWith('shell-'))request.path=await invoke('current_executable');
- active=await invoke('start_operation',{request,rememberPassword:op==='extract'&&passwordBook.automaticSavingEnabled()});
+ active=await invoke('start_operation',{request,
+  usePasswordBook:['list','extract','test','preview'].includes(op)&&passwordBook.autoUseEnabled(),
+  rememberPassword:op==='extract'&&passwordBook.automaticSavingEnabled()});
  const cancellable=cancellableOperations.has(op);
  $('cancel').disabled=!cancellable;
  show('cancel',cancellable);

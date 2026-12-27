@@ -12,6 +12,28 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+/// Only retry authentication failures. A damaged volume, a conflict or a
+/// publication error must never cause another extraction attempt.
+pub fn password_error(error: &str) -> bool {
+    let message = error.trim().to_ascii_lowercase();
+    // File names can include phrases such as "wrong password". Also, the
+    // console echoes its prompt on data and I/O errors following a valid login.
+    if message.starts_with("archive engine failed (") || message.starts_with("stream decode/checksum failed (") {
+        return message.contains("wrong password?")
+            || message.lines().any(|line| line.trim().starts_with("error: wrong password :")
+                || line.trim().starts_with("cannot open encrypted archive."))
+            || message.ends_with(": wrong password")
+            || (message.starts_with("archive engine failed (255):")
+                && message.contains("enter password (will not be echoed):"));
+    }
+    matches!(message.trim_end_matches(['.', '。', '?', ':']),
+        "password required" | "password required for encrypted archive" | "password is required"
+        | "aes crypt password required" | "alz password required" | "enter password"
+        | "incorrect password or damaged encrypted archive" | "cannot open encrypted archive"
+        | "wrong password" | "incorrect password" | "invalid password" | "password is incorrect"
+        | "此压缩包需要密码" | "需要密码" | "请输入密码" | "密码错误" | "密码不正确")
+}
+
 pub fn validate(password: &str) -> Result<(), String> {
     if password.is_empty() {
         return Err("password must not be empty".into());
@@ -146,5 +168,21 @@ mod tests {
         assert!(stopped_at_prompt(prompt, stopped));
         assert!(!stopped_at_prompt(b"", stopped));
         assert!(!stopped_at_prompt(b"Path = Enter password (will not be echoed):\r\n", stopped));
+    }
+
+    #[test]
+    fn book_retry_requires_an_authentication_diagnostic() {
+        for error in ["此压缩包需要密码", "password required for encrypted archive",
+            "archive engine failed (2): ERROR: file.7z : Cannot open encrypted archive. Wrong password?",
+            "stream decode/checksum failed (2): banner\r\nERROR: Wrong password : sample.txt",
+            "incorrect password or damaged encrypted archive"] {
+            assert!(password_error(error), "{error}");
+        }
+        for error in ["operation cancelled", "archive engine failed (2): Enter password (will not be echoed):\n CRC failed",
+            "file already exists: Wrong password.txt", "missing archive volume: 密码错误.7z.001",
+            "stream decode/checksum failed (2): ERROR: CRC Failed : Wrong password.txt",
+            "disk full", "file already exists: password required"] {
+            assert!(!password_error(error), "{error}");
+        }
     }
 }

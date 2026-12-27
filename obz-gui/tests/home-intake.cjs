@@ -206,6 +206,30 @@ test('a header-encrypted archive prompts to open and has a manual deep action',a
  assert.match(source,/openDialog\(browse\[0\],\{allowDeep:true\}\)/);
 });
 
+test('home can open a protected directory automatically and cancels only its own lookup',async()=>{
+ const file='C:/encrypted.7z';
+ for(const cancelled of [false,true]){
+  const f=fixture({[file]:{route:'review',path:file,reason:'password required'}});
+  f.context.passwordBook={autoUseEnabled:()=>true};
+  f.context.archivePasswordError=reason=>reason==='password required';
+  const stopped=[];
+  const invoke=f.context.invoke;
+  f.context.invoke=async (name,params)=>name==='cancel_operation'?stopped.push(params.id):invoke(name,params);
+  f.context.openArchive=async (path,password,{onStart,isCurrent,show})=>{
+   assert.equal(path,file);
+   assert.equal(password,'');
+   assert.equal(show,false);
+   onStart({id:77});
+   if(cancelled)f.context.stopHomeIntake();
+   assert.equal(isCurrent(),!cancelled);
+  };
+  await f.context.routeHomeArchives([file]);
+  assert.equal(f.calls.some(c=>c[0]==='dialog'),false);
+  assert.equal(f.calls.some(c=>c[0]==='navigate'&&c[1]==='archive'),!cancelled);
+  assert.deepEqual(stopped,cancelled?[77]:[]);
+ }
+});
+
 test('long mixed failures keep diagnostics below each treatment choice',async()=>{
  const corrupt='C:/corrupt.zip',missing='C:/missing.zip';
  const reason='Invalid archive header: '+('long engine detail '.repeat(140));

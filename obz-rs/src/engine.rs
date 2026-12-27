@@ -629,6 +629,11 @@ fn base(command: &str, opts: &EngineOptions) -> Result<Vec<String>, String> {
     Ok(a)
 }
 pub(crate) fn scrub(text: &str, opts: &EngineOptions) -> String {
+    // A short password may be part of the engine's own diagnostic. Classify
+    // before redaction, then discard the entire console output on auth errors.
+    if opts.password.is_some() && crate::engine_password::password_error(text) {
+        return "incorrect password or damaged encrypted archive".into();
+    }
     let mut s = text.to_owned();
     if let Some(p) = &opts.password {
         s = s.replace(p, "[redacted]");
@@ -7668,6 +7673,17 @@ fn publish_new_copy(staged:&Path,target:&Path,ctl:&JobControl,preserve_time:bool
 
 #[cfg(test)]
 mod staging_tests {
+    #[test]
+    fn short_saved_values_cannot_erase_engine_authentication_diagnostics() {
+        let error = "stream decode/checksum failed (2): banner\nERROR: Wrong password : sample.txt";
+        for value in ["a", " ", "password", "2", "sample.txt"] {
+            let options = EngineOptions { password: Some(value.into()), ..Default::default() };
+            let message = super::scrub(error, &options);
+            assert!(crate::engine_password::password_error(&message));
+            assert!(!message.contains("sample.txt"));
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn staged_entry_attributes_are_restored_beyond_max_path() {

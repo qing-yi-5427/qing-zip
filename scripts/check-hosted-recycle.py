@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import time
 from uuid import uuid4
@@ -238,6 +239,113 @@ def exercise(name, executable, case, output, shell, debug, gui, report, with_con
         browser.close()
 
 
+def quick_fixture(executable, env, archive, payload):
+    def call(*args, password):
+        subprocess.run([executable.with_name("obz.exe"), *args, "--password-stdin"], check=True,
+                       input=(password + "\n").encode(), capture_output=True, env=env,
+                       timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    folder = archive.parent / "photos"
+    folder.mkdir()
+    (folder / "end.txt").write_bytes(payload)
+    inner = archive.parent / "inside.zip"
+    first, second = "hosted outer", "hosted inner"
+    for source, target, secret in ((folder, inner, second), (inner, archive, first)):
+        call("create", target, source, "--format", "zip", "--encryption", "AES256", password=secret)
+    for index, secret in enumerate((second, first, "unmatched")):
+        call("vault-put", f"test{index}", "--label", f"fixture {index}", password=secret)
+
+
+def exercise_quick(executable, case, output, shell, debug, gui, report):
+    """Invoke only our own verified verb on a unique nested ZIP on the disposable runner."""
+    import winreg
+
+    verb_key = r"Software\Classes\*\shell\qing-zip-quick-extract"
+    settings = r"Software\OpenArchive\Extraction"
+    user = winreg.HKEY_CURRENT_USER
+
+    def read(key, name=""):
+        try:
+            with winreg.OpenKey(user, key) as handle:
+                return winreg.QueryValueEx(handle, name)[0]
+        except FileNotFoundError:
+            return None
+
+    if read(verb_key, "QingZipExecutable") is not None or read(settings, "KeepInitialArchive") is not None:
+        raise RuntimeError("Expected a clean runner for the one-click defaults")
+    browser = gui["Browser"]()
+    snapshot = report["cases"]["quick"] = {}
+    sha = gui["sha"]
+    archive = case / f"qing-quick-{uuid4().hex}.zip"
+    payload = b"only final content should remain\n"
+
+    def invoke(keep):
+        label = "保留原包" if keep else "成功后回收原包"
+        switch = "--quick-extract-keep" if keep else "--quick-extract"
+        command = read(verb_key + r"\command")
+        if command != f'"{executable}" {switch} "%1"':
+            raise AssertionError("Unexpected target for the installed Shell verb")
+
+        def find():
+            item = shell.NameSpace(str(case)).ParseName(archive.name)
+            if item is None:
+                return None
+            matches = [v for v in item.Verbs() if "qing-zip 一键解压" in v.Name.replace("&", "") and label in v.Name]
+            return matches[0] if len(matches) == 1 else None
+
+        verb = until(find, f"Shell menu with {label}")
+        snapshot[switch] = verb.Name
+        verb.DoIt()
+        folder = case / (archive.stem + (" (2)" if keep else ""))
+        until(lambda: (folder / "photos/end.txt").is_file(), "published terminal file")
+        browser.wait("document.querySelector('#oa-task-compact-phase')?.textContent.includes('已完成')")
+        files = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        if files != {"photos/end.txt": payload}:
+            raise AssertionError("The one-click result did not preserve the final folder and payload")
+        browser.screenshot(output / ("quick-keep.png" if keep else "quick-default.png"))
+
+    try:
+        browser.start(executable, case / "profile", debug=debug)
+        quick_fixture(executable, browser.env, archive, payload)
+        original = sha(archive)
+        vault = Path(browser.env["LOCALAPPDATA"]) / "OpenBandiZip/passwords.dpapi"
+        vault_hash = sha(vault)
+        browser.click("[data-view=settings]")
+        browser.wait("document.querySelector('#oa-quick-menu')?.disabled === false")
+        if browser.evaluate("document.querySelector('#oa-keep-initial').checked"):
+            raise AssertionError("Unexpected keep preference on a clean profile")
+        browser.click("#oa-quick-menu")
+        browser.wait("document.querySelector('#oa-quick-menu:checked:enabled') !== null")
+        browser.click("[data-view=files]")
+        invoke(False)
+        until(lambda: not archive.exists(), "original ZIP moved to the Recycle Bin")
+        restore_fixture(shell, archive)
+        if sha(archive) != original:
+            raise AssertionError("Recycled one-click ZIP did not restore byte-for-byte")
+        snapshot["restored_sha256"] = original
+        browser.click("[data-view=settings]")
+        browser.click("#oa-keep-initial")
+        browser.wait("document.querySelector('#oa-keep-initial:checked:enabled') !== null")
+        browser.click("[data-view=files]")
+        invoke(True)
+        if sha(archive) != original or recycled_item(shell, archive) is not None:
+            raise AssertionError("The explicit keep choice was not respected")
+        if sha(vault) != vault_hash:
+            raise AssertionError("Matching saved passwords changed the test vault")
+        snapshot.update(kept_sha256=original, intermediate_files=0, distinct_saved_passwords=2,
+                        automatic_match_preserved_vault=True)
+    finally:
+        browser.close()
+        if read(verb_key, "QingZipExecutable") == str(executable):
+            subprocess.run([str(executable), "--unregister-quick-menu"], check=True, timeout=30)
+        if read(settings, "KeepInitialArchive") == "1":
+            with winreg.OpenKey(user, settings, 0, winreg.KEY_SET_VALUE) as handle:
+                winreg.DeleteValue(handle, "KeepInitialArchive")
+    if read(verb_key + r"\command") is not None:
+        raise AssertionError("The test menu was not removed")
+    snapshot["removed_verb"] = True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
@@ -269,6 +377,10 @@ def main():
                 case.mkdir()
                 with hosted_debug_session(executable, output / f"{name}-desktop-session.json") as debug:
                     exercise(name, executable, case, output, shell, debug, gui, report, args.shell_control)
+            case = Path(scratch) / "quick"
+            case.mkdir()
+            with hosted_debug_session(executable, output / "quick-desktop-session.json") as debug:
+                exercise_quick(executable, case, output, shell, debug, gui, report)
         report["passed"] = True
     except Exception as error:
         report["error"] = str(error)

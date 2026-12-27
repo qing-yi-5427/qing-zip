@@ -27,11 +27,12 @@ fn start_operation(
     mut request: obz_core::operations::Request,
     recycle_after: Option<bool>,
     remember_password: Option<bool>,
+    use_password_book: Option<bool>,
 ) -> Result<u64, String> {
     if remember_password == Some(true) {
         password_book::track_extraction(&mut request);
     }
-    jobs::start_operation(request, recycle_after)
+    jobs::start_desktop_operation(request, recycle_after.unwrap_or(false), use_password_book == Some(true))
 }
 
 #[derive(Serialize)]
@@ -307,6 +308,8 @@ fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     let early_action = if matches!(args.as_slice(), [arg] if arg == "--unregister-owned-associations") {
         Some(associations::unregister_for_uninstall())
+    } else if matches!(args.as_slice(), [arg] if arg == "--register-quick-menu" || arg == "--unregister-quick-menu") {
+        Some(associations::quick_menu::set_quick_extraction(Some(args[0] == "--register-quick-menu"), None).map(|_| ()))
     } else {
         associations::shortcuts::configure(&args).or_else(|| {
             shell_compress::startup(&args).map(|result| result.map_err(|error| error.to_string()))
@@ -350,6 +353,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![browse_local, probe_local_directory, plan_compression_outputs, local_streams,
             preview_extract_conflicts, preview_sync_deletions, project_extraction, preview_archive_names,
             password_book::password_book_list, password_book::password_book_get, password_book::password_book_save, password_book::password_book_delete,
+            associations::quick_menu::quick_extraction_settings, associations::quick_menu::set_quick_extraction,
             open_archive,
             extract_archive,
             create_zip,

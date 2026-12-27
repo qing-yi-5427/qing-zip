@@ -9,7 +9,7 @@ function fixture(){
  const context={
   window:{},Map,Number,Set,filename:p=>path.win32.basename(p),
   root:{addEventListener:(name,fn)=>handlers[name]=fn,querySelector:()=>submit},
-  s:{jobs:[],openAfter:true,closeAfter:true,sameFolder:true,overwrite:'error'},
+  s:{jobs:[],openAfter:true,closeAfter:true,sameFolder:true,overwrite:'error',keepInitial:false},
   pref:{},esc:String,btn:()=>'',dialog(title,body,footer){
    calls.push(['dialog',title,body,footer]);
    for(const id of Object.keys(elements))delete elements[id];
@@ -49,7 +49,7 @@ test('batch previews complete paths and live recycle eligibility',()=>{
  f.context.s.deepRecycleAfter=true;
  f.api.batch(['C:\\a.zip','D:\\archives\\b.zip']);
  const fields=f.elements,output=index=>fields['oa-deep-path-'+index].textContent,disposition=fields['oa-deep-source-status'];
- assert.equal(fields['oa-deep-recycle'].checked,false);
+ assert.equal(fields['oa-deep-recycle'].checked,true);
  fields['oa-deep-recycle'].checked=true;
  f.handlers.change({target:fields['oa-deep-recycle']});
  assert.equal(output(0),'C:\\a');
@@ -92,7 +92,32 @@ test('batch forwards optional initial password and dedicated per-source destinat
  assert.equal(run[3].recycleAfter,true);
  assert.equal(f.elements['oa-deep-password'].value,'');
  f.api.batch();
+ assert.equal(f.elements['oa-deep-recycle'].checked,true);
+ f.context.s.keepInitial=true;
+ f.api.batch();
  assert.equal(f.elements['oa-deep-recycle'].checked,false);
+});
+test('one click uses a dedicated directory and never overrides a keep or skip decision',async()=>{
+ const f=fixture();
+ const request={path:'C:\\work\\one.zip',dest:'C:\\work',keep_initial:false};
+ for(const [keep,fromMenu,overwrite,multiVolume,expected] of [
+  [false,false,'error',false,true],[false,false,'overwrite',false,true],
+  [true,false,'error',false,false],[false,true,'error',false,false],
+  [false,false,'skip',false,false],[false,false,'rename',true,false],
+ ]){
+  Object.assign(f.context.s,{keepInitial:keep,overwrite});
+  const {options}=await f.api.quick({...request,keep_initial:fromMenu},{multiVolume,archiveRevision:'fixture-version'});
+  const [,body,label,flags]=f.calls.at(-1);
+  assert.equal(body.operation,'deep-extract');
+  assert.equal(body.smart,true);
+  assert.equal(body.deep.dedicated_output,true);
+  assert.equal(body.dest,request.dest);
+  assert.equal(body.options.reviewed_archive,'fixture-version');
+  assert.equal(body.options.overwrite,overwrite==='overwrite'?'error':overwrite);
+  assert.equal(flags.recycleAfter,expected);
+  assert.equal(options.closeAfter,false);
+  assert.match(label,/一键解压/);
+ }
 });
 test('cancelled session remains manageable and recovery is directly reachable',()=>{const f=fixture(),html=f.api.jobActions({deep:{deep_session:4,finished:false,cancelled:true,pending:[],recovery_path:'C:\\Recovery'}});assert.match(html,/data-session="4"/);assert.match(html,/打开恢复目录/);assert.match(html,/继续保存或结束会话/);});
 test('retained ordinary companions are shown without a failure or new retry action',()=>{const f=fixture(),html=f.api.jobActions({deep:{deep_session:4,finished:true,partial:false,retained_matching_files:['outer.zip → bundle.002']}});assert.match(html,/保留的同名匹配文件/);assert.match(html,/bundle.002/);assert.doesNotMatch(html,/data-deep-action="manage"/);});
@@ -114,6 +139,27 @@ test('reviewing an end-session action preserves the active session until confirm
  assert.equal(run[1].operation,'deep-discard');
  assert.equal(f.elements['oa-deep-password'].value,'');
  assert.equal(run[1].deep,undefined);
+});
+test('resume can drop, but never add, the original recycle permission',async()=>{
+ for(const [pending,keep,action,checked,expected] of [
+  [true,false,'resume',true,true],[true,true,'resume',false,false],
+  [true,false,'resume',false,false],[true,false,'skip',true,false],
+  [false,false,'resume',false,false],
+ ]){
+  const f=fixture(),report={deep_session:9,finished:false,recycle_pending:pending,
+   pending:[{node:1,name:'inner.zip',reason:'需要密码'}]};
+  f.context.s.keepInitial=keep;
+  f.context.recordDeepReport({},report);
+  f.api.manage(9);
+  const field=f.elements['oa-deep-resume-recycle'];
+  assert.equal(!!field,pending);
+  if(field){
+   assert.equal(field.checked,!keep);
+   field.checked=checked;
+  }
+  await f.click(action);
+  assert.equal(f.calls.find(c=>c[0]==='run')[3].recycleAfter,expected);
+ }
 });
 test('resume retains per-session limits and policy and clears a password when switching projects',async()=>{
  const f=fixture(),deep={deep_session:7,finished:false,recovery_path:'C:\\Recovery',pending:[
@@ -206,6 +252,18 @@ for(const deep of [false,true]){
   context.extract({recycleOnce:true,forceDeep:deep});
   assert.equal(scope.value,'all');
   assert.equal(box.value,'recycle');
+
+  state.keepInitial=false;
+  state.selected.clear();
+  context.extract({forceDeep:deep});
+  assert.equal(box.value,deep?'recycle':'keep');
+  toggle.checked=!deep;onChange(toggle);
+  assert.equal(box.value,deep?'keep':'recycle');
+  toggle.checked=deep;onChange(toggle);
+  assert.equal(box.value,deep?'recycle':'keep');
+  state.keepInitial=true;
+  context.extract({forceDeep:deep});
+  assert.equal(box.value,'keep');
  });
 }
 test('single extraction previews a preserved wrapper, selected members, and a direct destination',()=>{

@@ -4,6 +4,14 @@
  window.QingPasswordBook = ({invoke, esc, storage}) => {
   const mask = '••••••••';
   const automaticPreference = 'qing-remember-extraction-passwords';
+  const matchPreference = 'qing-use-saved-passwords';
+  function autoUseEnabled() {
+   try {
+    return storage?.getItem(matchPreference) !== 'off';
+   } catch {
+    return false;
+   }
+  }
   function automaticSavingEnabled() {
    try {
     return storage?.getItem(automaticPreference) === 'on';
@@ -46,6 +54,8 @@
    </div>
   </form>
   <div class="qa-setting-group">
+   <label class="qa-check"><input type="checkbox" data-book-match>打开和解压时自动尝试密码本</label>
+   <p class="qa-sub">留空时从最近保存的密码开始尝试。深度解压会为每一层匹配密码。</p>
    <label class="qa-check"><input type="checkbox" data-book-automatic>自动保存成功使用的解压密码</label>
    <p class="qa-sub">密码由当前 Windows 账户保护。关闭自动保存后仍可手动添加和选用密码。</p>
    <p data-book-preference-status role="status"></p>
@@ -193,6 +203,20 @@
   }
 
   function mountAutomatic(container) {
+   const match = container.querySelector('[data-book-match]');
+   if (match) {
+    const status = container.querySelector('[data-book-preference-status]');
+    match.checked = autoUseEnabled();
+    match.onchange = () => {
+     try {
+      storage.setItem(matchPreference, match.checked ? 'on' : 'off');
+      status.textContent = '';
+     } catch {
+      match.checked = autoUseEnabled();
+      status.textContent = '无法保存此设置，请重试。';
+     }
+    };
+   }
    const automatic = container.querySelector('[data-book-automatic]');
    if (automatic) {
     const status = container.querySelector('[data-book-preference-status]');
@@ -348,6 +372,6 @@
    }
   }
 
-  return {pageMarkup, saveOption, mountPickers, mountPage, mountAutomatic, closePicker, automaticSavingEnabled};
+  return {pageMarkup, saveOption, mountPickers, mountPage, mountAutomatic, closePicker, automaticSavingEnabled, autoUseEnabled};
  };
 })();

@@ -3,6 +3,7 @@
 //! raw streams additionally have an enforced stdout write bound.
 use super::*;
 use crate::deep_extract_plan::{Candidate, Limits, Plan, State};
+use crate::engine_password::password_error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -132,6 +133,7 @@ pub struct Session {
     publish_error: Option<String>,
     serial: usize,
     passwords: Vec<String>,
+    root_passwords: HashMap<usize, String>,
     // Consent belongs to the individual password, including later retries.
     password_saving: std::collections::HashSet<String>,
     used_passwords: Vec<(String, String)>,
@@ -178,19 +180,6 @@ fn ordinary_name(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
-}
-fn password_error(error: &str) -> bool {
-    let e = error.to_ascii_lowercase();
-    [
-        "wrong password",
-        "password required",
-        "password is incorrect",
-        "enter password",
-        "需要密码",
-        "密码错误",
-    ]
-    .iter()
-    .any(|p| e.contains(p))
 }
 fn application_extension(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -836,6 +825,7 @@ impl Session {
             publish_error: None,
             serial: 0,
             passwords,
+            root_passwords: HashMap::new(),
             password_saving,
             used_passwords: Vec::new(),
             probes: HashMap::new(),
@@ -1324,7 +1314,17 @@ impl Session {
         Ok(())
     }
     pub fn drive(&mut self, ctl: &JobControl) -> Result<Report, String> {
-        let result = self.drive_inner(ctl);
+        self.drive_with_password_book(ctl, Vec::new)
+    }
+
+    /// The desktop supplies a lazy, short-lived snapshot. Never put the
+    /// whole book into the session, the recovery journal or the job report.
+    pub fn drive_with_password_book(
+        &mut self,
+        ctl: &JobControl,
+        load: impl FnOnce() -> Vec<String>,
+    ) -> Result<Report, String> {
+        let result = self.drive_inner(ctl, load);
         self.options.password = None;
         *ctl.context.lock().unwrap_or_else(|e| e.into_inner()) = None;
         result
@@ -1333,7 +1333,8 @@ impl Session {
     pub fn used_passwords(&self) -> impl Iterator<Item = (&str, &str)> {
         self.used_passwords.iter().map(|(label, password)| (label.as_str(), password.as_str()))
     }
-    fn drive_inner(&mut self, ctl: &JobControl) -> Result<Report, String> {
+    fn drive_inner(&mut self, ctl: &JobControl, load: impl FnOnce() -> Vec<String>) -> Result<Report, String> {
+        let mut book = std::cell::LazyCell::new(load);
         loop {
             ctl.check()?;
             if let Some(id) = self.plan.assembly_ready() {
@@ -1345,33 +1346,36 @@ impl Session {
             let Some(id) = self.plan.next() else {
                 break;
             };
-            let passwords = if self.passwords.is_empty() {
-                vec![None]
-            } else {
-                self.passwords.iter().cloned().map(Some).collect()
-            };
-            let mut failure = None;
-            for password in passwords {
-                self.options.password = password;
-                match self.decode(id, ctl) {
-                    Ok(()) => {
-                        failure = None;
+            self.options.password = self.passwords.first().cloned();
+            let mut result = self.decode(id, ctl);
+            for index in 1..self.passwords.len() {
+                if !result.as_ref().is_err_and(|e| password_error(e)) { break; }
+                ctl.check()?;
+                self.options.password = Some(self.passwords[index].clone());
+                result = self.decode(id, ctl);
+            }
+            if result.as_ref().is_err_and(|e| password_error(e)) {
+                ctl.check()?;
+                for (index, password) in book.iter().enumerate() {
+                    if self.passwords.contains(password) { continue; }
+                    ctl.check()?;
+                    self.options.password = Some(password.clone());
+                    result = self.decode(id, ctl);
+                    if result.is_ok() {
+                        // Prefer this match for other encrypted branches. Keep
+                        // only the root credential for final volume checks.
+                        if self.plan.nodes[id].parent.is_none() {
+                            self.root_passwords.insert(id, password.clone());
+                        }
+                        std::cell::LazyCell::force_mut(&mut book)[..=index].rotate_right(1);
                         break;
                     }
-                    Err(error) => {
-                        if ctl.cancelled.load(Ordering::SeqCst) {
-                            return Err(error);
-                        }
-                        let retry = password_error(&error);
-                        failure = Some(error);
-                        if !retry {
-                            break;
-                        }
-                    }
+                    if !result.as_ref().is_err_and(|e| password_error(e)) { break; }
                 }
             }
             self.options.password = None;
-            if let Some(error) = failure {
+            ctl.check()?;
+            if let Err(error) = result {
                 self.plan.pending(id, error);
             }
         }
@@ -1712,7 +1716,9 @@ impl Session {
             {
                 return Err("无法确认原压缩包为已完整解压的单卷，原压缩包已保留".into());
             }
-            confirm(&source.path, &self.passwords)?;
+            let passwords = self.root_passwords.get(id)
+                .map(std::slice::from_ref).unwrap_or(&self.passwords);
+            confirm(&source.path, passwords)?;
         }
         Ok(())
     }

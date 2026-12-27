@@ -111,7 +111,9 @@ def private_process(exe, fixture, archive_path):
         startup = win32process.STARTUPINFO()
         startup.lpDesktop = desktop_name
         arguments = [str(exe)]
-        if archive_path:
+        if isinstance(archive_path, (list, tuple)):
+            arguments.extend(map(str, archive_path))
+        elif archive_path:
             arguments.append(str(archive_path))
         process, thread, pid, _ = win32process.CreateProcess(str(exe), subprocess.list2cmdline(arguments),
             None, None, False, win32con.CREATE_UNICODE_ENVIRONMENT, env, str(fixture), startup)

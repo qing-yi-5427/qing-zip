@@ -191,14 +191,17 @@ fn claim(path: &str) -> Option<u64> {
 }
 
 #[tauri::command]
-pub fn start_queued_archive_listing(path: String) -> Result<u64, String> {
+pub fn start_queued_archive_listing(path: String, use_password_book: Option<bool>) -> Result<u64, String> {
+    let use_book = use_password_book == Some(true);
     if let Some(id) = claim(&path) {
-        // The bounded job registry can evict a completed speculative job.
-        if crate::jobs::operation_status(id).is_ok() {
+        // The speculative worker cannot read preferences or access the book.
+        // Only reuse its successful result when a fallback may be needed.
+        if crate::jobs::operation_status(id).is_ok_and(|s| !use_book || s.completed()) {
             return Ok(id);
         }
+        crate::jobs::discard_prepared_listing(id);
     }
-    crate::jobs::start_operation(listing_request(path), Some(false))
+    crate::jobs::start_desktop_operation(listing_request(path), false, use_book)
 }
 
 #[cfg(test)]

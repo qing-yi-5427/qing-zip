@@ -3,7 +3,7 @@ Unicode true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !ifndef VERSION
-!define VERSION "0.16.0"
+!define VERSION "0.17.0"
 !endif
 !ifndef STAGING
 !define STAGING "..\dist\qing-zip-${VERSION}-portable"
@@ -125,11 +125,16 @@ SectionEnd
 Section /o "桌面快捷方式" Desktop
  !insertmacro InstallShortcut desktop "$INSTDIR\qing-zip.exe"
 SectionEnd
-Section /o "资源管理器右键入口" Shell
+Section /o "资源管理器右键入口（打开和一键解压）" Shell
  nsExec::ExecToLog '$\"$INSTDIR\obz.exe$\" shell-enable $\"$INSTDIR\qing-zip.exe$\"'
  Pop $0
  ${If} $0 != 0
   MessageBox MB_ICONEXCLAMATION "右键入口未能注册，可稍后在程序设置中重试。"
+ ${EndIf}
+ nsExec::ExecToLog '$\"$INSTDIR\qing-zip.exe$\" --register-quick-menu'
+ Pop $0
+ ${If} $0 != 0
+  MessageBox MB_ICONEXCLAMATION "一键解压入口未能注册，可稍后在程序设置中重试。"
  ${EndIf}
 SectionEnd
 Var UninstallLog
@@ -181,6 +186,16 @@ Section "Uninstall"
   Pop $1
   ${If} $0 != "0"
    Push "[optional-compress-menu] 文件压缩右键入口无法清理，继续卸载。($0) $1"
+   Call un.LogIssue
+  ${EndIf}
+ ${EndIf}
+ ReadRegStr $0 HKCU "Software\Classes\*\shell\qing-zip-quick-extract" "QingZipExecutable"
+ ${If} $0 == "$INSTDIR\qing-zip.exe"
+  nsExec::ExecToStack '$\"$INSTDIR\qing-zip.exe$\" --unregister-quick-menu'
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+   Push "[optional-quick-menu] 一键解压入口无法清理，继续卸载。($0) $1"
    Call un.LogIssue
   ${EndIf}
  ${EndIf}

@@ -224,6 +224,76 @@ fn visible_header_encryption_reuses_session_password_and_resume_keeps_done_work(
     assert!(reused.drive(&JobControl::new()).unwrap().finished);
 }
 #[test]
+fn saved_passwords_unlock_different_layers_without_publishing_or_remembering_intermediates() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let input = root.join("最终文件.txt");
+    fs::write(&input, b"only this file").unwrap();
+    let inner = root.join("inside.zip");
+    let outer = root.join("资料.7z");
+    for (archive, member, format, password) in [
+        (&inner, &input, "zip", " inner fixture "),
+        (&outer, &inner, "7z", "outer fixture"),
+    ] {
+        engine::create(archive.to_str().unwrap(), &[member.display().to_string()], format,
+            &EngineOptions {
+                password: Some(password.into()),
+                encryption: (format == "zip").then(|| "AES256".into()),
+                header_encryption: (format == "7z").then_some(true),
+                ..Default::default()
+            }).unwrap();
+    }
+    let original = fs::read(&outer).unwrap();
+    let mut session = start(root, &[&outer], EngineOptions {
+        extraction_password_use: Some(Default::default()),
+        ..Default::default()
+    });
+    let done = session.drive_with_password_book(&JobControl::new(), || {
+        vec!["wrong fixture".into(), "outer fixture".into(), " inner fixture ".into()]
+    }).unwrap();
+    assert!(done.finished && !done.partial, "{}", serde_json::to_string(&done).unwrap());
+    assert_eq!(done.archives, 2);
+    assert_eq!(session.used_passwords().count(), 0);
+    assert!(!serde_json::to_string(&done).unwrap().contains("fixture"));
+    let mut checked = false;
+    session.for_each_recyclable_root(|path, passwords| {
+        assert_eq!(path, outer);
+        assert_eq!(passwords, ["outer fixture"]);
+        checked = true;
+        Ok(())
+    }).unwrap();
+    assert!(checked);
+    assert_eq!(fs::read(&outer).unwrap(), original);
+    let output = root.join("output/资料");
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+    assert_eq!(fs::read(output.join("最终文件.txt")).unwrap(), b"only this file");
+}
+
+#[test]
+fn password_book_is_lazy_and_a_miss_preserves_a_resumable_original() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let plain = root.join("plain.zip");
+    fs::write(&plain, zip(&[("readme.txt", b"plain")])).unwrap();
+    let mut session = start(root, &[&plain], Default::default());
+    assert!(session.drive_with_password_book(&JobControl::new(), || panic!("unnecessary book access")).unwrap().finished);
+    let outer = root.join("locked.zip");
+    engine::create(outer.to_str().unwrap(), &[plain.display().to_string()], "zip",
+        &EngineOptions { password: Some("manual".into()), encryption: Some("AES256".into()), ..Default::default() }).unwrap();
+    let original = fs::read(&outer).unwrap();
+    let mut session = start(root, &[&outer], Default::default());
+    let pending = session.drive_with_password_book(&JobControl::new(), || vec!["unmatched".into()]).unwrap();
+    assert!(!pending.finished && pending.pending.len() == 1);
+    assert!(session.for_each_recyclable_root(|_, _| panic!("unverified root")).is_err());
+    assert!(!root.join("output/locked").exists());
+    assert_eq!(fs::read(&outer).unwrap(), original);
+    session.resume(pending.pending[0].node, false, Some("manual".into()), None).unwrap();
+    let result = session.drive_with_password_book(&JobControl::new(), || panic!("manual password was sufficient")).unwrap();
+    assert!(result.finished && !result.partial, "{}", result.summary);
+    assert_eq!(fs::read(root.join("output/locked/readme.txt")).unwrap(), b"plain");
+}
+
+#[test]
 fn application_container_and_bad_batch_input_do_not_expand_or_abort_good_input() {
     let t = tempfile::tempdir().unwrap();
     let doc = zip(&[

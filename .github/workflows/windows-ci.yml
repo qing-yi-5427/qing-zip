@@ -136,7 +136,7 @@ jobs:
       - name: Deep extraction memory state and ordinary archive fixtures
         shell: pwsh
         run: |
-          foreach ($module in @('deep_extract_plan::tests','deep_stream_copy::tests','deep_publication_state::tests','deep_volume_plan::tests')) {
+          foreach ($module in @('deep_extract_plan::tests','deep_stream_copy::tests','deep_publication_state::tests','deep_volume_plan::tests','engine_password::tests')) {
             cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $module
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
@@ -241,6 +241,11 @@ jobs:
           )) {
             if ($result -notmatch ('test .*::' + $name + ' \.\.\. ok')) { throw "Missing passing ordinary batch test: $name" }
           }
+      - name: Check one-click shell registration and saved password controls
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui -- associations::quick_menu::tests password_book::tests shell_extraction_queue_retains_mode_destination_and_deduplicates --test-threads=1
+          exit $LASTEXITCODE
       - name: Build hardened desktop and portable package
         shell: pwsh
         run: |

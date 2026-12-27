@@ -7,8 +7,34 @@ const read = name => fs.readFileSync(require.resolve('../frontend/' + name), 'ut
 const app = read('app.js');
 const section = (from, to) => app.slice(app.indexOf(from), app.indexOf(to));
 
+test('saved password matching defaults on independently of saving and remembers an opt-out', () => {
+ const window = {}, map = new Map();
+ vm.runInNewContext(read('password-book.js'), {window});
+ const storage = {getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};
+ const book = window.QingPasswordBook({storage});
+ const match={}, save={}, status={};
+ book.mountAutomatic({querySelector:key=>({
+  '[data-book-match]':match,'[data-book-automatic]':save,'[data-book-preference-status]':status
+ })[key]});
+ assert.equal(match.checked,true);
+ assert.equal(save.checked,false);
+ match.checked=false;
+ match.onchange();
+ save.checked=true;
+ save.onchange();
+ const reopened = window.QingPasswordBook({storage});
+ assert.equal(reopened.autoUseEnabled(),false);
+ assert.equal(reopened.automaticSavingEnabled(),true);
+ storage.setItem=()=>{throw Error('storage unavailable');};
+ match.checked=true;
+ match.onchange();
+ assert.equal(match.checked,false);
+ assert.match(status.textContent,/无法保存/);
+});
+
 test('toolbox and settings route to the same password book and return to their own pages', () => {
   const source = section('function pageHeading(', 'function batchPage(')
+    + section('function quickKeepHelp()', 'function applyQuickSettings(')
     + section('function settings()', 'function rememberPage(')
     + section('function render(){', 'function dialog(')
     + section('const toolCatalog=', 'function toolPage(')

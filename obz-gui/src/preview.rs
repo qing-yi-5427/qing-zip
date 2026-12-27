@@ -587,6 +587,23 @@ pub fn preview_policy_token() -> String {
     obz_core::machine_policy::scope().cache_token().to_owned()
 }
 
+// Only a user-initiated read may try saved passwords. Background icon
+// generation must not iterate the book for each visible thumbnail.
+fn read_preview<T>(
+    options: EngineOptions, use_book: bool, epoch: u64,
+    read: impl Fn(&EngineOptions) -> Result<T, String>,
+) -> Result<T, String> {
+    if !use_book || options.password.is_some() { return read(&options); }
+    let request = obz_core::operations::Request {
+        operation: "preview".into(), options, ..Default::default()
+    };
+    crate::password_book::try_saved(request, &obz_core::engine::JobControl::new(),
+        crate::password_book::saved, |request| {
+            if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
+            read(&request.options)
+        }).map(|(result, _)| result)
+}
+
 #[tauri::command]
 pub async fn preview_entry(
     path: String,
@@ -595,21 +612,13 @@ pub async fn preview_entry(
     codepage: Option<u32>,
     kind: String,
     text_encoding: Option<String>,
+    use_password_book: Option<bool>,
 ) -> Result<Preview, String> {
     let epoch = EPOCH.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
-        preview_inner(
-            &path,
-            &name,
-            &EngineOptions {
-                password,
-                codepage,
-                ..Default::default()
-            },
-            &kind,
-            text_encoding.as_deref(),
-            epoch,
-        )
+        let options = EngineOptions { password, codepage, ..Default::default() };
+        read_preview(options, use_password_book == Some(true) && kind == "text", epoch,
+            |options| preview_inner(&path, &name, options, &kind, text_encoding.as_deref(), epoch))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -794,22 +803,15 @@ pub async fn open_archive_image(
     name: String,
     password: Option<String>,
     codepage: Option<u32>,
+    use_password_book: Option<bool>,
 ) -> Result<OpenedImage, String> {
     let epoch = EPOCH.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         image_format(&name)?;
         let zone = obz_core::motw::archive_context(Path::new(&path))?;
-        let bytes = bytes_for(
-            &path,
-            &name,
-            &EngineOptions {
-                password,
-                codepage,
-                ..Default::default()
-            },
-            IMAGE_LIMIT,
-            epoch,
-        )?;
+        let options = EngineOptions { password, codepage, ..Default::default() };
+        let bytes = read_preview(options, use_password_book == Some(true), epoch,
+            |options| bytes_for(&path, &name, options, IMAGE_LIMIT, epoch))?;
         if EPOCH.load(Ordering::SeqCst) != epoch {
             return Err("预览已取消".into());
         }
@@ -929,7 +931,7 @@ mod tests {
             assert!(matches!(&rows[0], ThumbnailResult::Failed { name, .. } if name == "bad.png"));
             assert!(matches!(&rows[1], ThumbnailResult::Ready(p) if p.name == "good.png" && p.height == Some(3)));
             assert!(matches!(&rows[2], ThumbnailResult::Ready(p) if p.name == "large.bmp" && p.height == Some(600)));
-            let single = preview_entry(path.clone(), "large.bmp".into(), None, None, "thumbnail".into(), None).await.unwrap();
+            let single = preview_entry(path.clone(), "large.bmp".into(), None, None, "thumbnail".into(), None, None).await.unwrap();
             assert_eq!(single.data_url, match &rows[2] { ThumbnailResult::Ready(p) => p.data_url.clone(), _ => None });
             {
                 let guard = CACHE.lock().unwrap();

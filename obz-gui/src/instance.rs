@@ -13,9 +13,11 @@ pub struct ShellExtraction {
     path: String,
     dest: String,
     smart: bool,
+    quick: bool,
+    keep_initial: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum StartupMode { Open, CompressFolders, CompressFiles, SmartExtract, ExtractHere, LimitNotice }
+enum StartupMode { Open, CompressFolders, CompressFiles, SmartExtract, ExtractHere, QuickExtract, QuickExtractKeep, LimitNotice }
 
 const SHELL_LIMIT: usize = 128;
 const LIMIT_MESSAGE: &str = "右键入口最多接收 128 项，路径总长度也有限制。未处理这批文件。请减少选择，或拖入「新建压缩包」。";
@@ -49,6 +51,8 @@ fn startup_mode(args: &[String]) -> StartupMode {
         Some("--compress-files") => StartupMode::CompressFiles,
         Some("--smart-extract") => StartupMode::SmartExtract,
         Some("--extract-here") => StartupMode::ExtractHere,
+        Some("--quick-extract") => StartupMode::QuickExtract,
+        Some("--quick-extract-keep") => StartupMode::QuickExtractKeep,
         _ => StartupMode::Open,
     }
 }
@@ -129,12 +133,15 @@ pub fn receive(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
         let _ = window.set_focus();
     }
 }
-fn extraction_requests(paths: Vec<String>, smart: bool) -> Vec<ShellExtraction> {
+fn extraction_requests(paths: Vec<String>, mode: StartupMode) -> Vec<ShellExtraction> {
+    let quick = matches!(mode, StartupMode::QuickExtract | StartupMode::QuickExtractKeep);
+    let smart = quick || mode == StartupMode::SmartExtract;
+    let keep_initial = mode != StartupMode::QuickExtract;
     paths.into_iter().filter_map(|path| {
         // Reuse the same canonicalization and ancestor reparse checks as tabs.
         let path = canonical_archive_path(path).ok()?;
         let dest = Path::new(&path).parent()?.to_string_lossy().into_owned();
-        Some(ShellExtraction { path, dest, smart })
+        Some(ShellExtraction { path, dest, smart, quick, keep_initial })
     }).collect()
 }
 fn queue_arguments(args: Vec<String>, cwd: &Path) {
@@ -158,10 +165,10 @@ fn queue_arguments(args: Vec<String>, cwd: &Path) {
                 pending.push(Err("待处理的压缩任务已满，请稍后重试".into()));
             }
         }
-        StartupMode::SmartExtract | StartupMode::ExtractHere => {
+        StartupMode::SmartExtract | StartupMode::ExtractHere | StartupMode::QuickExtract | StartupMode::QuickExtractKeep => {
             let paths = paths(args, cwd, false);
             let mut pending = PENDING_EXTRACTIONS.lock().unwrap_or_else(|e| e.into_inner());
-            if !extend_group(&mut pending, extraction_requests(paths, mode == StartupMode::SmartExtract)) {
+            if !extend_group(&mut pending, extraction_requests(paths, mode)) {
                 drop(pending);
                 notify_limit();
             }
@@ -231,13 +238,16 @@ mod tests {
         let file = root.path().join("archive.zip");
         std::fs::write(&file, b"data").unwrap();
         let _ = take_pending_shell_extractions();
-        for switch in ["--smart-extract", "--smart-extract", "--extract-here"] {
+        for switch in ["--smart-extract", "--smart-extract", "--extract-here", "--quick-extract", "--quick-extract-keep"] {
             queue_arguments(["app.exe", switch, "archive.zip", "missing.zip", "."].map(str::to_string).to_vec(), root.path());
         }
         let pending = take_pending_shell_extractions();
-        assert_eq!(pending.len(), 2);
+        assert_eq!(pending.len(), 4);
         assert!(pending[0].smart);
         assert!(!pending[1].smart);
+        assert!(!pending[0].quick && pending[0].keep_initial);
+        assert!(pending[2].quick && !pending[2].keep_initial);
+        assert!(pending[3].quick && pending[3].keep_initial);
         assert_eq!(pending[0].path, canonical_archive_path(file.to_string_lossy().into_owned()).unwrap());
         assert_eq!(Path::new(&pending[0].path).parent().unwrap(), Path::new(&pending[0].dest));
         assert!(take_pending_shell_extractions().is_empty());
@@ -246,7 +256,7 @@ mod tests {
     #[test]
     fn extraction_requests_reject_directories_and_missing_paths() {
         let root = tempfile::tempdir().unwrap();
-        assert!(extraction_requests(vec![root.path().display().to_string(), root.path().join("missing.zip").display().to_string()], true).is_empty());
+        assert!(extraction_requests(vec![root.path().display().to_string(), root.path().join("missing.zip").display().to_string()], StartupMode::QuickExtract).is_empty());
     }
     #[test]
     fn compression_arguments_accept_folders_only(){
@@ -323,7 +333,7 @@ mod tests {
         std::fs::File::create_new(path.join("pack.zip")).unwrap();
         let found = paths(["app", "Pack.zip", "pack.zip", "Pack.zip"].map(str::to_owned), path, false);
         assert_eq!(found.len(), 2);
-        let requests = extraction_requests(found, false);
+        let requests = extraction_requests(found, StartupMode::ExtractHere);
         assert_eq!(requests.len(), 2);
         assert_ne!(requests[0].path, requests[1].path);
     }

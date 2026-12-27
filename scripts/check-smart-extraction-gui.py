@@ -179,6 +179,23 @@ def check_standard(browser, destination, output, mode):
                 file="out/BUNDLE/photos/a.txt", output_sha256=sha(materialized))
 
 
+def keep_sources(browser, batch=True):
+    # These scenarios reuse the source. Exercise the per-task override without
+    # writing a global preference or sending a file to the system Recycle Bin.
+    if batch:
+        if browser.evaluate("document.querySelector('#oa-deep-recycle').checked"):
+            browser.click("#oa-deep-recycle")
+        browser.wait("!document.querySelector('#oa-deep-recycle').checked")
+    else:
+        browser.evaluate("""(() => {
+            const field = document.querySelector('#oa-recycle-after');
+            field.value = 'keep';
+            field.dispatchEvent(new Event('change', {bubbles: true}));
+            return field.value;
+        })()""")
+        browser.wait("document.querySelector('#oa-recycle-after').value === 'keep'")
+
+
 def check_deep_and_batch(browser, root, archive):
     deep = root / "deep"
     prior = deep / "BUNDLE/local.txt"
@@ -187,6 +204,7 @@ def check_deep_and_batch(browser, root, archive):
     browser.click("[data-view=files]")
     browser.click("#oa-toolbar [data-action=extract-menu]")
     browser.click("#oa-menu [data-action=extract-deep]")
+    keep_sources(browser, batch=False)
     browser.fill("#qa-destination", deep)
     expect(Path(browser.evaluate('document.querySelector("#oa-expected-output").value')) == deep / "BUNDLE",
            "Unexpected deep extraction estimate.")
@@ -205,6 +223,7 @@ def check_deep_and_batch(browser, root, archive):
     browser.fill("#oa-deep-inputs", archive)
     batch = root / "batch"
     browser.fill("#oa-deep-destination", batch)
+    keep_sources(browser)
     expect(Path(browser.evaluate('document.querySelector("#oa-deep-path-0").textContent')) == batch / "BUNDLE",
            "Unexpected batch preview.")
     browser.click("[data-deep-action=start-batch]")
@@ -246,6 +265,7 @@ def check_home_picker(executable, root, output):
         browser.wait("document.querySelector('#oa-deep-path-0')?.getClientRects().length")
         preview = browser.evaluate('document.querySelector("#oa-deep-path-0").textContent')
         expect(Path(preview) == root / "home", preview)
+        keep_sources(browser)
         browser.screenshot(output / "home-picker-preview.png")
         browser.click("[data-deep-action=start-batch]")
         complete_job(browser)

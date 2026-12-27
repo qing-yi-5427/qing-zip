@@ -149,6 +149,18 @@ impl Vault {
         Ok(entries)
     }
 
+    /// One local decryption per operation. Keep the picker order, including
+    /// legacy and automatically saved records. Never serialize this snapshot.
+    pub fn saved_archive_passwords(&self) -> Result<Vec<(String, String)>, String> {
+        let data = self.load()?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(data.entries.iter().rev()
+            .filter(|entry| crate::engine_password::validate(&entry.password).is_ok()
+                && seen.insert(entry.password.as_str()))
+            .map(|entry| (entry.id.clone(), entry.password.clone()))
+            .collect())
+    }
+
     fn list_entries(&self, automatic: Option<bool>) -> Result<Vec<VaultLabel>, String> {
         Ok(self
             .load()?

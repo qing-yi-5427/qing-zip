@@ -150,6 +150,7 @@ def exercise(executable, output, scratch, report, debug):
         preview = Path(browser.evaluate("document.querySelector('#oa-deep-path-0').textContent"))
         if preview != folder / "parcel":
             raise AssertionError(f"Preview differs from the fixture destination: {preview}")
+        gui["keep_sources"](browser)
         browser.screenshot(output / "preview.png")
         browser.click("[data-deep-action=start-batch]")
         gui["complete_job"](browser)

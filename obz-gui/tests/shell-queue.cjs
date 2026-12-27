@@ -70,6 +70,51 @@ test('smart and here keep original archives despite legacy recycle settings',asy
  assert.equal(f.calls.filter(c=>c[0]==='window_action').length,1);
  assert.equal(f.calls.at(-1)[0],'window_action');
 });
+test('one-click continues the native deep session on a password miss and never relaunches it',async()=>{
+ const f=fixture({closeAfter:true,keepInitial:false});
+ const request={path:'C:\\archives\\one.zip',dest:'C:\\archives',smart:true,quick:true};
+ const report={deep_session:13,finished:false,pending:[{reason:'需要密码'}]};
+ const actions=[];
+ f.context.deepExtract={
+  quick:async item=>{actions.push(['quick',item.keep_initial]);return {result:report,options:{closeAfter:false}};},
+  finish:async result=>actions.push(['finish',result.deep_session]),
+  manage:id=>{actions.push(['manage',id]);f.context.overlay.hidden=false;},
+ };
+ f.context.enqueueShellExtractions([request,{...request,keep_initial:true}]);
+ f.queue(request.path);
+ assert.equal(f.context.pendingShellExtractions.length,2);
+ await f.context.pumpShellExtractions();
+ assert.deepEqual(actions,[['quick',true],['finish',13],['manage',13]]);
+ assert.equal(f.context.pendingShellExtractions.length,1);
+ assert.equal(f.context.pendingShellExtractions[0].quick,false);
+ assert.equal(f.calls.filter(([name])=>name==='window_action').length,0);
+ f.context.close();
+ await f.context.pumpShellExtractions();
+ assert.equal(f.context.pendingShellExtractions.length,0);
+ assert.equal(f.calls.filter(([name])=>name==='window_action').length,0);
+});
+test('a cancelled one-click session pauses queued items and preserves a keep request',async()=>{
+ const f=fixture({closeAfter:true,keepInitial:true});
+ const request={path:'C:\\archives\\one.zip',dest:'C:\\archives',smart:true,quick:true,keep_initial:false};
+ f.context.deepExtract={
+  quick:async item=>{
+   assert.equal(item.keep_initial,true);
+   return {result:{deep_session:22,finished:false,cancelled:true,pending:[{reason:'需要密码'}]}};
+  },
+  finish:async()=>{},
+  manage:()=>assert.fail('a cancelled session should not reopen'),
+ };
+ f.context.enqueueShellExtractions([request]);
+ f.context.s.keepInitial=false;
+ f.queue('C:\\archives\\two.zip');
+ await f.context.pumpShellExtractions();
+ assert.equal(f.context.shellQueuePaused,true);
+ assert.equal(f.context.pendingShellExtractions.length,1);
+ assert.equal(f.calls.filter(([name])=>['run','window_action'].includes(name)).length,0);
+ await f.context.queueAction('shell-continue');
+ assert.equal(f.context.pendingShellExtractions.length,0);
+ assert.equal(f.calls.filter(([name])=>name==='window_action').length,0);
+});
 test('smart shell extraction opens the retained top-level directory',async()=>{
  const f=fixture({openAfter:true});
  const native=f.context.run;

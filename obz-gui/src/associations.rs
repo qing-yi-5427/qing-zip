@@ -18,6 +18,7 @@ const PROGID: &str = "OpenArchive.Archive";
 const APP_NAME: &str = "qing-zip";
 const FOLDER_MENU: &str = r"Software\Classes\Directory\shell\qing-zip-compress";
 pub(crate) mod file_menu;
+pub(crate) mod quick_menu;
 pub(crate) use file_menu::file_compression_menu_enabled;
 
 fn executable_path() -> Result<String, String> {

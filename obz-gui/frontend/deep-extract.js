@@ -17,6 +17,7 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
  }
  function syncPasswordField(id,{required=false,optional=false,cached=''}={}){
   const input=$(id),reveal=$(id+'-reveal');
+  input.placeholder=passwordBook?.autoUseEnabled?.()&&!$('oa-deep-session')?'留空时自动尝试密码本':'';
   if(!optional)delete reveal.dataset.expanded;
   if(required||(optional&&reveal.dataset.expanded==='true')){
    if(required&&input.disabled)input.value=cached;
@@ -102,7 +103,7 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
     <p class="qa-sub">按内容识别压缩包。Office、APK、JAR、EPUB 等容器保持完整。</p>
    </details>
    ${limitsMarkup()}
-  `,recycleSummary({statusId:'oa-deep-source-status',recycleId:'oa-deep-recycle'})+
+  `,recycleSummary({statusId:'oa-deep-source-status',recycleId:'oa-deep-recycle',recycle:s.keepInitial===false&&s.overwrite!=='skip'})+
    btn('取消','close')+(allowBrowse?button('改为打开压缩包','browse-archives'):'')+
    button('开始深度解压','start-batch','title="Ctrl+Enter" aria-keyshortcuts="Control+Enter"','primary'),'oa-extraction-dialog oa-extraction-form');
   if(password)$('oa-deep-password-reveal').dataset.expanded='true';
@@ -225,6 +226,7 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
     ${passwordMarkup('oa-deep-password','填写此包密码','此压缩包的密码')}
    `:''}
    ${v.publish_error?`<p class="oa-extract-problem">${esc(v.publish_error)}</p>`:''}
+   ${v.recycle_pending?`<label class="qa-check"><input type="checkbox" id="oa-deep-resume-recycle" ${s.keepInitial===false?'checked':''}>全部成功后将原包移入回收站</label>`:'<p class="qa-sub oa-extract-hint">保留原压缩包。</p>'}
    <label class="qa-field oa-extract-retry-conflict">保存时的同名文件<select id="oa-deep-conflict" aria-describedby="oa-deep-conflict-help">${conflictChoices(options?.overwrite||'error')}</select></label>
    <p id="oa-deep-conflict-help" class="qa-sub oa-extract-hint" role="status"></p>
    ${v.recovery_path?`<div class="oa-extract-location"><div class="oa-extract-location-value"><span class="qa-sub">恢复目录</span><div class="oa-extract-output" tabindex="0">${esc(v.recovery_path)}</div></div>${revealRecovery(v.recovery_path)}</div>`:''}
@@ -242,6 +244,18 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
   syncConflict();
   if(first)syncPendingNode();
   (needsPassword(first)?$('oa-deep-password'):$('oa-deep-node')||$('oa-deep-conflict')).focus({preventScroll:true});
+ }
+ async function quick(request,tab){
+  const overwrite=['rename','skip'].includes(s.overwrite)?s.overwrite:'error';
+  const recycleAfter=s.keepInitial===false&&!request.keep_initial&&overwrite!=='skip'&&!tab?.multiVolume;
+  const limits={...s.deepLimits},openAfter=!!s.openAfter;
+  const result=await run({
+   operation:'deep-extract',path:request.path,dest:request.dest,smart:true,
+   deep:{...limits,dedicated_output:true},
+   options:{selected:[],overwrite,password:request.password||tab?.password||null,codepage:tab?.codepage||null,
+    ...(tab?.archiveRevision?{reviewed_archive:tab.archiveRevision}:{})}
+  },'一键解压 · '+request.path.split(/[\\/]/).pop(),{recycleAfter,rememberPassword:request.rememberPassword});
+  return {result,options:{limits,overwrite,openAfter,closeAfter:false}};
  }
  function syncPendingNode(clearPassword=false){
   const id=Number($('oa-deep-session').value),node=Number($('oa-deep-node').value);
@@ -308,9 +322,10 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
  async function resumeSession(skip){
   const id=Number($('oa-deep-session').value),node=$('oa-deep-node'),input=$('oa-deep-password');
   const overwrite=$('oa-deep-conflict').value,password=input?.value||null,limits=node?settings():null;
+  const recycleAfter=!skip&&overwrite!=='skip'&&!!$('oa-deep-resume-recycle')?.checked;
   if(input)input.value='';
   const result=await run({operation:'deep-resume',deep_session:id,deep_node:node?Number(node.value):null,deep_skip:skip,
-   ...(limits?{deep:limits}:{}),options:{password,overwrite}},'继续深度解压',{rememberPassword:$('oa-deep-save-password')?.checked});
+   ...(limits?{deep:limits}:{}),options:{password,overwrite}},'继续深度解压',{recycleAfter,rememberPassword:$('oa-deep-save-password')?.checked});
   await finish(result,limits?{limits,overwrite}:{overwrite});
  }
  root.addEventListener('click',async e=>{
@@ -360,6 +375,6 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
    }
   }catch(cause){error(cause);}
  });
- return {switchMarkup,limitsMarkup,settings,sync,passwordMarkup,syncPasswordField,batch,acceptDrop,jobActions,finish,manage};
+ return {switchMarkup,limitsMarkup,settings,sync,passwordMarkup,syncPasswordField,batch,acceptDrop,jobActions,finish,manage,quick};
 };
 })();

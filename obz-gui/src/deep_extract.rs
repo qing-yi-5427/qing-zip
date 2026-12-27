@@ -63,6 +63,7 @@ fn recycle_completed(
     guards: BTreeMap<PathBuf, ArchiveRecycleGuard>,
     codepage: Option<u32>,
     control: &JobControl,
+    mut recycle: impl FnMut(ArchiveRecycleGuard) -> Result<(), String>,
 ) -> Result<(Vec<String>, Vec<String>, Option<String>), String> {
     let confirm = engine.for_each_recyclable_root(|path, passwords| {
         let file = path.to_string_lossy();
@@ -103,7 +104,7 @@ fn recycle_completed(
     let mut retained = Vec::new();
     let mut warnings = Vec::new();
     for (path, guard) in guards {
-        match guard.recycle(|| Ok(())) {
+        match recycle(guard) {
             Ok(()) => recycled.push(path.to_string_lossy().into_owned()),
             Err(error) => {
                 warnings.push(format!("{}：{error}", path.display()));
@@ -122,6 +123,7 @@ pub fn execute(
     mut request: Request,
     recycle: bool,
     control: &JobControl,
+    use_book: bool,
 ) -> Result<OperationResponse, String> {
     if request.operation == "deep-extract" {
         if request.require_selection && request.options.selected.is_empty() {
@@ -196,6 +198,10 @@ pub fn execute(
         if !["error", "overwrite", "skip", "rename"].contains(&request.options.overwrite.as_str()) {
             return Err("同名文件处理方式无效".into());
         }
+        // A paused session can relinquish its original consent, never add it.
+        if !recycle || request.deep_skip || request.options.overwrite == "skip" {
+            state.recycle.take();
+        }
         if let Some(node) = request.deep_node {
             state.engine.resume_with_password_choice(
                 node,
@@ -207,7 +213,18 @@ pub fn execute(
         }
         state.engine.retry_publication(request.options.overwrite)?;
     }
-    let mut report = match state.engine.drive(control) {
+    let mut book_error = None;
+    let mut tried_book = false;
+    let mut report = match state.engine.drive_with_password_book(control, || {
+        if !use_book { return Vec::new(); }
+        match crate::password_book::saved() {
+            Ok(entries) => {
+                tried_book = !entries.is_empty();
+                entries.into_iter().map(|(_, password)| password).collect()
+            }
+            Err(error) => { book_error = Some(error); Vec::new() }
+        }
+    }) {
         Ok(report) => report,
         Err(error) => {
             let mut report = state.engine.report();
@@ -223,6 +240,16 @@ pub fn execute(
             report
         }
     };
+    for pending in &mut report.pending {
+        if obz_core::engine_password::password_error(&pending.reason) {
+            pending.reason = if tried_book {
+                "密码本中没有匹配的密码，请手动输入密码。若密码正确，请检查文件是否损坏。"
+            } else {
+                "此压缩包需要密码，请输入密码后继续。"
+            }.into();
+        }
+    }
+    if let Some(error) = book_error { report.summary.push_str(&format!(" {error}")); }
     let finished = report.finished;
     if !finished && state.engine.record_recovery(request.operation == "deep-extract").is_err() {
         report.summary.push_str(" 请保留恢复目录路径，本次未能登记恢复副本。");
@@ -245,7 +272,7 @@ pub fn execute(
         if let Some(recycle) = state.recycle.take() {
             match match recycle {
                 Ok(guards) if !report.partial && !cancelled => {
-                    recycle_completed(&state.engine, guards, state.codepage, control)
+                    recycle_completed(&state.engine, guards, state.codepage, control, |guard| guard.recycle(|| Ok(())))
                 }
                 Ok(_) => Err("任务未完整解压，原压缩包已保留".into()),
                 Err(error) => Err(error),
@@ -287,6 +314,7 @@ pub fn execute(
     }
     result["deep_session"] = Value::from(id);
     result["cancelled"] = control.cancelled.load(Ordering::SeqCst).into();
+    result["recycle_pending"] = matches!(&state.recycle, Some(Ok(_))).into();
     result["recycled_sources"] = recycled.len().into();
     result["recycled_originals"] = serde_json::to_value(recycled).map_err(|e| e.to_string())?;
     result["retained_originals"] = serde_json::to_value(retained).map_err(|e| e.to_string())?;
@@ -394,6 +422,69 @@ fn free_recovery_folder(value: &str) -> Option<String> {
 #[tauri::command]
 pub async fn suggest_recovery_folder(path: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || free_recovery_folder(&path)).await.ok().flatten()
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::*;
+    use obz_core::engine::deep_extract::Settings;
+    use std::fs;
+
+    #[test]
+    fn quick_recycling_only_hands_verified_roots_to_the_shell_after_publication() {
+        for (name, bytes, output, expected) in [
+            ("资料.rar", include_bytes!("../../obz-rs/tests/fixtures/deep/rar5-m3.rar").as_slice(), "bigtext_64k.bin", 65536),
+            ("sample.rar", include_bytes!("../../obz-rs/tests/fixtures/deep/rar15/compressed.rar").as_slice(), "payload.txt", 21),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let request = Request { inputs: vec![path.display().to_string()], ..Request::default() };
+            let guards = acquire_sources(&request).unwrap();
+            let settings = Settings {
+                dedicated_output: true,
+                recovery_directory: Some(temp.path().join("recovery").display().to_string()),
+                ..Default::default()
+            };
+            let mut session = Session::start(request.inputs.clone(), "", true, Default::default(), settings).unwrap();
+            assert!(recycle_completed(&session, guards, None, &JobControl::new(),
+                |_| panic!("unpublished results")).is_err());
+            let guards = acquire_sources(&request).unwrap();
+            let result = session.drive(&JobControl::new()).unwrap();
+            assert!(result.finished && !result.partial, "{}", result.summary);
+            let cancelled = JobControl::new();
+            cancelled.cancel();
+            assert!(recycle_completed(&session, guards, None, &cancelled,
+                |_| panic!("cancelled job")).is_err());
+            let guards = acquire_sources(&request).unwrap();
+            let control = JobControl::new();
+            let (recycled, retained, warning) = recycle_completed(&session, guards, None, &control, |guard| {
+                guard.unchanged()?;
+                assert_eq!(control.snapshot().phase, "recycling");
+                assert_eq!(fs::metadata(PathBuf::from(&result.outputs[0]).join(output)).unwrap().len(), expected);
+                // Exercise the handoff and failure receipt without touching the system bin.
+                Err("simulated unavailable recycle bin".into())
+            }).unwrap();
+            assert!(recycled.is_empty());
+            assert_eq!(retained, request.inputs);
+            assert!(warning.unwrap().contains("simulated"));
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            let guards = acquire_sources(&request).unwrap();
+            let recovered = temp.path().join("mock-bin");
+            let (recycled, retained, warning) = recycle_completed(
+                &session, guards, None, &JobControl::new(), |guard| {
+                    guard.unchanged()?;
+                    drop(guard);
+                    fs::rename(&path, &recovered).map_err(|error| error.to_string())
+                }
+            ).unwrap();
+            assert_eq!(recycled, request.inputs);
+            assert!(retained.is_empty() && warning.is_none());
+            assert!(!path.exists());
+            assert_eq!(fs::read(recovered).unwrap(), bytes);
+            assert_eq!(fs::metadata(PathBuf::from(&result.outputs[0]).join(output)).unwrap().len(), expected);
+        }
+    }
 }
 
 #[cfg(test)]

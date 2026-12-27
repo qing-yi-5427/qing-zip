@@ -12,6 +12,8 @@
 | 选取与线程 | [选择和批量写盘](../scripts/check-ordinary-selection.py) | 跳过、改名、替换只暂存应写文件，未选块损坏仍报错。指定 `--loops 3` 增加 64 MiB 样本及独立计时轮次 |
 | WebView 交互 | [日常使用](../scripts/check-daily-desktop.py)、[选区和布局](../scripts/check-reviewed-desktop.py) | 用 `--exe` 指定已打包程序、`--out` 指定回执目录。独立桌面验证搜索、改名、批量替换、编码、焦点和 780 × 620 布局。末项损坏时核对已保留的每个文件和重试范围 |
 | 深度解压、冲突与分卷 | [归档集成测试](../obz-rs/tests)、[深度解压说明](deep-extraction.md) | 首卷和嵌套归档、密码续接、同名文件选择、部分失败时的源与目标 |
+| 一键解压与密码本 | 关闭已有 qing-zip 窗口后执行 `python scripts/check-quick-extraction.py --exe <qing-zip.exe> --out <新目录>` | 用私有桌面、临时用户目录及测试密码本检查不同层密码、目录解锁、ZIP 文本预览、无匹配项续接、关闭后重启、同名目录和原包哈希。依赖 pywin32 与 Playwright。使用保留原包的启动参数，不改用户右键菜单。 |
+| 一键解压与回收站 | [Windows 回归的回收站验收](../scripts/check-hosted-recycle.py) | 仅在一次性 GitHub 托管 Windows 桌面注册测试入口。调用 Shell 菜单处理嵌套 ZIP，检查默认回收、还原哈希、切换保留及移除入口。 |
 | 桌面批量解压 | [真实窗口测试](../scripts/check-batch-extract-desktop.py)、[继续任务](../scripts/check-batch-resume-desktop.py) | 从界面启动、停止、继续，检查每项结果与目标目录 |
 | Windows Explorer | [组件与调用说明](../qing-shell/README.md) | 原生菜单转交、选择范围、注册和注销的适用条件 |
 | 大文件 ZIP64 | [读取成员](../scripts/zip64/member.py)、[选择靠后的成员](../scripts/zip64/offset.py)、[创建和追加](../scripts/zip64/writer.py) | 需要时显式运行，生成样本、核对完整文件内容，临时卷至少预留 24 GiB |
