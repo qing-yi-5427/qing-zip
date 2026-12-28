@@ -61,9 +61,21 @@ fn compare(body: &[u8], current: &str) -> Result<UpdateInfo, CheckError> {
         return Err(InvalidResponse);
     }
     let release: Release = serde_json::from_slice(body).map_err(|_| InvalidResponse)?;
-    let tag = release.tag_name.strip_prefix('v').ok_or(InvalidResponse)?;
+    if release.draft || release.prerelease {
+        return Err(InvalidResponse);
+    }
+    compare_tag(
+        &release.tag_name,
+        current,
+        release.body.as_deref().unwrap_or_default(),
+    )
+}
+
+fn compare_tag(tag: &str, current: &str, notes: &str) -> Result<UpdateInfo, CheckError> {
+    use CheckError::InvalidResponse;
+    let tag = tag.strip_prefix('v').ok_or(InvalidResponse)?;
     let version = Version::parse(tag).map_err(|_| InvalidResponse)?;
-    if release.draft || release.prerelease || !version.pre.is_empty() || !version.build.is_empty() {
+    if !version.pre.is_empty() || !version.build.is_empty() {
         return Err(InvalidResponse);
     }
     let installed = Version::parse(current).map_err(|_| InvalidResponse)?;
@@ -72,7 +84,7 @@ fn compare(body: &[u8], current: &str) -> Result<UpdateInfo, CheckError> {
         std::cmp::Ordering::Equal => State::Current,
         std::cmp::Ordering::Less => State::Ahead,
     };
-    let mut text = release.body.as_deref().unwrap_or_default().trim().chars();
+    let mut text = notes.trim().chars();
     let mut notes: String = text.by_ref().take(NOTES_LIMIT).collect();
     if text.next().is_some() {
         notes.push('…');
@@ -83,6 +95,35 @@ fn compare(body: &[u8], current: &str) -> Result<UpdateInfo, CheckError> {
         state,
         notes,
     })
+}
+
+// The public /releases/latest endpoint identifies the current release even
+// when a shared network has exhausted the anonymous API quota. Inspect only
+// its tag. Never visit or hand the returned Location to a browser.
+fn page_version(location: &str, current: &str) -> Result<UpdateInfo, CheckError> {
+    let tag = location
+        .strip_prefix("https://github.com/qing-yi-5427/qing-zip/releases/tag/")
+        .ok_or(CheckError::InvalidResponse)?;
+    compare_tag(tag, current, "")
+}
+
+fn resolve(
+    page: Result<UpdateInfo, CheckError>,
+    api: impl FnOnce() -> Result<UpdateInfo, CheckError>,
+) -> Result<UpdateInfo, CheckError> {
+    let Ok(mut info) = page else {
+        // A proxy may reject HEAD. Only the fixed API endpoint is tried.
+        return api();
+    };
+    if info.state == State::Update {
+        // The two endpoints can refresh at different times during a release.
+        if let Ok(details) = api() {
+            if details.latest == info.latest {
+                info.notes = details.notes;
+            }
+        }
+    }
+    Ok(info)
 }
 
 struct Handle(*mut c_void);
@@ -123,8 +164,25 @@ fn validate_status(status: u32) -> Result<(), CheckError> {
     }
 }
 
-fn fetch() -> Result<Vec<u8>, CheckError> {
-    let start = Instant::now();
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    Page,
+    Api,
+}
+
+fn fetch(source: Source, current: &str, start: Instant) -> Result<UpdateInfo, CheckError> {
+    let (host, method, path) = match source {
+        Source::Page => (
+            w!("github.com"),
+            w!("HEAD"),
+            w!("/qing-yi-5427/qing-zip/releases/latest"),
+        ),
+        Source::Api => (
+            w!("api.github.com"),
+            w!("GET"),
+            w!("/repos/qing-yi-5427/qing-zip/releases/latest"),
+        ),
+    };
     // Synchronous on a blocking thread. No WebView network permission, access
     // token, cookies, automatic authentication, or server-directed redirects.
     unsafe {
@@ -136,11 +194,11 @@ fn fetch() -> Result<Vec<u8>, CheckError> {
             0,
         ))?;
         WinHttpSetTimeouts(session.0, 3000, 4000, 4000, 5000).map_err(network_error)?;
-        let server = Handle::new(WinHttpConnect(session.0, w!("api.github.com"), 443, 0))?;
+        let server = Handle::new(WinHttpConnect(session.0, host, 443, 0))?;
         let request = Handle::new(WinHttpOpenRequest(
             server.0,
-            w!("GET"),
-            w!("/repos/qing-yi-5427/qing-zip/releases/latest"),
+            method,
+            path,
             PCWSTR::null(),
             PCWSTR::null(),
             null(),
@@ -167,6 +225,28 @@ fn fetch() -> Result<Vec<u8>, CheckError> {
             null_mut(),
         )
         .map_err(network_error)?;
+        if source == Source::Page {
+            if status != 302 {
+                validate_status(status)?;
+                return Err(CheckError::InvalidResponse);
+            }
+            let mut location = [0u16; 512];
+            let mut bytes = std::mem::size_of_val(&location) as u32;
+            WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_LOCATION,
+                PCWSTR::null(),
+                Some(location.as_mut_ptr().cast()),
+                &mut bytes,
+                null_mut(),
+            )
+            .map_err(|_| CheckError::InvalidResponse)?;
+            let value = location
+                .get(..bytes as usize / 2)
+                .ok_or(CheckError::InvalidResponse)?;
+            let url = String::from_utf16(value).map_err(|_| CheckError::InvalidResponse)?;
+            return page_version(&url, current);
+        }
         validate_status(status)?;
         let mut data = Vec::new();
         let mut block = [0u8; 8192];
@@ -183,7 +263,7 @@ fn fetch() -> Result<Vec<u8>, CheckError> {
             )
             .map_err(network_error)?;
             if count == 0 {
-                return Ok(data);
+                return compare(&data, current);
             }
             if data.len() + count as usize > LIMIT {
                 return Err(CheckError::InvalidResponse);
@@ -197,7 +277,14 @@ fn fetch() -> Result<Vec<u8>, CheckError> {
 pub(crate) async fn check_for_updates() -> Result<UpdateInfo, CheckError> {
     tauri::async_runtime::spawn_blocking(|| {
         let _guard = CHECK.try_lock().map_err(|_| CheckError::Busy)?;
-        compare(&fetch()?, env!("CARGO_PKG_VERSION"))
+        let current = env!("CARGO_PKG_VERSION");
+        let start = Instant::now();
+        resolve(fetch(Source::Page, current, start), || {
+            if start.elapsed() > Duration::from_secs(8) {
+                return Err(CheckError::Timeout);
+            }
+            fetch(Source::Api, current, start)
+        })
     })
     .await
     .map_err(|_| CheckError::Unavailable)?
@@ -238,6 +325,56 @@ mod tests {
     fn fixture(tag: &str) -> serde_json::Value {
         serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,
             "html_url":"https://example.invalid/", "body":"升级说明"})
+    }
+
+    #[test]
+    fn public_page_preserves_the_result_without_using_an_api_quota_for_current_builds() {
+        let url = "https://github.com/qing-yi-5427/qing-zip/releases/tag/v0.18.0";
+        for current in ["0.18.0", "0.19.0"] {
+            let info = resolve(page_version(url, current), || panic!("unneeded API call")).unwrap();
+            assert_eq!(info.latest, "0.18.0");
+        }
+        for error in [
+            CheckError::RateLimit,
+            CheckError::Network,
+            CheckError::Timeout,
+        ] {
+            let info = resolve(page_version(url, "0.17.0"), || Err(error)).unwrap();
+            assert_eq!(info.state, State::Update);
+            assert_eq!(info.latest, "0.18.0");
+            assert!(info.notes.is_empty());
+        }
+    }
+
+    #[test]
+    fn only_our_canonical_tag_is_parsed_and_release_notes_must_match() {
+        let url = "https://github.com/qing-yi-5427/qing-zip/releases/tag/v0.18.0";
+        for wrong in [
+            url.replace("github.com", "github.com.example.org"),
+            url.replace("https:", "http:"),
+            url.replace("qing-zip", "other-project"),
+            format!("{url}?next=example"),
+            format!("{url}/file"),
+            format!("{url}-rc.1"),
+        ] {
+            assert_eq!(
+                page_version(&wrong, "0.17.0").unwrap_err(),
+                CheckError::InvalidResponse
+            );
+        }
+        let api = || compare(fixture("v0.18.0").to_string().as_bytes(), "0.17.0");
+        let current = || page_version(url, "0.17.0");
+        assert_eq!(resolve(current(), api).unwrap().notes, "升级说明");
+        assert_eq!(
+            resolve(Err(CheckError::Network), api).unwrap().notes,
+            "升级说明"
+        );
+        let stale = || compare(fixture("v0.17.0").to_string().as_bytes(), "0.17.0");
+        assert!(resolve(current(), stale).unwrap().notes.is_empty());
+        assert_eq!(
+            resolve(Err(CheckError::Network), || Err(CheckError::RateLimit)).unwrap_err(),
+            CheckError::RateLimit
+        );
     }
 
     #[test]

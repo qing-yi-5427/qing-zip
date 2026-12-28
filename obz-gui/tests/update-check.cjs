@@ -59,6 +59,9 @@ test('a failed lookup can be retried, current and locally newer builds never off
   assert.equal(ui['oa-update-status']['aria-busy'],'false');
   assert.ok(notice(null,type).failed);
  }
+ const limited=notice({state:'update',current:'0.17.0',latest:'0.18.0',notes:''});
+ assert.equal(limited.available,true);
+ assert.match(limited.detail,/发布页查看更新说明/);
  for(const state of ['current','ahead']){
   const pending=show(true);
   calls.at(-1).resolve({state,latest:state==='ahead'?'0.17.0':'0.18.0'});

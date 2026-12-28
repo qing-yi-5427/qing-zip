@@ -4822,7 +4822,7 @@ function updateNotice(info,problem){
  // Release notes are untrusted text. Never render embedded HTML, links or images.
  const notes=(info.notes||'').replace(/^#{1,6} +/gm,'').replace(/\*\*|`/g,'')
   .replace(/!?\[([^\]\r\n]{1,256})\]\([^\r\n)]{1,1024}\)/g,'$1').replace(/^- /gm,'• ').trim();
- return {heading:'发现新版本 '+latest,detail:'前往发布页选择安装版或便携版。',notes,available:true};
+ return {heading:'发现新版本 '+latest,detail:notes?'前往发布页选择安装版或便携版。':'请到发布页查看更新说明，选择安装版或便携版。',notes,available:true};
 }
 async function showUpdateDialog(check){
  dialog(check?'检查更新':'关于 qing-zip',`
