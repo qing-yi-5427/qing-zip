@@ -1360,7 +1360,7 @@ root.addEventListener('change',async({target})=>{
  catch(e){applyQuickSettings({enabled:s.quickMenu,keep_initial:s.keepInitial});error(e);}
 });
 function settings(){
- return `<div class="qa-heading oa-settings-heading"><h1>设置</h1><span class="qa-sub" id="oa-version">qing-zip ${esc(appVersion||'…')}</span></div>
+ return `<div class="qa-heading oa-settings-heading"><h1>设置</h1><div class="qa-actions oa-version-actions"><span class="qa-sub" id="oa-version">qing-zip ${esc(appVersion||'…')}</span>${btn('检查更新','check-updates','quiet')}</div></div>
  <nav class="oa-setting-jumps" aria-label="设置分区">
   ${btn('外观','jump-appearance','quiet')}${btn('解压','jump-extract','quiet')}${btn('关联与右键','jump-shell','quiet')}${btn('隐私','jump-privacy','quiet')}
  </nav>
@@ -4320,7 +4320,7 @@ const backgroundActions=new Set(['startextract','extract-original','extract-dest
  'canceljob','task-toggle','task-details','task-dismiss','close','keep-running','cancel-exit','find','copy-path','root','up',
  'clear-archive-search','search-whole-archive','locate-archive-result','columns-scroll',
  'toggle-tree','toggle-flat','details','icons','reverse-sort','select-all','invert','select-mask','unselect-mask','select-type','unselect-type',
- 'menu','app-menu','more-menu','shell-clear','files-home','reveal','reveal-output','about','help','open','open-path','browse-open','open-submit','preview-selected']);
+ 'menu','app-menu','more-menu','shell-clear','files-home','reveal','reveal-output','about','check-updates','update-release','update-website','help','open','open-path','browse-open','open-submit','preview-selected']);
 action=async a=>{
  if(s.multiVolume&&['save-as','recycle-archive','extract-recycle','comment'].includes(a)){
   toast('请在资源管理器中核对整套分卷。');return;
@@ -4389,7 +4389,10 @@ case'recycle-confirm':{
  if(s.archive===path)await action('close-archive');
  return;
 }
-case'copy-path':await navigator.clipboard.writeText([...s.selected].map(n=>s.archive+' / '+n).join('\n')||s.archive);toast('已复制路径');return;case'paste-files':{const paths=await invoke('clipboard_paths',{paths:null});if(!paths.length)throw Error('剪贴板中没有文件。');showAddForm(paths);}return;case'copy-files':await copySelectedFiles();return;case'password-book':openPasswordBook();return;case'password-book-back':navigate(passwordBookOrigin);return;case'shell-open-entry':showTool('shell-enable','“使用 qing-zip 打开”右键入口',{origin:'settings'});return;case'archive-maintenance':showArchiveMaintenance();return;case'archive-repair':case'archive-checksum':case'archive-preview':await startArchiveTool(a);return;case'open-repair':startFailedZipRepair();return;case'repair-tool':showTool('repair','修复 ZIP 压缩包');return;case'recover-tool':showTool('recover','密码恢复',{origin:'tools'});return;case'checksum-tool':showTool('checksum','文件校验值');return;case'about':dialog('关于 qing-zip',`<p>qing-zip ${esc(appVersion)}</p><p class="qa-sub">本地压缩与解压工具。第三方组件许可随程序附带。</p>`,btn('关闭','close'));return;case'help':dialog('使用说明','<p>打开压缩包后，单击选择条目，双击进入文件夹或查看文件。Ctrl / Shift 可多选。</p><p>方向键移动，Shift+方向键连续选择，空格勾选，回车打开，Shift+F10 打开右键菜单。</p><p>Ctrl+N 新建，Ctrl+E 解压，Ctrl+T 测试，F2 重命名，Del 删除包内条目。</p><p>Ctrl+Tab 切换标签，Ctrl+Shift+Tab 反向切换，Ctrl+W 关闭当前标签，Ctrl+R 刷新当前标签。标签右键可关闭其他或全部。</p><p>文本双击只读预览；图片双击用系统默认看图程序打开原图。大图标模式可用 Ctrl+滚轮调整尺寸。</p><p>在主菜单的“工具箱”中可修复 ZIP、批量处理或找回编辑副本。</p>',btn('关闭','close'));return;}return baseAction(a);};
+case'copy-path':await navigator.clipboard.writeText([...s.selected].map(n=>s.archive+' / '+n).join('\n')||s.archive);toast('已复制路径');return;case'paste-files':{const paths=await invoke('clipboard_paths',{paths:null});if(!paths.length)throw Error('剪贴板中没有文件。');showAddForm(paths);}return;case'copy-files':await copySelectedFiles();return;case'password-book':openPasswordBook();return;case'password-book-back':navigate(passwordBookOrigin);return;case'shell-open-entry':showTool('shell-enable','“使用 qing-zip 打开”右键入口',{origin:'settings'});return;case'archive-maintenance':showArchiveMaintenance();return;case'archive-repair':case'archive-checksum':case'archive-preview':await startArchiveTool(a);return;case'open-repair':startFailedZipRepair();return;case'repair-tool':showTool('repair','修复 ZIP 压缩包');return;case'recover-tool':showTool('recover','密码恢复',{origin:'tools'});return;case'checksum-tool':showTool('checksum','文件校验值');return;case'about':return showUpdateDialog(false);
+case'check-updates':return showUpdateDialog(true);
+case'update-release':case'update-website':return invoke('open_update_page',{page:a==='update-release'?'releases':'website'});
+case'help':dialog('使用说明','<p>打开压缩包后，单击选择条目，双击进入文件夹或查看文件。Ctrl / Shift 可多选。</p><p>方向键移动，Shift+方向键连续选择，空格勾选，回车打开，Shift+F10 打开右键菜单。</p><p>Ctrl+N 新建，Ctrl+E 解压，Ctrl+T 测试，F2 重命名，Del 删除包内条目。</p><p>Ctrl+Tab 切换标签，Ctrl+Shift+Tab 反向切换，Ctrl+W 关闭当前标签，Ctrl+R 刷新当前标签。标签右键可关闭其他或全部。</p><p>文本双击只读预览；图片双击用系统默认看图程序打开原图。大图标模式可用 Ctrl+滚轮调整尺寸。</p><p>在主菜单的“工具箱”中可修复 ZIP、批量处理或找回编辑副本。</p>',btn('关闭','close'));return;}return baseAction(a);};
 root.addEventListener('dblclick',e=>{if(e.target.closest('input'))return;const row=e.target.closest('[data-row]');if(row)entry(row.dataset.row).catch(error);});
 let lastSelectShift=false,dragCandidate=null,dragBusy=false,suppressRowClick=false;
 root.addEventListener('mousedown',e=>{if(e.target.closest('[data-row]')&&!e.target.closest('input'))e.preventDefault();});
@@ -4800,6 +4803,67 @@ root.addEventListener('keydown',event=>{
   event.preventDefault();input.value='';filterTools(input);
  }
 });
+let pendingUpdateCheck=null;
+function updateNotice(info,problem){
+ if(!info){
+  const reason={
+   busy:'正在检查更新，请稍后重试。',
+   network:'连接不到 GitHub，请检查网络或前往官网查看。',
+   timeout:'连接 GitHub 超时，请稍后重试或前往官网查看。',
+   rate_limit:'GitHub 暂时限制了访问，请稍后重试或前往官网查看。',
+   unavailable:'GitHub 暂时无法提供正式版信息，请稍后重试。'
+  }[problem];
+  return {heading:'暂时无法检查更新',detail:reason||'未能确认最新正式版，请稍后重试或前往官网查看。',failed:true};
+ }
+ const {state,latest}=info;
+ if(state==='ahead')return {heading:'当前版本较新',detail:'最新公开的正式版是 '+latest+'，无需降级。'};
+ if(state==='current')return {heading:'已是最新正式版',detail:'当前版本 '+latest+' 与 GitHub 正式版一致。'};
+ if(state!=='update')return updateNotice(null,'invalid_response');
+ // Release notes are untrusted text. Never render embedded HTML, links or images.
+ const notes=(info.notes||'').replace(/^#{1,6} +/gm,'').replace(/\*\*|`/g,'')
+  .replace(/!?\[([^\]\r\n]{1,256})\]\([^\r\n)]{1,1024}\)/g,'$1').replace(/^- /gm,'• ').trim();
+ return {heading:'发现新版本 '+latest,detail:'前往发布页选择安装版或便携版。',notes,available:true};
+}
+async function showUpdateDialog(check){
+ dialog(check?'检查更新':'关于 qing-zip',`
+  <div class="oa-update-brand"><img src="app-icon.png" width="50" height="50" alt="">
+   <div><strong>qing-zip</strong><div class="qa-sub">当前版本 <span id="oa-version-current">${esc(appVersion||'…')}</span></div></div>
+  </div>
+  <div id="oa-update-status" role="status" aria-live="polite" aria-atomic="true" aria-busy="${check}">
+   <strong>${check?'正在检查更新…':'本地压缩与解压工具'}</strong>
+   <div class="qa-sub">${check?'正在获取 GitHub 正式版信息。':'第三方组件许可随程序附带。'}</div>
+  </div>
+  <section id="oa-update-notes" aria-label="更新说明" hidden><h3>更新说明</h3><div tabindex="0"></div></section>
+  <p class="qa-sub oa-update-privacy">仅在手动检查时连接 GitHub，不会自动下载或安装。</p>`,
+  btn('访问官网','update-website','quiet')+
+  `<button id="oa-update-check" type="button" class="qa-button primary" data-action="check-updates" ${check?'disabled':''}>${check?'检查中…':'检查更新'}</button>
+   <button type="button" class="qa-button primary" data-action="update-release" id="oa-update-release" hidden>前往下载</button>`,
+  'oa-update-dialog');
+ const button=$('oa-update-check');
+ if(!check){button.focus();return;}
+ let notice,info;
+ try{
+  // Closing and immediately reopening must not trigger a second request.
+  pendingUpdateCheck??=invoke('check_for_updates').finally(()=>{pendingUpdateCheck=null;});
+  info=await pendingUpdateCheck;
+  notice=updateNotice(info);
+ }catch(problem){notice=updateNotice(null,String(problem));}
+ if(!button.isConnected)return;
+ if(info?.current)$('oa-version-current').textContent=info.current;
+ const status=$('oa-update-status');
+ status.firstElementChild.textContent=notice.heading;
+ status.lastElementChild.textContent=notice.detail;
+ status.setAttribute('aria-busy','false');
+ if(notice.notes){
+  const notes=$('oa-update-notes');
+  notes.lastElementChild.textContent=notice.notes;
+  notes.hidden=false;
+ }
+ button.textContent=notice.failed?'重试':'重新检查';
+ button.disabled=false;
+ button.classList.toggle('primary',!notice.available);
+ $('oa-update-release').hidden=!notice.available;
+}
 function changedAssociations(){
  return (associationEntries||[]).filter(entry=>entry.registered!==associationSelection.has(entry.extension));
 }

@@ -696,6 +696,17 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 }
 
 #qing-archive .oa-settings-heading { align-items: center; }
+#qing-archive .oa-version-actions { align-items:center; margin:0; }
+#qing-archive .oa-update-dialog { display:flex; flex-direction:column; width:474px; overflow:hidden; }
+#qing-archive .oa-update-dialog .qa-dialog-footer { flex:none; flex-wrap:wrap; }
+#qing-archive .oa-update-dialog [data-action=update-website] { margin-inline-end:auto; }
+#qing-archive .oa-update-brand { display:flex; gap:14px; align-items:center; margin:0 0 16px; }
+#qing-archive .oa-update-brand strong { font-size:19px; }
+#oa-update-status { padding:14px 16px; background:var(--qa-soft); border:1px solid var(--qa-line); border-radius:12px; }
+#oa-update-status .qa-sub, #qing-archive .oa-update-brand .qa-sub { margin-top:4px; }
+#oa-update-notes h3 { font-size:var(--qa-font-control); margin:14px 0 6px; }
+#oa-update-notes>div { max-height:24vh; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.65; padding-right:5px; user-select:text; }
+#qing-archive .oa-update-privacy { margin:12px 0 0; }
 #qing-archive .oa-privacy-options [data-book-preference-status]:empty,
 #qing-archive .oa-privacy-options:not(:has([data-book-automatic]:checked)) #oa-save-scope { display: none; }
 #qing-archive .oa-privacy-options #oa-save-scope { margin: 0 0 10px; }

@@ -2944,6 +2944,7 @@ dependencies = [
  "image",
  "obz-rs",
  "rfd",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

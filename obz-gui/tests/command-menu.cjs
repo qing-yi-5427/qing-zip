@@ -19,13 +19,13 @@ test('empty start, hidden archive and open archive expose different direct comma
   assert.equal(item(archive,'main',action).action,action);
  }
  assert.ok(!item(archive,'view','close-archive'));
- assert.deepEqual(keys({},'help'),['help','about']);
+ assert.deepEqual(keys({},'help'),['help','check-updates','about']);
  assert.ok(keys({},'tools').includes('external-copies'),'retained documents can be recovered before opening any archive');
 });
 
 test('every previous command is reachable without a duplicate path or empty section',()=>{
  const expected=`about add archive-properties batch checksum-tool close-all-tabs close-archive codepage columns
- comment compress copy-files copy-path delete details exit external-copies external-edit external-sessions extract
+ check-updates comment compress copy-files copy-path delete details exit external-copies external-edit external-sessions extract
  extract-recycle find help icons invert open open-as-archive open-path password-book paste-files preview-selected
  profiles properties recent-menu recover-tool recovery-rar-tool recycle-archive refresh-archive rename repair-tool reveal save-as
  save-nested select-all select-mask select-type settings shell-settings test toggle-flat toggle-status toggle-tree tools-home

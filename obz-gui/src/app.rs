@@ -20,6 +20,7 @@ mod instance;
 mod startup_listing;
 mod appearance;
 mod window_snap;
+mod updates;
 use serde::Serialize;
 
 #[tauri::command]
@@ -358,7 +359,8 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![browse_local, probe_local_directory, plan_compression_outputs, local_streams,
+        .invoke_handler(tauri::generate_handler![updates::check_for_updates, updates::open_update_page,
+            browse_local, probe_local_directory, plan_compression_outputs, local_streams,
             preview_extract_conflicts, preview_sync_deletions, project_extraction, preview_archive_names,
             password_book::password_book_list, password_book::password_book_get, password_book::password_book_save, password_book::password_book_delete,
             associations::quick_menu::quick_extraction_settings, associations::quick_menu::set_quick_extraction,

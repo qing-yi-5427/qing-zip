@@ -75,7 +75,7 @@ function commands(ctx,group='main'){
    [command('external-sessions','外部编辑会话…'),command('external-copies','保留的编辑副本…')],
    [command('tools-home','查看全部工具')]
   );
-  case 'help':return [command('help','使用说明'),command('about','关于 qing-zip','F1')];
+  case 'help':return [command('help','使用说明'),command('check-updates','检查更新'),command('about','关于 qing-zip','F1')];
  }
  if(!browsing)return [];
  switch(group){

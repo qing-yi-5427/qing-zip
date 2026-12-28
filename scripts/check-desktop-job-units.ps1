@@ -22,7 +22,7 @@ try {
     }
     $filters = @('associations::quick_menu::tests', 'associations::folder_menu::tests',
                  'associations::open_with::tests', 'associations::file_menu::tests',
-                 'jobs::slots::tests', 'verification::tests', 'password_book::tests',
+                 'jobs::slots::tests', 'verification::tests', 'password_book::tests', 'updates::tests',
                  'mixed_compression_preserves_both_orders',
                  'shell_extraction_queue_retains_mode_destination_and_deduplicates')
     $runner = Join-Path $stage.FullName 'obz-gui.exe'
