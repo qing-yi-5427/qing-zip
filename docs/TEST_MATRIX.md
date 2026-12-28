@@ -15,6 +15,7 @@
 | 一键解压与密码本 | 关闭已有 qing-zip 窗口后执行 `python scripts/check-quick-extraction.py --exe <qing-zip.exe> --out <新目录>` | 用私有桌面、临时用户目录及测试密码本检查不同层密码、目录解锁、ZIP 文本预览、无匹配项续接、关闭后重启、同名目录和原包哈希。依赖 pywin32 与 Playwright。使用保留原包的启动参数，不改用户右键菜单。 |
 | 一键解压与回收站 | [Windows 回归的回收站验收](../scripts/check-hosted-recycle.py) | 仅在一次性 GitHub 托管 Windows 桌面注册测试入口。调用 Shell 菜单处理嵌套 ZIP，检查默认回收、还原哈希、切换保留及移除入口。 |
 | 桌面批量解压 | [真实窗口测试](../scripts/check-batch-extract-desktop.py)、[继续任务](../scripts/check-batch-resume-desktop.py) | 从界面启动、停止、继续，检查每项结果与目标目录 |
+| 桌面任务与系统入口 | `./scripts/check-desktop-job-units.ps1` | 按 Cargo 输出将测试程序与两个助手放进同一临时目录，覆盖任务互斥、分卷 7z 与 ZIP 校验复用、密码本和右键入口。完成后清理临时文件。 |
 | 标签页并行解压 | `python scripts/check-parallel-extraction.py --exe <qing-zip.exe> --out <新目录>` | 关闭已有窗口后，在私有桌面用两个独立任务的后台状态证明时间重叠。检查新标签、取消其中一个、重叠目标改选、原包哈希与所有输出文件内容。依赖 pywin32 和 Playwright。 |
 | 多选压缩与打开方式 | [Windows 回归](../.github/workflows/windows-ci.yml) 和 [安装升级验收](../.github/workflows/nsis-upgrade-acceptance.yml) 调用[系统入口测试](../scripts/check-hosted-explorer.py) | 仅在一次性 GitHub 托管 x64 Windows 运行。枚举系统推荐应用，调用文件、目录和两种混选顺序的真实 Shell 命令，在测试接收窗口核对转发分组及路径。检查默认应用和注销结果。 |
 | Windows Explorer | [组件与调用说明](../qing-shell/README.md) | 原生菜单转交、选择范围、注册和注销的适用条件 |

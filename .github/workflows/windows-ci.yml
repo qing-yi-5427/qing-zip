@@ -246,11 +246,7 @@ jobs:
         run: |
           cargo test --locked --manifest-path obz-rs/Cargo.toml --lib -- engine::verification_lease::tests::idle_eviction_preserves_active_decode_and_explicit_revoke_still_cancels --exact
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # These GUI lease tests run real selected ZIP and split 7z jobs.
-          cargo build --locked --manifest-path obz-rs/Cargo.toml --target-dir obz-gui/target --bins
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui -- associations::quick_menu::tests associations::folder_menu::tests associations::open_with::tests associations::file_menu::tests jobs::slots::tests verification::tests password_book::tests mixed_compression_preserves_both_orders shell_extraction_queue_retains_mode_destination_and_deduplicates --test-threads=1
-          exit $LASTEXITCODE
+          ./scripts/check-desktop-job-units.ps1
       - name: Build hardened desktop and portable package
         shell: pwsh
         run: |
