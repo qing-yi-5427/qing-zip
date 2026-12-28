@@ -1,9 +1,10 @@
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "Sections.nsh"
 !include "x64.nsh"
 !ifndef VERSION
-!define VERSION "0.17.0"
+!define VERSION "0.18.0"
 !endif
 !ifndef STAGING
 !define STAGING "..\dist\qing-zip-${VERSION}-portable"
@@ -65,6 +66,7 @@ Function .onInit
 !endif
  SetShellVarContext current
  SetRegView 64
+ Call SetCompressionDefault
 FunctionEnd
 Function un.onInit
  SetShellVarContext current
@@ -110,6 +112,18 @@ Section "qing-zip（必需）" Main
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  CreateDirectory "$SMPROGRAMS\${PRODUCT_KEY}"
  !insertmacro InstallShortcut start "$INSTDIR\qing-zip.exe"
+ ; Offer supported file types in Open With. Never choose a Windows default.
+ nsExec::ExecToLog '$\"$INSTDIR\qing-zip.exe$\" --install-open-with'
+ Pop $0
+ ${If} $0 != 0
+  DetailPrint "未能注册 Windows 打开方式，可在程序的文件关联设置中重试。"
+ ${EndIf}
+ ; Upgrade only an existing single-folder verb belonging to this copy.
+ nsExec::ExecToLog '$\"$INSTDIR\qing-zip.exe$\" --upgrade-folder-menu'
+ Pop $0
+ ${If} $0 != 0
+  DetailPrint "原有文件夹压缩入口未能更新。"
+ ${EndIf}
  !insertmacro InstallShortcut uninstall "$INSTDIR\Uninstall.exe"
  WriteRegStr HKCU "Software\${PRODUCT_KEY}\Installer" "InstallDir" "$INSTDIR"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_KEY}" "DisplayName" "${PRODUCT_LABEL}"
@@ -125,6 +139,25 @@ SectionEnd
 Section /o "桌面快捷方式" Desktop
  !insertmacro InstallShortcut desktop "$INSTDIR\qing-zip.exe"
 SectionEnd
+Section /o "启用右键压缩（多选文件和文件夹）" Compress
+ nsExec::ExecToLog '$\"$INSTDIR\qing-zip.exe$\" --register-compression-menus'
+ Pop $0
+ ${If} $0 != 0
+  DetailPrint "未能启用全部右键压缩入口，可在程序设置中重试。"
+ ${EndIf}
+SectionEnd
+Function SetCompressionDefault
+ ; An upgrade must not re-enable a verb the user switched off.
+ ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_KEY}" "DisplayVersion"
+ ReadRegStr $1 HKCU "Software\Classes\*\shell\qing-zip-compress-files" "QingZipExecutable"
+ ReadRegStr $2 HKCU "Software\Classes\Directory\shell\qing-zip-compress\command" ""
+ ${If} $0 == ""
+ ${AndIf} $1 == ""
+ ${AndIf} $2 == ""
+  !insertmacro SelectSection ${Compress}
+ ${EndIf}
+ ClearErrors
+FunctionEnd
 Section /o "资源管理器右键入口（打开和一键解压）" Shell
  nsExec::ExecToLog '$\"$INSTDIR\obz.exe$\" shell-enable $\"$INSTDIR\qing-zip.exe$\"'
  Pop $0
@@ -205,7 +238,13 @@ Section "Uninstall"
  ${EndIf}
  ReadRegStr $0 HKCU "Software\Classes\Directory\shell\qing-zip-compress\command" ""
  ${If} $0 == '$\"$INSTDIR\qing-zip.exe$\" --compress-folder $\"%1$\"'
-  DeleteRegKey HKCU "Software\Classes\Directory\shell\qing-zip-compress"
+  nsExec::ExecToStack '$\"$INSTDIR\qing-zip.exe$\" --unregister-folder-menu'
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+   Push "[optional-folder-menu] 文件夹压缩入口无法清理，继续卸载。($0) $1"
+   Call un.LogIssue
+  ${EndIf}
  ${EndIf}
  ${If} ${FileExists} "$INSTDIR\qing-zip.exe"
   nsExec::ExecToStack '$\"$INSTDIR\qing-zip.exe$\" --uninstall-owned-shortcuts'

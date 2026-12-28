@@ -61,7 +61,7 @@ pub(crate) fn try_saved<T>(
     if entries.is_empty() {
         return Err(first);
     }
-    crate::verification::revoke();
+    crate::verification::revoke_idle();
     retry.options.verification_reuse = None;
     retry.options.verification_capture = None;
     // The password-free directory read already failed. Avoid repeating

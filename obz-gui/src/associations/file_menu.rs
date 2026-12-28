@@ -15,6 +15,8 @@ pub(super) fn enabled_for(reg: &Registry, exe: &str) -> Result<bool, String> {
     for (key, name, value) in [
         (CLASS.to_owned(), OWNER_VALUE, exe.to_owned()),
         (VERB.to_owned(), OWNER_VALUE, exe.to_owned()),
+        (VERB.to_owned(), "MultiSelectModel", "Player".to_owned()),
+        (VERB.to_owned(), "MUIVerb", "用 qing-zip 压缩…".to_owned()),
         (format!(r"{CLASS}\LocalServer32"), "", server_command(exe)?),
         (format!(r"{VERB}\command"), "DelegateExecute", CLSID.to_owned()),
     ] {
@@ -150,7 +152,9 @@ fn update_in(tx: Transaction<'_>, exe: &str, enable: bool, fail_after: Option<us
             Some(key) => query_value(&key, &wide(name)?)?,
             None => None,
         };
-        if value.is_some() && value != Some(string_value(&before)) {
+        let legacy_single = enable && previous.as_deref() == Some(exe) &&
+            name == "MultiSelectModel" && value == Some(string_value("Single"));
+        if value.is_some() && value != Some(string_value(&before)) && !legacy_single {
             if enable { return Err("已有其他程序或用户修改过此右键入口".into()); }
             continue;
         }
@@ -221,6 +225,10 @@ mod tests {
             }
         }
         update_in(view(), installed, true, None).unwrap();
+        reg.write(VERB, "MultiSelectModel", Some(&string_value("Single"))).unwrap();
+        assert!(!enabled_for(reg, installed).unwrap());
+        update_in(view(), installed, true, None).unwrap();
+        assert!(enabled_for(reg, installed).unwrap());
         for index in 0..4 {
             assert!(update_in(view(), portable, true, Some(index)).is_err());
             assert!(enabled_for(reg, installed).unwrap());

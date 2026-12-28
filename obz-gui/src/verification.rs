@@ -8,14 +8,18 @@ static REGISTRY: OnceLock<Mutex<Registry>>=OnceLock::new();
 fn registry()->&'static Mutex<Registry>{REGISTRY.get_or_init(Default::default)}
 pub(crate) struct Pending { generation:u128, capture:Capture, previous:Option<Arc<VerifiedArchive>> }
 pub(crate) fn prepare(request:&mut Request,recycle:bool)->Option<Pending>{
-    // Listing is the UI's non-mutating refresh. Full metadata is still compared
-    // again before reuse; every other non-extract request revokes before work.
-    if request.options.password.is_some() || request.options.codepage.is_some() || request.password_id.is_some() || request.options.threads.is_some() {
+    // A mutation still revokes every outstanding reader. Listings and
+    // independent extractions can coexist with another tab's active reader.
+    if !matches!(request.operation.as_str(), "list" | "extract" | "deep-extract") {
         revoke();
         return None;
     }
-    if request.operation=="list" && !recycle{return None;}
-    if request.operation!="extract" || recycle {revoke();return None;}
+    if recycle || request.operation=="deep-extract" || request.options.password.is_some()
+        || request.options.codepage.is_some() || request.password_id.is_some() || request.options.threads.is_some() {
+        revoke_idle();
+        return None;
+    }
+    if request.operation=="list" {return None;}
     if request.options.selected.is_empty(){return None;}
     let capture=Capture::default();
     request.options.verification_capture=Some(capture.clone());
@@ -42,10 +46,16 @@ impl Pending {
         while !state.proofs.is_empty() && (state.proofs.len()>=4 ||
             state.proofs.iter().map(|p|p.retained_handle_count()).sum::<usize>()+proof.retained_handle_count()>4096 ||
             state.proofs.iter().map(|p|p.retained_metadata_bytes()).sum::<usize>()+proof.retained_metadata_bytes()>16*1024*1024){
-            state.proofs.remove(0).revoke();
+            let Some(index)=state.proofs.iter().position(|p|p.revoke_if_idle()) else{return;};
+            state.proofs.remove(index);
         }
         state.proofs.push(proof);
     }
+}
+pub(crate) fn revoke_idle(){
+    let mut state=registry().lock().unwrap_or_else(|e|e.into_inner());
+    state.generation=state.generation.checked_add(1).expect("verification generation exhausted");
+    state.proofs.retain(|proof|!proof.revoke_if_idle());
 }
 pub(crate) fn revoke(){
     let mut state=registry().lock().unwrap_or_else(|e|e.into_inner());

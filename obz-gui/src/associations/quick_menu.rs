@@ -76,7 +76,7 @@ fn status(reg: &Registry, exe: &str) -> Result<QuickSettings, String> {
     })
 }
 
-fn remove_empty(reg: &Registry, path: &str) -> Result<(), String> {
+pub(super) fn remove_empty(reg: &Registry, path: &str) -> Result<(), String> {
     let path = wide(&reg.path(path))?;
     let mut handle = HKEY::default();
     let result = unsafe {

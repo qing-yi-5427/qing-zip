@@ -18,8 +18,17 @@ const PROGID: &str = "OpenArchive.Archive";
 const APP_NAME: &str = "qing-zip";
 const FOLDER_MENU: &str = r"Software\Classes\Directory\shell\qing-zip-compress";
 pub(crate) mod file_menu;
+pub(crate) mod folder_menu;
+pub(crate) mod open_with;
 pub(crate) mod quick_menu;
 pub(crate) use file_menu::file_compression_menu_enabled;
+
+pub(crate) fn enable_compression_menus()->Result<(),String>{
+    if !file_compression_menu_enabled()? {
+        file_menu::set_file_compression_menu(true)?;
+    }
+    folder_menu::configure(true,false)
+}
 
 fn executable_path() -> Result<String, String> {
     std::env::current_exe().map_err(|e| e.to_string())?
@@ -28,27 +37,11 @@ fn executable_path() -> Result<String, String> {
 
 #[tauri::command]
 pub fn folder_menu_enabled() -> Result<bool,String> {
-    Registry::user().owns_folder_menu(&handler_command(&executable_path()?, " --compress-folder")?)
+    folder_menu::enabled()
 }
 #[tauri::command]
 pub fn set_folder_menu(enabled: bool) -> Result<bool,String> {
-    let _lock=registration_lock()?;
-    let reg = Registry::user();
-    let exe = executable_path()?;
-    let command = handler_command(&exe, " --compress-folder")?;
-    if enabled {
-        apply_edits(&reg,vec![
-            edit(FOLDER_MENU,"",Some(string_value("用 qing-zip 压缩…"))),
-            edit(FOLDER_MENU,"Icon",Some(string_value(&format!("\"{exe}\",0")))),
-            edit(FOLDER_MENU,"MultiSelectModel",Some(string_value("Single"))),
-            edit(format!(r"{FOLDER_MENU}\command"),"",Some(string_value(&command))),
-        ],None)?;
-    } else if reg.owns_folder_menu(&command)? {
-        let key=wide(FOLDER_MENU)?;
-        let result=unsafe{RegDeleteTreeW(HKEY_CURRENT_USER,PCWSTR(key.as_ptr()))};
-        if result!=ERROR_FILE_NOT_FOUND && result!=ERROR_PATH_NOT_FOUND {result.ok().map_err(|e|e.to_string())?;}
-    }
-    unsafe{SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,None,None);}
+    folder_menu::configure(enabled, false)?;
     folder_menu_enabled()
 }
 const CAPABILITIES: &str = r"Software\OpenArchive\Capabilities";
@@ -65,6 +58,7 @@ pub(crate) fn file_dialog_extensions() -> Vec<&'static str> {
 #[derive(Debug, Serialize)]
 pub struct AssociationStatus {
     extension: String,
+    common: bool,
     registered: bool,
     is_default: bool,
     current_progid: Option<String>,
@@ -154,7 +148,8 @@ impl Registry {
             let current=self.default_progid(ext)?;
             let registered=handler && advertised && self.read(&format!(r"Software\Classes\{ext}\OpenWithProgids"),PROGID)?.is_some()
                 && string_data(self.read(&format!(r"{CAPABILITIES}\FileAssociations"),ext)?).as_deref()==Some(PROGID);
-            Ok(AssociationStatus{extension:(*ext).into(),registered,is_default:current.as_deref().is_some_and(|v|v.eq_ignore_ascii_case(PROGID)),current_progid:current})
+            Ok(AssociationStatus{extension:(*ext).into(),common:open_with::COMMON.contains(ext),registered,
+                is_default:current.as_deref().is_some_and(open_with::is_handler),current_progid:current})
         }).collect()
     }
 }
@@ -237,6 +232,7 @@ fn registration_edits(reg:&Registry,selected:&BTreeSet<String>,exe:&str)->Result
         }
     }
     let keep_handler=!selected.is_empty() || reg.statuses()?.iter().any(|s|s.is_default);
+    edits.extend(open_with::application_edits(reg, selected, exe, keep_handler)?);
     if keep_handler {
         edits.extend(handler_values(&progid, exe, &command));
     }else if owns {
@@ -531,7 +527,11 @@ fn retire_transactionally(reg: &Registry, exe: &str) -> Result<bool, RetireError
 }
 
 pub(crate) fn unregister_for_uninstall() -> Result<(), String> {
-    if uninstall_associations(&Registry::user(), &executable_path()?)? {
+    let _lock = registration_lock()?;
+    let reg=Registry::user();
+    let exe=executable_path()?;
+    if uninstall_associations(&reg, &exe)? {
+        open_with::retire(&reg, &exe)?;
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); }
     }
     Ok(())
@@ -545,7 +545,8 @@ pub fn set_file_associations(extensions:Vec<String>)->Result<Vec<AssociationStat
     let selected=selections(extensions)?;
     let exe=executable_path()?;
     let reg=Registry::user();
-    let edits=registration_edits(&reg,&selected,&exe)?;
+    let mut edits=registration_edits(&reg,&selected,&exe)?;
+    edits.push(open_with::choice_marker(&selected));
     apply_edits(&reg,edits,None)?;
     unsafe{SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,None,None);}
     reg.statuses()

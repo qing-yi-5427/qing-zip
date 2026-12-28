@@ -86,7 +86,7 @@ def allow_private_launch():
 
 
 @contextmanager
-def private_process(exe, fixture, archive_path):
+def private_process(exe, fixture, archive_path, *, desktop_name=None):
     allow_private_launch()
     local, roaming, profile, transient = (fixture / name for name in ("local", "roaming", "profile", "transient"))
     for part in (local, roaming, profile, transient):
@@ -102,7 +102,7 @@ def private_process(exe, fixture, archive_path):
     user.CreateDesktopW.restype = wintypes.HANDLE
     user.CloseDesktop.argtypes = (wintypes.HANDLE,)
     user.CloseDesktop.restype = wintypes.BOOL
-    desktop_name = "QzNestedQa" + uuid.uuid4().hex
+    desktop_name = desktop_name or "QzNestedQa" + uuid.uuid4().hex
     desktop = user.CreateDesktopW(desktop_name, None, None, 0, 0x01ff, None)
     if not desktop:
         raise ctypes.WinError(ctypes.get_last_error())

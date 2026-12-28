@@ -283,7 +283,7 @@ window.QingDeepExtract=({passwordBook,archiveDirectoryError,root,s,pref,esc,btn,
   const {openAfter=false,closeAfter=false}=sessionOptions.get(id)||{};
   if(result.finished||result.session_closed)sessionOptions.delete(id);
   if(openAfter&&result.finished&&!result.cancelled&&result.outputs?.length)await invoke('reveal_path',{path:result.outputs[0]});
-  if(closeAfter&&result.finished&&!result.partial&&!result.cancelled&&!result.recycle_error)await invoke('window_action',{action:'close'});
+  if(closeAfter&&!s.active&&result.finished&&!result.partial&&!result.cancelled&&!result.recycle_error)await invoke('window_action',{action:'close'});
   if(!result.finished&&!result.session_closed)toast(result.cancelled?'已取消，恢复目录已保留。':'还有待处理项目，可在任务中继续。');
  }
  root.addEventListener('input',e=>{

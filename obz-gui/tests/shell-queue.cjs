@@ -32,6 +32,7 @@ function fixture(options={}){
  const naming=source.slice(source.indexOf('const compressionExtensions='),source.indexOf('function sourceFields('));
  vm.createContext(context);vm.runInContext(errorText+'\n'+naming+'\n'+compression+'\n'+finish+shell+functions,context);
  const actions=source.slice(source.indexOf("case'shell-continue':"),source.indexOf("case'clear-recent':"));
+ vm.runInContext(source.slice(source.indexOf('async function cancelTask('),source.indexOf('let nextCompressionJob=')),context);
  assert.ok(actions,'real queue action handlers must be present');
  vm.runInContext(`async function queueAction(action){switch(action){${actions}}}`,context);
  return {context,calls,errors,elements,native,timers,queue:(path,smart=true)=>context.enqueueShellExtractions([{path,dest:'C:\\archives',smart}])};
@@ -265,7 +266,8 @@ test('wrong password retry stays paused and clear removes secret references',asy
 test('cancel action retains cancelled request and suppresses all completion side effects',async()=>{
  const f=fixture({recycleAfter:true,closeAfter:true,openAfter:true});f.queue('C:\\archives\\one.zip');f.queue('C:\\archives\\two.zip');
  let reject;const gate=new Promise((_,no)=>{reject=no;});
- f.context.run=async()=>{f.context.s.active=7;try{await gate;}finally{f.context.s.active=null;}};
+ f.context.renderInlineTask=()=>{};
+ f.context.run=async()=>{f.context.s.active=7;f.context.s.jobs.push({id:7,status:'running'});try{await gate;}finally{f.context.s.active=null;}};
  const pumping=f.context.pumpShellExtractions();await Promise.resolve();await f.context.queueAction('canceljob');
  reject(Error('operation cancelled'));await pumping;
  assert.equal(f.context.pendingShellExtractions.length,2);assert.equal(f.context.pendingShellExtractions[0].state,'cancelled');

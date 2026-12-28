@@ -28,6 +28,7 @@ function layout(saved){
 function commands(ctx,group='main'){
  const {browsing,count=0,busy,stale,searching,canEdit,canRecycle,hasChild,nested}=ctx;
  const pending=busy||stale||searching;
+ const extractionPending=(busy&&!ctx.canExtract)||stale||searching;
  const one=count===1, selected=count>0;
  const command=(action,label,key='',icon='',disabled=false)=>({
   action,label,key,icon,disabled:!!disabled||ctx.allowed?.(action)===false
@@ -36,7 +37,7 @@ function commands(ctx,group='main'){
   ...command(action,label,key),checked,radio
  });
  const submenu=(menu,label,icon)=>({menu,label,icon});
- const extract=command('extract',selected?`解压选中 ${count} 项…`:ctx.folder?'解压当前目录…':'解压到…','Ctrl+E','folder-output',pending);
+ const extract=command('extract',selected?`解压选中 ${count} 项…`:ctx.folder?'解压当前目录…':'解压到…','Ctrl+E','folder-output',extractionPending);
  const items=one?[
   command('preview-selected',ctx.singleFile?'预览':'打开文件夹','','',searching||stale||ctx.canPreview===false||(busy&&!ctx.background)),
   ctx.singleFile&&command('open-as-archive','作为压缩包打开','','',pending),
@@ -88,7 +89,7 @@ function commands(ctx,group='main'){
     command('archive-properties','压缩包属性')],
    [command('close-archive','关闭当前标签','Ctrl+W','',busy),
     ctx.multiple&&command('close-all-tabs','关闭所有标签','','',busy)],
-   [canRecycle&&!ctx.multiVolume&&command('extract-recycle','完整解压后回收原包…','','',pending),
+   [canRecycle&&!ctx.multiVolume&&command('extract-recycle','完整解压后回收原包…','','',extractionPending),
     !nested&&!hasChild&&!ctx.multiVolume&&!ctx.conflicts&&command('recycle-archive','将原包移到回收站…','Ctrl+Del','',pending)]
   );
   case 'edit':return sections(

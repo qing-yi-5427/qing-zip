@@ -241,10 +241,15 @@ jobs:
           )) {
             if ($result -notmatch ('test .*::' + $name + ' \.\.\. ok')) { throw "Missing passing ordinary batch test: $name" }
           }
-      - name: Check one-click shell registration and saved password controls
+      - name: Check shell registration, verification lifetimes, tab slots and saved password controls
         shell: pwsh
         run: |
-          cargo test --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui -- associations::quick_menu::tests password_book::tests shell_extraction_queue_retains_mode_destination_and_deduplicates --test-threads=1
+          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib -- engine::verification_lease::tests::idle_eviction_preserves_active_decode_and_explicit_revoke_still_cancels --exact
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # These GUI lease tests run real selected ZIP and split 7z jobs.
+          cargo build --locked --manifest-path obz-rs/Cargo.toml --target-dir obz-gui/target --bins
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui -- associations::quick_menu::tests associations::folder_menu::tests associations::open_with::tests associations::file_menu::tests jobs::slots::tests verification::tests password_book::tests mixed_compression_preserves_both_orders shell_extraction_queue_retains_mode_destination_and_deduplicates --test-threads=1
           exit $LASTEXITCODE
       - name: Build hardened desktop and portable package
         shell: pwsh
@@ -483,10 +488,34 @@ jobs:
         run: |
           python scripts/check-zip-create-worker.py --cli target/hardened/x86_64-pc-windows-msvc/release/obz.exe --console runtime/nanazip/NanaZip.Universal.Console.exe --require-file-symlink
           exit $LASTEXITCODE
+      - name: Build the x64 Explorer selection probe
+        shell: pwsh
+        run: |
+          cmake -S qing-shell -B target/qing-shell -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build target/qing-shell --config Release --target qing-shell-classic-forwarding
+          exit $LASTEXITCODE
       - name: Invoke the registered Explorer compression action for two files
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
         shell: pwsh
         run: python scripts/check_classic_shell.py dist/x64 target/qing-shell/Release/qing-shell-classic-forwarding.exe
+      - name: Verify parallel tab extractions and registered Explorer selections
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter qing-zip.exe)
+          if ($exe.Count -ne 1) { throw 'Expected the packaged x64 GUI' }
+          python scripts/check-parallel-extraction.py --exe $exe[0].FullName --out target/desktop-integration/tabs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/check-hosted-explorer.py --exe $exe[0].FullName --probe target/qing-shell/Release/qing-shell-classic-forwarding.exe --out target/desktop-integration/explorer
+          exit $LASTEXITCODE
+      - name: Save tab screenshots and Explorer integration receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x64-desktop-integration
+          path: target/desktop-integration
+          retention-days: 21
+          if-no-files-found: warn
       - name: Upload validated Windows x64 portable build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

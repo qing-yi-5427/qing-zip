@@ -730,6 +730,8 @@ function jobCard(j,inline=false){
  </div>`;
 }
 function jobs(){
+ const running=s.tabExtractions?.filter(job=>job.id!=null);
+ if(running?.length)return shellQueueStatus()+running.map(job=>jobCard(job)).join('');
  const last=s.jobs.at(-1),result=s.batchResult;
  if(result&&result.anchor===last)return shellQueueStatus()+batchResultMarkup(result,true);
  return shellQueueStatus()+(last?jobCard(last):'<div class="qa-empty">还没有任务。</div>');
@@ -753,7 +755,10 @@ function renderInlineTask(){
  const detailsOpen=job.inlineDetails??(!running&&(result?result.attention:!!needsAttention));
  host.dataset.expanded=String(s.inlineExpanded);
  const setText=(el,value)=>globalThis.QingMotion?QingMotion.text(el,value):el.textContent=value;
- setText($('oa-task-title'),result?result.title:job.label);
+ const pair=s.inlinePair?.includes(job)&&s.inlinePair.every(task=>!task.inlineDismissed)?s.inlinePair:null;
+ renderTaskSwitcher(job,pair);
+ const count=pair?.filter(task=>task.status==='running').length;
+ setText($('oa-task-title'),result?result.title:pair?(count?'正在解压 '+count+' 个压缩包':'解压结果')+' · '+filename(job.path):job.label);
  const progressLabel=percent!==null||running&&!job.cancelRequested?QingProgress.label(job,percent):'';
  const stageMetric=running&&job.overall&&!job.cancelRequested?QingProgress.label({status:'running'},job.percent):'';
  const registration=running&&job.id===s.active?s.activeBatchPlan?.registrationWarning:'';
@@ -770,6 +775,7 @@ function renderInlineTask(){
   QingProgress.render(progress,percent,QingProgress.activity(job));
  }
  cancel.hidden=!running||job.phase==='recycling'||!!job.cancelRequested;
+ cancel.dataset.jobId=String(job.id);
  cancel.textContent=s.batchRunning&&job.id===s.active?'停止批量处理':'取消任务';
  output.hidden=running||!(result?result.hasOutput:job.outputPath);
  output.dataset.jobOutput=result?'':String(job.id);
@@ -801,6 +807,26 @@ function renderInlineTask(){
    &&control.textContent===focus.textContent&&Object.entries(focus.dataset).every(([key,value])=>control.dataset[key]===value));
   (next||details).focus({preventScroll:true});
  }
+}
+function renderTaskSwitcher(selected,pair){
+ const group=$('oa-task-switcher');
+ group.hidden=!pair;
+ if(!pair)return;
+ [...group.children].forEach((button,index)=>{
+  const job=pair[index],running=job.status==='running'&&!job.cancelRequested;
+  const label=running?QingProgress.label(job,QingProgress.value(job))||'进行中':jobStatus(job);
+  button.dataset.focusTask=String(job.id);
+  button.setAttribute('aria-pressed',String(selected===job));
+  button.title=job.path;
+  button.firstElementChild.textContent=filename(job.path);
+  button.lastElementChild.textContent=label;
+ });
+}
+function focusInlineTask(id){
+ const job=s.inlinePair?.find(job=>String(job.id)===id);
+ if(!job)return;
+ s.inlineTask=job.id;s.inlineExpanded=true;s.inlineToggled=true;
+ renderInlineTask();
 }
 function taskDetailSelection(content){
  const selection=document.getSelection();
@@ -1349,6 +1375,7 @@ function settings(){
   <p class="qa-sub" id="oa-quick-help">直接逐层解压到原包旁的独立文件夹。Windows 11 可在「显示更多选项」中找到。</p>
   <label class="oa-switch-row"><span>文件夹右键显示「用 qing-zip 压缩」</span><input id="oa-folder-menu" class="oa-switch" role="switch" type="checkbox" ${folderMenuEnabled?'checked':''}></label>
   <label class="oa-switch-row"><span>文件右键显示「用 qing-zip 压缩」</span><input id="oa-file-menu" class="oa-switch" role="switch" type="checkbox" ${fileMenuEnabled?'checked':''}></label>
+  <p class="qa-sub">多选后可一起压缩。混选文件和文件夹时，请开启上面两项。Windows 11 请在「显示更多选项」中查找。</p>
   <div class="qa-actions">${btn('文件关联','associations') }${btn('右键打开入口','shell-open-entry','quiet')}</div>
  </section>
  <section class="qa-setting-group oa-privacy-options">
@@ -1411,7 +1438,7 @@ function render(){if(overlay.dataset.page==='close-confirm')return;releaseListin
  const preserveHistoryFocus=page==='history'&&!transition&&main.contains(document.activeElement);
  if(focusTransition&&s.inlineTask!=null){
   const previous=s.jobs.findLast(job=>job.id===s.inlineTask);
-  if(previous&&previous.status!=='running')previous.inlineDismissed=true;
+  if(previous&&previous.status!=='running'&&!s.tabExtractions?.length)previous.inlineDismissed=true;
  }
  const currentTab=archiveTabs.find(tab=>tab.id===currentTabId);
  const viewport=page.startsWith('archive:')?archiveViewport():main;
@@ -1538,20 +1565,29 @@ function selectedExportRequest(){
   ...(!required?{allow_unencrypted_projection:true}:{}),
   options:{selected:names,overwrite:'error',password,codepage,...(revision?{reviewed_archive:revision}:{})}};
 }
-async function run(request,label,{silent=false,recycleAfter=false,startJob=null,temporaryOutput=false,onStart=null,onProgress=null,batch=null,deferProgress=false,retryFrom=null,displayPath=null,rememberPassword=undefined}={}){if(s.active)throw new Error('已有任务正在运行，请先等待或取消。');const background=!silent&&!temporaryOutput&&['extract','deep-extract','deep-resume','deep-discard'].includes(request.operation);
- const startedAt=performance.now();
- s.backgroundExtraction=background;s.active='starting';
+async function run(request,label,{silent=false,recycleAfter=false,startJob=null,temporaryOutput=false,onStart=null,onProgress=null,batch=null,deferProgress=false,retryFrom=null,displayPath=null,rememberPassword=undefined,tabExtraction=false}={}){
+ const background=!silent&&!temporaryOutput&&['extract','deep-extract','deep-resume','deep-discard'].includes(request.operation);
+ const independent=background&&tabExtraction&&!batch&&['extract','deep-extract'].includes(request.operation);
+ if(s.active){
+  const reason=independent?tabExtractionBlock(request.path):'已有任务正在运行，请先等待或取消。';
+  if(reason)throw Error(reason);
+ }
+ const session=request.deep_session,previous=retryFrom??(session==null?null:deepSessionJobs.get(session));
+ const j={id:null,label,path:request.path||previous?.path||'',displayPath,status:'running',percent:null,startedAt:performance.now(),background,operation:request.operation,overall:batch?{...batch}:null};
+ // Reserve the slot before the asynchronous start. Only the owning task can
+ // release it, including when a second start is rejected by the engine.
+ if(independent)(s.tabExtractions??=[]).push(j);
+ s.backgroundExtraction=background;s.active??='starting';
  if(background)updateToolbar();
  let id;
  try{
   id=await (startJob?startJob(request):invoke('start_operation',{request,recycleAfter,usePasswordBook:!temporaryOutput&&!!passwordBook.autoUseEnabled?.(),rememberPassword:!temporaryOutput&&(rememberPassword??passwordBook.automaticSavingEnabled())}));
  }catch(error){
-  s.active=null;s.backgroundExtraction=false;
+  releaseOperation(j);
   if(background)updateToolbar();
   throw error;
  }
- const session=request.deep_session,previous=retryFrom??(session==null?null:deepSessionJobs.get(session));
- const j={id,label,path:request.path||previous?.path||'',displayPath,status:'running',percent:null,startedAt,background,operation:request.operation,overall:batch?{...batch}:null};
+ j.id=id;
  if(previous){
   previous.followedBy=id;
   if(retryFrom)ordinaryRetries.delete(previous.id);
@@ -1569,7 +1605,8 @@ async function run(request,label,{silent=false,recycleAfter=false,startJob=null,
   close();s.view='jobs';render();
  };
  if(background){
-  close();s.inlineTask=id;s.inlineExpanded=false;s.inlineToggled=false;renderInlineTask();
+  s.inlinePair=independent&&s.tabExtractions.length===2?[...s.tabExtractions]:null;
+  close();s.inlineTask=id;s.inlineExpanded=!!s.inlinePair;s.inlineToggled=false;renderInlineTask();updateToolbar();
   if(previous)renderHistoryJob(previous);
   renderHistoryJob(j);
   const expandWhenIdle=()=>{
@@ -1618,16 +1655,43 @@ async function run(request,label,{silent=false,recycleAfter=false,startJob=null,
   if(progressTimer!==undefined)clearTimeout(progressTimer);
   j.finishedAt=performance.now();
   await invoke('forget_operation',{id}).catch(()=>{});
-  s.active=null;s.backgroundExtraction=false;
+  releaseOperation(j);
   if(background){
-   if(!s.inlineToggled&&(j.status==='failed'||j.partial||j.outcomes||deepCanContinue(j)||j.deep?.cancelled||j.deep?.recovery_path))s.inlineExpanded=true;
+   if(s.inlineTask===id&&!s.inlineToggled&&(j.status==='failed'||j.partial||j.outcomes||deepCanContinue(j)||j.deep?.cancelled||j.deep?.recovery_path))s.inlineExpanded=true;
    renderInlineTask();updateToolbar();
   }
   else if(s.view==='jobs')renderProgress();
   else if(deferProgress)updateToolbar();
   renderHistoryJob(j);
   schedulePendingQueue();
- }}
+  }}
+function tabExtractionBlock(path){
+ const tasks=s.tabExtractions;
+ if(!s.active)return '';
+ if(!tasks?.length||tasks.some(job=>job.id==null))return '请先等待或取消当前任务。';
+ if(tasks.some(job=>archiveKey(job.path)===archiveKey(path)))return '这个压缩包正在解压。';
+ return tasks.length>=2?'正在解压两个压缩包，请等其中一个完成后再试。':'';
+}
+function releaseOperation(job){
+ const tasks=s.tabExtractions;
+ if(tasks?.includes(job))tasks.splice(tasks.indexOf(job),1);
+ const next=tasks?.at(-1);
+ s.active=next?next.id??'starting':null;
+ s.backgroundExtraction=!!next;
+ // Never move the live cancel button to another ID under a pressed pointer.
+ if(next?.id!=null&&s.inlineTask===job.id&&!$('oa-task-cancel')?.matches(':active'))s.inlineTask=next.id;
+}
+async function cancelTask(id=s.active){
+ const job=(id===s.active&&s.compressionJob)||s.jobs.find(job=>job.id===id);
+ if(!job||job.status!=='running'||job.phase==='recycling'||job.cancelRequested)return;
+ job.cancelRequested=true;
+ renderInlineTask();
+ if(id===s.active&&!s.tabExtractions?.includes(job)){
+  s.batchStop=true;
+  if(shellQueueRunning){shellQueuePaused=true;shellQueueInterrupted=true;if(shellActiveRequest)shellActiveRequest.cancelRequested=true;}
+ }
+ if(Number.isInteger(id))await invoke('cancel_operation',{id});
+}
 let nextCompressionJob=1;
 const compressionDrafts=new WeakMap();
 
@@ -1824,11 +1888,10 @@ async function finishExtraction(source,dest,result,{recycle=false,openAfter=fals
   }
  }
  if(openAfter)await invoke('reveal_path',{path:result.output_directory||result.destination||dest});
- if(closeAfter&&!result.skipped&&!result.partial&&(!recycle||result.recycled))await invoke('window_action',{action:'close'});
+ if(closeAfter&&!s.active&&!result.skipped&&!result.partial&&(!recycle||result.recycled))await invoke('window_action',{action:'close'});
  return !recycle||!!result.recycled;
 }
-// A background extraction keeps its existing progress/cancellation state.
-// The secondary slot is for an unrelated read-only listing.
+// Independent read-only listing, including while both extraction slots are busy.
 async function runSecondaryListing(request,onProgress){
  const job={id:null,label:'打开压缩包',path:request.path,status:'running',percent:null,startedAt:performance.now(),operation:'list'};
  secondaryOpen=job;
@@ -1861,7 +1924,7 @@ async function openArchive(path,password='',{refresh=false,nameEncoding=s.codepa
  if(!refresh&&!nested&&!listing&&isRevPart(path)){archiveRecovery.rarDialog(path);return;}
  const existing=archiveTabs.find(t=>archiveKey(t.archive)===archiveKey(path));if(existing&&!refresh){openingArchive=false;if(show)switchArchiveTab(existing.id);rememberRecent(path);return;}const codepage=refresh?nameEncoding||null:null;
  const request={operation:'list',path,detect_header_encryption:true,options:{password:password||null,codepage}};
- if(s.backgroundExtraction&&(refresh||s.jobs.some(job=>job.id===s.active&&archiveKey(job.path)===archiveKey(path))))
+ if(s.backgroundExtraction&&(refresh||s.jobs.some(job=>(job.id===s.active||job.status==='running')&&archiveKey(job.path)===archiveKey(path))))
    throw Error('当前任务完成后可重新读取此压缩包。');
  const startJob=queued&&!refresh&&!password?()=>invoke('start_queued_archive_listing',{path,usePasswordBook:passwordBook.autoUseEnabled()}):null;
  const r=listing??await (s.backgroundExtraction?runSecondaryListing(request,onProgress):run(request,'打开压缩包',{silent:!!onProgress,onStart,onProgress,startJob,deferProgress:queued}));
@@ -3206,7 +3269,8 @@ async function runExtraction(config,retryFrom=null){
  let job,result;
  try{
   result=await run(request,deep?'深度解压':selected.length?'解压选中':sameFolder?'智能解压':'解压到此处',{
-   recycleAfter:recycle,retryFrom,rememberPassword:config.rememberPassword,onStart:started=>{job=started;}
+   tabExtraction:true,recycleAfter:recycle,retryFrom,rememberPassword:config.rememberPassword,
+   onStart:started=>{job=started;job.closeAfter=!!closeAfter;}
   });
  }catch(error){
   if(!deep&&!job?.stale&&!job?.partialOutput&&(job?.status==='failed'||retryFrom&&job?.status==='cancelled')){
@@ -3218,12 +3282,17 @@ async function runExtraction(config,retryFrom=null){
    ordinaryRetries.set(job.id,{job,...retry,volumeIssue,canSalvage,numbered,zipRecovery,overwrite:overwrite==='overwrite'?'error':overwrite,quick:false,location,requiresPassword:requiresPassword||passwordError,
     reuseTabPassword:!!(requiresPassword&&!passwordError&&password&&password===tabExtractionPassword(source))});
    job.retryLabel=canSalvage?'取回选中文件…':volumeIssue?'补齐分卷并重试':passwordError?'输入密码重试':/exists|conflict|同名|已存在/i.test(String(error))?'处理冲突并重试':'调整选项并重试';
-   s.inlineExpanded=true;renderInlineTask();renderHistoryJob(job);
-   if(config.quick&&(passwordError||job.retryLabel==='处理冲突并重试')&&overlay.hidden&&!s.active){
+   if(s.inlineTask===job.id)s.inlineExpanded=true;
+   renderInlineTask();renderHistoryJob(job);
+   if(config.quick&&(passwordError||job.retryLabel==='处理冲突并重试')&&overlay.hidden&&!s.active&&s.archive===source){
     openExtractionRetry(job.id);
     if(!passwordError)await $('oa-retry-file-list')?.review?.refresh();
     return false;
    }
+  }
+  if(job&&(s.active||s.page==='files'&&(s.archive!==source||!overlay.hidden))){
+   toast(filename(source)+' · '+(job.status==='cancelled'?'已取消':taskError(error)));
+   return false;
   }
   throw error;
  }
@@ -3238,13 +3307,16 @@ async function runExtraction(config,retryFrom=null){
   s.inlineExpanded=true;renderInlineTask();renderHistoryJob(job);
  }
  const complete=!job?.partial&&!result?.partial&&!result?.cancelled&&(!deep||result?.finished===true);
- if(config.remember&&complete){
+ if(config.remember&&complete&&(!job||job.id>(s.lastRememberedJob??0))){
+  if(job)s.lastRememberedJob=job.id;
   Object.assign(s,{lastDest:dest,sameFolder,overwrite:overwrite==='overwrite'?'error':overwrite,deepExtract:deep,openAfter,closeAfter});
   if(limits)s.deepLimits=limits;
   try{appearance();}catch{toast('解压成功，未能保存偏好。');}
  }
- if(deep)await deepExtract.finish(result,{openAfter,closeAfter,limits,overwrite});
- else await finishExtraction(source,dest,result,{recycle,openAfter,closeAfter,job});
+ const canClose=closeAfter&&!s.active&&overlay.hidden&&!openingArchive&&
+  (!s.inlinePair?.includes(job)||s.inlinePair.every(item=>item.closeAfter&&item.status==='complete'&&!item.partial&&(!item.deep||item.deep.finished)));
+ if(deep)await deepExtract.finish(result,{openAfter,closeAfter:canClose,limits,overwrite});
+ else await finishExtraction(source,dest,result,{recycle,openAfter,closeAfter:canClose,job});
  return complete;
 }
 function tabExtractionPassword(source){
@@ -3331,7 +3403,7 @@ function visibleEntry(name){
  return list[positionsFor(list).get(name)];
 }
 function canReadEntry(name){
- return !s.active||(s.backgroundExtraction&&isText(name)&&!s.jobs.some(job=>job.id===s.active&&archiveKey(job.path)===archiveKey(s.archive)));
+ return !s.active||(s.backgroundExtraction&&isText(name)&&!s.jobs.some(job=>(job.id===s.active||job.status==='running')&&archiveKey(job.path)===archiveKey(s.archive)));
 }
 async function entry(name,{preview=false}={}){const e=visibleEntry(name);if(!e)throw Error('此条目不在当前列表中，请重新选择。');if(e.is_dir){gotoArchiveFolder(name,{focus:true});return;}if(!canReadEntry(name))throw Error('请先等待或取消当前任务。');if(isNestedArchive(name)&&!preview){await openNestedEntry(name);return;}if(isImage(name)&&!preview){if(openingImage)return;openingImage=true;const generation=previewGeneration;toast('正在准备原始图片…');try{await invoke('open_archive_image',previewArgs(name));if(generation===previewGeneration)toast('已用系统默认看图程序打开原始图片。');}finally{openingImage=false;}return;}
  const textFile=isText(name),folder=e.name.slice(0,Math.max(0,e.name.lastIndexOf('/')));
@@ -3658,8 +3730,11 @@ case'shell-continue':await retryShellExtraction();break;
 case'shell-conflict':await showShellConflict();break;
 case'shell-conflict-submit':await resolveShellConflict();break;case'shell-password':showShellPassword();break;case'shell-password-submit':await retryShellExtraction(true);break;case'shell-skip':await skipShellExtraction();break;case'shell-clear':clearShellQueue();break;case'task-toggle':{const toggle=()=>{s.inlineToggled=true;s.inlineExpanded=!s.inlineExpanded;renderInlineTask();};if(globalThis.QingMotion)QingMotion.resize($('oa-task-panel'),toggle);else toggle();break;}
 case'task-details':{const job=s.jobs.findLast(job=>job.id===s.inlineTask);if(job){job.inlineDetails=$('oa-task-details').getAttribute('aria-expanded')!=='true';renderInlineTask();}break;}
-case'task-dismiss':{const job=s.jobs.findLast(job=>job.id===s.inlineTask);if(job&&job.status!=='running'){const restore=$('oa-task-panel').contains(document.activeElement);job.inlineDismissed=true;renderInlineTask();if(restore)root.querySelector('[data-view=history]').focus({preventScroll:true});}break;}
-case'canceljob':{const job=s.compressionJob||s.jobs.find(j=>j.id===s.active);if(job){job.cancelRequested=true;renderInlineTask();}}s.batchStop=true;if(shellQueueRunning){shellQueuePaused=true;shellQueueInterrupted=true;if(shellActiveRequest)shellActiveRequest.cancelRequested=true;}if(Number.isInteger(s.active))await invoke('cancel_operation',{id:s.active});break;
+case'task-dismiss':{const job=s.jobs.findLast(job=>job.id===s.inlineTask);if(job&&job.status!=='running'){const restore=$('oa-task-panel').contains(document.activeElement);job.inlineDismissed=true;
+ const next=s.tabExtractions?.find(task=>task.id!=null&&task.status==='running');
+ if(next)s.inlineTask=next.id;
+ renderInlineTask();if(restore)(next?$('oa-task-toggle'):root.querySelector('[data-view=history]')).focus({preventScroll:true});}break;}
+case'canceljob':await cancelTask();break;
 case'clear-recent':updateRecent([]);break;case'remove-recent':updateRecent(s.recent.filter(p=>p!==recentContextPath));break;
 case'add':showAddForm();break;
 case'edit-files':{const input=$('qa-edit-inputs');appendArchiveInputs(input,await invoke('pick_files_for_zip'));break;}
@@ -3733,8 +3808,9 @@ function archiveMenuItems(group){
  const nested=!!s.nestedId,hasChild=browsing&&hasChildArchive();
  const item=browsing&&(group==='row'||group==='edit')&&s.selected.size===1?visibleEntry(s.selected.values().next().value):null;
  const busy=tabBusy(),background=!!s.backgroundExtraction;
+ const canExtract=!!s.tabExtractions?.length&&!tabExtractionBlock(s.archive);
  return QingCommands.commands({
-  browsing,busy,background,stale:s.listStale,searching:$('qa-search')?.hasAttribute('aria-busy'),
+  browsing,busy,background,canExtract,stale:s.listStale,searching:$('qa-search')?.hasAttribute('aria-busy'),
   folder:s.folder,count:s.selected.size,cursor:s.cursor,recent:s.recent.length>0,
   singleFile:!!item&&!item.is_dir,canPreview:!!item&&(item.is_dir||canReadEntry(item.name)),
   nested,hasChild,multiple:archiveTabs.length>1,zip:s.archiveDetails?s.archiveDetails.format==='zip':/\.zipx?$/i.test(path),
@@ -3742,7 +3818,7 @@ function archiveMenuItems(group){
   canRecycle:browsing&&canExtractAndRecycle(hasChild),
   tree:root.dataset.tree!=='hidden',flat:s.flatView,status:root.dataset.status!=='hidden',
   icons:s.listStyle==='icons',toolbar:root.dataset.toolbar||'standard',
-  allowed:action=>!background||backgroundActions.has(action)
+  allowed:action=>!background||backgroundActions.has(action)||canExtract&&tabExtractionActions.has(action)
  },group);
 }
 Object.assign(root.dataset,QingCommands.layout(load('qing-menu-layout',{})));
@@ -3751,11 +3827,15 @@ function saveMenuLayout(){
 }
 const commandMenu=QingCommands.attach($('oa-menu'),{getItems:archiveMenuItems,icon,esc,position:positionMenu});
 function updateToolbar(){
+ const blocked=s.active?tabExtractionBlock(s.archive):'';
  const readOnly=s.multiVolume||(s.archiveDetails?!s.archiveDetails.editable:QingCommands.readOnlyContainer(s.nestedMember||s.archive));
  const searching=$('qa-search')?.hasAttribute?.('aria-busy');
- root.querySelectorAll('#oa-toolbar [data-action],#oa-primary-action [data-action]').forEach(b=>{const a=b.dataset.action;b.disabled=(readOnly&&a==='add')||(searching&&['quick-extract','extract','extract-menu','delete','rename','copy-files'].includes(a))||(!s.archive&&!['open','compress','more-menu'].includes(a))||(!!s.active&&!['toggle-tree'].includes(a)&&!(s.backgroundExtraction&&['open','more-menu'].includes(a)));if(a==='quick-extract'&&b.lastChild)b.lastChild.textContent=quickExtractLabel();if(a==='add')b.hidden=!!readOnly;if(a==='toggle-tree')b.setAttribute('aria-expanded',String(root.dataset.tree!=='hidden'));});const maintenance=$('oa-archive-maintenance');if(maintenance)maintenance.disabled=!!s.active;if($('oa-selection-actions')){$('oa-selection-actions').hidden=!s.selected.size;$('oa-selected-count').textContent=searching?'搜索中…':`已选 ${s.selected.size} 项`;
+ root.querySelectorAll('#oa-toolbar [data-action],#oa-primary-action [data-action]').forEach(b=>{const a=b.dataset.action;
+  const extraction=tabExtractionActions.has(a);
+  if(extraction){if(!b.dataset.baseTitle)b.dataset.baseTitle=b.title||b.getAttribute('aria-label')||'解压';b.title=blocked||b.dataset.baseTitle;}
+  b.disabled=(readOnly&&a==='add')||(searching&&['quick-extract','extract','extract-menu','delete','rename','copy-files'].includes(a))||(!s.archive&&!['open','compress','more-menu'].includes(a))||(!!s.active&&a!=='toggle-tree'&&!(s.backgroundExtraction&&['open','more-menu'].includes(a))&&(!extraction||!!blocked));if(a==='quick-extract'&&b.lastChild)b.lastChild.textContent=quickExtractLabel();if(a==='add')b.hidden=!!readOnly;if(a==='toggle-tree')b.setAttribute('aria-expanded',String(root.dataset.tree!=='hidden'));});const maintenance=$('oa-archive-maintenance');if(maintenance)maintenance.disabled=!!s.active;if($('oa-selection-actions')){$('oa-selection-actions').hidden=!s.selected.size;$('oa-selected-count').textContent=searching?'搜索中…':`已选 ${s.selected.size} 项`;
  $('oa-selection-actions').querySelectorAll('[data-action]').forEach(b=>{
-  b.disabled=!!s.active||!!searching||(readOnly&&['rename','delete'].includes(b.dataset.action))||(b.dataset.action==='rename'&&s.selected.size!==1);
+  b.disabled=(b.dataset.action==='extract-selected'?!!blocked:!!s.active)||!!searching||(readOnly&&['rename','delete'].includes(b.dataset.action))||(b.dataset.action==='rename'&&s.selected.size!==1);
   if(b.dataset.action==='extract-selected'){
    const full=root.dataset.toolbar==='hidden';
    b.hidden=!full&&!!s.archiveDetails?.conflicts?.length;
@@ -4235,7 +4315,9 @@ async function setDestination(path){
 }
 
 const baseAction=action;
-const backgroundActions=new Set(['canceljob','task-toggle','task-details','close','keep-running','cancel-exit','find','copy-path','root','up',
+const tabExtractionActions=new Set(['extract','quick-extract','extract-menu','extract-standard','extract-deep','extract-recycle','extract-selected','extractfile']);
+const backgroundActions=new Set(['startextract','extract-original','extract-dest','destination-up','copy-extract-output','extract-retry-submit','extract-retry-dest','copy-extract-retry-output',
+ 'canceljob','task-toggle','task-details','task-dismiss','close','keep-running','cancel-exit','find','copy-path','root','up',
  'clear-archive-search','search-whole-archive','locate-archive-result','columns-scroll',
  'toggle-tree','toggle-flat','details','icons','reverse-sort','select-all','invert','select-mask','unselect-mask','select-type','unselect-type',
  'menu','app-menu','more-menu','shell-clear','files-home','reveal','reveal-output','about','help','open','open-path','browse-open','open-submit','preview-selected']);
@@ -4247,7 +4329,13 @@ action=async a=>{
  if(['add','rename','delete','paste-files','external-edit','comment'].includes(a)&&(s.multiVolume||(s.archiveDetails?!s.archiveDetails.editable:QingCommands.readOnlyContainer(s.nestedMember||s.archive)))){
   toast('当前压缩包只读。请先解压，再新建压缩包。');return;
  }
- if(homeIntake&&a!=='close'&&a!=='exit'){return;}if(s.backgroundExtraction&&!backgroundActions.has(a)){toast(a==='copy-files'?'解压期间暂时无法复制文件，剪贴板未改变。Ctrl+Shift+C 可复制路径。':'请先等待或取消当前任务。');return;}if($('qa-tools')?.contentWindow?.obzBusy&&!['keep-running','cancel-exit','close'].includes(a)){toast('请先等待或取消当前工具任务。');return;}
+ if(homeIntake&&a!=='close'&&a!=='exit'){return;}if(s.backgroundExtraction&&!backgroundActions.has(a)){
+  const retry=/^extract-retry-\d+$/.test(a)?ordinaryRetries.get(Number(a.slice('extract-retry-'.length))):null;
+  if(tabExtractionActions.has(a)||retry&&!retry.canSalvage){
+   const reason=tabExtractionBlock(retry?.source||s.archive);
+   if(reason){toast(reason);return;}
+  }else{toast(a==='copy-files'?'解压期间暂时无法复制文件，剪贴板未改变。Ctrl+Shift+C 可复制路径。':'请先等待或取消当前任务。');return;}
+ }if($('qa-tools')?.contentWindow?.obzBusy&&!['keep-running','cancel-exit','close'].includes(a)){toast('请先等待或取消当前工具任务。');return;}
  if(/^jump-(appearance|extract|shell|privacy)$/.test(a))return openSettingSection('oa-'+a.slice(5)+'-settings-title');
  if(a.startsWith('recovery-'))return archiveRecovery.action(a);
  if(/^extract-retry-\d+$/.test(a)){
@@ -4267,7 +4355,7 @@ action=async a=>{
   case'locate-archive-result':if(s.selected.size===1)locateSearchResult(s.selected.values().next().value);return;
   case'columns':showColumns();return;case'columns-reset':columnDraft=ArchiveColumns.normalize(null);$('oa-fit-columns').checked=true;paintColumns();return;
   case'columns-all':columnDraft=columnDraft.map(c=>({...c,visible:true}));$('oa-fit-columns').checked=false;paintColumns();return;
-  case'columns-apply':{fitColumns=$('oa-fit-columns').checked;localStorage.setItem('qing-fit-columns',JSON.stringify(fitColumns));columns=ArchiveColumns.normalize(columnDraft);localStorage.setItem('qing-columns',JSON.stringify(columns));for(const tab of archiveTabs){if(!columns.some(c=>c.visible&&c.id===tab.sort)){tab.sort='name';tab.reverse=false;}}if(!columns.some(c=>c.visible&&c.id===s.sort)){s.sort='name';s.reverse=false;}close();render();focusEntry(s.cursor);}return;case'associations':navigate('associations');if(s.page==='associations')await loadAssociations();return;case'associations-refresh':await loadAssociations();return;case'associations-revert':revertAssociationChanges();return;case'associations-save':await saveAssociations();return;case'default-apps':await invoke('open_default_apps');toast('请在 Windows 默认应用中选择 qing-zip，完成后返回刷新状态。');return;case'more-menu':case'app-menu':showMore();return;case'extract-recycle':extract({recycleOnce:true});return;case'tools-home':navigate('tools');return;case'tool-back':returnFromTool();return;case'files-home':navigate('files');return;case'comment':{if(!s.archive)throw Error('请先打开 ZIP 压缩文件。');const r=await run({operation:'comment-get',path:s.archive,options:{codepage:s.codepage||null}},'读取注释',{silent:true});dialog('压缩文件注释',`<label class="qa-field">ZIP 注释<textarea id="oa-comment"></textarea></label>`,btn('取消','close')+btn('保存','comment-save','primary'));$('oa-comment').defaultValue=r.comment;$('oa-comment').oaSelection=selectionContext();}return;case'comment-save':{const field=$('oa-comment'),original=field.defaultValue;const name=field.value===original.replace(/\r\n?/g,'\n')?original:field.value;const context=field.oaSelection;const options=reviewedEditOptions(context);delete options.password;await run({operation:'comment-set',path:context.archive,name,options},'保存注释');await reloadEditedArchive(context);}return;case'settings':navigate('settings');return;case'profiles':navigate('profiles');return;case'batch':navigate('batch');return;case'close-archive':closeArchiveTabs('current');return;case'close-all-tabs':closeArchiveTabs('all');return;case'refresh-archive':if(s.archive)await openArchive(s.archive,s.password,{refresh:true});return;case'properties':await showProperties(false);return;case'archive-properties':await showProperties(true);return;case'save-nested':await saveNested();return;case'nested-open-submit':await retryNestedOpen();return;case'nested-close-save':await finishNestedClose('save');return;case'nested-close-discard':await finishNestedClose('discard');return;case'exit':await invoke('window_action',{action:'close'});return;case'find':focusArchiveSearch();return;case'select-all':visibleEntries().forEach(e=>s.selected.add(e.name));if($('qa-rows'))refreshSelection();return;case'select-mask':case'unselect-mask':if(s.archive)showSelectionMask(a==='select-mask');return;case'select-type':case'unselect-type':selectFocusedType(a==='select-type');return;case'invert':visibleEntries().forEach(e=>s.selected.has(e.name)?s.selected.delete(e.name):s.selected.add(e.name));if($('qa-rows'))refreshSelection();return;case'toggle-flat':if(!s.archive||(tabBusy()&&!s.backgroundExtraction))return;if(!s.flatView&&!s.search&&s.entries.length>=20000&&$('qa-search')?.value==='')await prepareLargeView($('qa-search'),'',true);else finishFlatToggle(!s.flatView);return;case'toggle-tree':root.dataset.tree=root.dataset.tree==='hidden'?'shown':'hidden';saveMenuLayout();updateToolbar();return;case'toggle-status':root.dataset.status=root.dataset.status==='hidden'?'shown':'hidden';saveMenuLayout();return;case'toolbar-standard':case'toolbar-large':case'toolbar-small':case'toolbar-hidden':root.dataset.toolbar=a.slice(8);saveMenuLayout();return;case'details':case'icons':s.listStyle=a;saveViewPreference();render();focusEntry(s.cursor);return;case'reverse-sort':s.reverse=!s.reverse;rows();syncViewControls();return;case'external-copies':await showRetainedEdits();return;case'external-retained-open':{const record=currentRetainedEdit();if(!record.nested)await invoke('reveal_path',{path:record.path});return;}case'external-retained-save':await saveRetainedEdit();return;case'external-edit':await beginExternalEdit();return;case'external-editor-default':$('oa-editor-path').value='';return;case'external-editor-pick':{const path=await invoke('pick_editor');if(path)$('oa-editor-path').value=path;}return;case'external-launch':await launchExternalEdit();return;case'external-sessions':await showExternalEdits();return;case'external-copy':if(externalCurrent){const dest=await invoke('pick_copy_save',{path:externalCurrent.path});if(dest){await invoke('copy_archive',{path:externalCurrent.path,dest});toast('已另存为 '+dest);}}return;case'external-save-confirm':confirmExternalFinish(true);return;case'external-discard-confirm':confirmExternalFinish(false);return;case'external-save':await finishExternalEdit(true);return;case'external-discard':await finishExternalEdit(false);return;case'open-as-archive':{const member=selectedNestedMember();if(!member)throw Error('请选中一个文件。');await openNestedEntry(member);}return;case'preview-selected':if(s.selected.size!==1)throw Error('请选中一个文件或文件夹。');await entry([...s.selected][0],{preview:true});return;case'codepage':showNameEncoding();return;case'codepage-apply':{
+  case'columns-apply':{fitColumns=$('oa-fit-columns').checked;localStorage.setItem('qing-fit-columns',JSON.stringify(fitColumns));columns=ArchiveColumns.normalize(columnDraft);localStorage.setItem('qing-columns',JSON.stringify(columns));for(const tab of archiveTabs){if(!columns.some(c=>c.visible&&c.id===tab.sort)){tab.sort='name';tab.reverse=false;}}if(!columns.some(c=>c.visible&&c.id===s.sort)){s.sort='name';s.reverse=false;}close();render();focusEntry(s.cursor);}return;case'associations':navigate('associations');if(s.page==='associations')await loadAssociations();return;case'associations-refresh':await loadAssociations();return;case'associations-common':selectAssociations(true);return;case'associations-repair':await saveAssociations(true);return;case'associations-revert':revertAssociationChanges();return;case'associations-save':await saveAssociations();return;case'default-apps':await invoke('open_default_apps');toast('请在 Windows 默认应用中选择 qing-zip，完成后返回刷新状态。');return;case'more-menu':case'app-menu':showMore();return;case'extract-recycle':extract({recycleOnce:true});return;case'tools-home':navigate('tools');return;case'tool-back':returnFromTool();return;case'files-home':navigate('files');return;case'comment':{if(!s.archive)throw Error('请先打开 ZIP 压缩文件。');const r=await run({operation:'comment-get',path:s.archive,options:{codepage:s.codepage||null}},'读取注释',{silent:true});dialog('压缩文件注释',`<label class="qa-field">ZIP 注释<textarea id="oa-comment"></textarea></label>`,btn('取消','close')+btn('保存','comment-save','primary'));$('oa-comment').defaultValue=r.comment;$('oa-comment').oaSelection=selectionContext();}return;case'comment-save':{const field=$('oa-comment'),original=field.defaultValue;const name=field.value===original.replace(/\r\n?/g,'\n')?original:field.value;const context=field.oaSelection;const options=reviewedEditOptions(context);delete options.password;await run({operation:'comment-set',path:context.archive,name,options},'保存注释');await reloadEditedArchive(context);}return;case'settings':navigate('settings');return;case'profiles':navigate('profiles');return;case'batch':navigate('batch');return;case'close-archive':closeArchiveTabs('current');return;case'close-all-tabs':closeArchiveTabs('all');return;case'refresh-archive':if(s.archive)await openArchive(s.archive,s.password,{refresh:true});return;case'properties':await showProperties(false);return;case'archive-properties':await showProperties(true);return;case'save-nested':await saveNested();return;case'nested-open-submit':await retryNestedOpen();return;case'nested-close-save':await finishNestedClose('save');return;case'nested-close-discard':await finishNestedClose('discard');return;case'exit':await invoke('window_action',{action:'close'});return;case'find':focusArchiveSearch();return;case'select-all':visibleEntries().forEach(e=>s.selected.add(e.name));if($('qa-rows'))refreshSelection();return;case'select-mask':case'unselect-mask':if(s.archive)showSelectionMask(a==='select-mask');return;case'select-type':case'unselect-type':selectFocusedType(a==='select-type');return;case'invert':visibleEntries().forEach(e=>s.selected.has(e.name)?s.selected.delete(e.name):s.selected.add(e.name));if($('qa-rows'))refreshSelection();return;case'toggle-flat':if(!s.archive||(tabBusy()&&!s.backgroundExtraction))return;if(!s.flatView&&!s.search&&s.entries.length>=20000&&$('qa-search')?.value==='')await prepareLargeView($('qa-search'),'',true);else finishFlatToggle(!s.flatView);return;case'toggle-tree':root.dataset.tree=root.dataset.tree==='hidden'?'shown':'hidden';saveMenuLayout();updateToolbar();return;case'toggle-status':root.dataset.status=root.dataset.status==='hidden'?'shown':'hidden';saveMenuLayout();return;case'toolbar-standard':case'toolbar-large':case'toolbar-small':case'toolbar-hidden':root.dataset.toolbar=a.slice(8);saveMenuLayout();return;case'details':case'icons':s.listStyle=a;saveViewPreference();render();focusEntry(s.cursor);return;case'reverse-sort':s.reverse=!s.reverse;rows();syncViewControls();return;case'external-copies':await showRetainedEdits();return;case'external-retained-open':{const record=currentRetainedEdit();if(!record.nested)await invoke('reveal_path',{path:record.path});return;}case'external-retained-save':await saveRetainedEdit();return;case'external-edit':await beginExternalEdit();return;case'external-editor-default':$('oa-editor-path').value='';return;case'external-editor-pick':{const path=await invoke('pick_editor');if(path)$('oa-editor-path').value=path;}return;case'external-launch':await launchExternalEdit();return;case'external-sessions':await showExternalEdits();return;case'external-copy':if(externalCurrent){const dest=await invoke('pick_copy_save',{path:externalCurrent.path});if(dest){await invoke('copy_archive',{path:externalCurrent.path,dest});toast('已另存为 '+dest);}}return;case'external-save-confirm':confirmExternalFinish(true);return;case'external-discard-confirm':confirmExternalFinish(false);return;case'external-save':await finishExternalEdit(true);return;case'external-discard':await finishExternalEdit(false);return;case'open-as-archive':{const member=selectedNestedMember();if(!member)throw Error('请选中一个文件。');await openNestedEntry(member);}return;case'preview-selected':if(s.selected.size!==1)throw Error('请选中一个文件或文件夹。');await entry([...s.selected][0],{preview:true});return;case'codepage':showNameEncoding();return;case'codepage-apply':{
  const select=$('oa-codepage');
  if(!select||select.disabled)return;
  const nameEncoding=select.value?Number(select.value):null;
@@ -4408,9 +4496,13 @@ root.addEventListener('click',async event=>{
 root.addEventListener('click',e=>{const b=e.target.closest('[data-column-move]');if(!b)return;$('oa-fit-columns').checked=false;columnDraft=ArchiveColumns.move(columnDraft,b.dataset.columnMove,Number(b.dataset.delta));paintColumns();$('oa-column-list').querySelector(`[data-column-move="${b.dataset.columnMove}"][data-delta="${b.dataset.delta}"]`)?.focus();});
 root.addEventListener('contextmenu',e=>{const recent=e.target.closest('[data-recent]');if(recent){e.preventDefault();showRecentContext(recent,e);return;}const tab=e.target.closest('[data-tab-container]');if(tab){e.preventDefault();tab.querySelector('[data-archive-tab]')?.focus();showArchiveTabMenu(tab.dataset.tabContainer,e);return;}const row=e.target.closest('[data-row]');if(row){e.preventDefault();focusEntry(row.dataset.row);if(!s.selected.has(row.dataset.row))selectRow(row.dataset.row,{});showRowMenu({getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY})});}});
 document.addEventListener('keydown',e=>{if(e.defaultPrevented||isCompositionKey(e)||!overlay.hidden||(e.altKey&&e.key==='F4'))return;const key=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;if(ctrl&&key==='tab'){e.preventDefault();cycleArchiveTab(e.shiftKey?-1:1);return;}if(ctrl&&key==='w'){e.preventDefault();closeArchiveTabs('current');return;}if(ctrl&&key==='f'&&$('qa-search')){e.preventDefault();focusArchiveSearch();return;}if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;const map=ctrl?{o:'open',n:'compress',e:'extract',t:'test',w:'close-archive',r:'refresh-archive',f:'find',a:'select-all',c:e.shiftKey?'copy-path':'copy-files',v:'paste-files',s:'save-nested'}:{f1:'about',f2:'rename',f4:'close-archive',f5:'settings',f7:'toggle-tree',delete:'delete',insert:'add',backspace:'up'};const a=e.altKey&&!ctrl&&key==='enter'?'properties':ctrl&&e.shiftKey&&key==='m'?'comment':ctrl&&key==='delete'?'recycle-archive':map[key];if(a&&s.page!=='files'&&!['open','compress','exit','close-archive','settings','about','toggle-tree'].includes(a))return;if(a){e.preventDefault();action(a).catch(error);}});
-root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.dataset.archiveTab!==undefined){switchArchiveTab(b.dataset.archiveTab);return;}if(b.dataset.tabClose!==undefined){closeArchiveTabs('one',b.dataset.tabClose);return;}if(b.dataset.tabCloseOthers!==undefined){closeArchiveTabs('others',b.dataset.tabCloseOthers);return;}if(b.dataset.menuBack!==undefined){commandMenu.back();return;}if(b.dataset.menu){commandMenu.expand(b);return;}if(b.dataset.treeToggle!==undefined){const p=b.dataset.treeToggle;s.collapsed.has(p)?s.collapsed.delete(p):s.collapsed.add(p);renderChrome();focusTreePath(p);return;}if(b.dataset.breadcrumb!==undefined){gotoArchiveFolder(b.dataset.breadcrumb);root.querySelector('.oa-breadcrumb button:last-child')?.focus();return;}if(b.dataset.tree!==undefined){if((s.active&&!s.backgroundExtraction)||$('qa-tools')?.contentWindow?.obzBusy)throw Error('请先等待或取消当前任务。');gotoArchiveFolder(b.dataset.tree);focusTreePath(b.dataset.tree);return;}if(b.dataset.compressionPage){const job=s.jobs.find(job=>job.id===b.dataset.compressionPage);if(job){job.resultPage=Number(b.dataset.resultPage);if(s.page==='history')render();else renderInlineTask();}return;}if(b.dataset.compressionDraft){const job=s.jobs.find(job=>job.id===b.dataset.compressionDraft);if(job)restoreCompressionDraft(job);return;}if(b.dataset.compressionOutput){await useCompressionResult(b);return;}if(b.dataset.jobOutput){const j=s.jobs.find(j=>String(j.id)===b.dataset.jobOutput),path=j?.outputPath;if(path)await invoke('reveal_path',{path});return;}if(b.dataset.launchTool){if(s.active)throw Error('请先等待或取消当前任务。');showTool(b.dataset.launchTool,b.dataset.toolTitle);return;}if(b.dataset.place){await setDestination(s.known?.[b.dataset.place]||'');return;}if(b.dataset.directory){await setDestination(b.dataset.directory);return;}if(b.dataset.window){await invoke('window_action',{action:b.dataset.window});return;}if(b.dataset.view){navigate(b.dataset.view);return;}if(b.dataset.theme){s.theme=b.dataset.theme;appearance();return;}if(b.dataset.recent!==undefined){const path=s.recent[Number(b.dataset.recent)];try{await openArchive(path);}catch(e){showOpenFailure(path,e);}return;}if(b.dataset.entry){selectRow(b.dataset.entry,e);return;}if(b.dataset.sort){s.reverse=s.sort===b.dataset.sort?!s.reverse:false;s.sort=b.dataset.sort;rows();syncViewControls();return;}if(b.dataset.profile!==undefined){compress(s.profiles[Number(b.dataset.profile)]);return;}if(b.dataset.profileDelete!==undefined){s.profiles.splice(Number(b.dataset.profileDelete),1);localStorage.setItem('qing-profiles',JSON.stringify(s.profiles));render();return;}if(b.dataset.action){const closeExpandedMenu=['app-menu','extract-menu','archive-maintenance'].includes(b.dataset.action)&&b.getAttribute('aria-expanded')==='true';const fromMenu=b.closest('#oa-menu');
+root.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.dataset.focusTask){focusInlineTask(b.dataset.focusTask);return;}if(b.dataset.archiveTab!==undefined){switchArchiveTab(b.dataset.archiveTab);return;}if(b.dataset.tabClose!==undefined){closeArchiveTabs('one',b.dataset.tabClose);return;}if(b.dataset.tabCloseOthers!==undefined){closeArchiveTabs('others',b.dataset.tabCloseOthers);return;}if(b.dataset.menuBack!==undefined){commandMenu.back();return;}if(b.dataset.menu){commandMenu.expand(b);return;}if(b.dataset.treeToggle!==undefined){const p=b.dataset.treeToggle;s.collapsed.has(p)?s.collapsed.delete(p):s.collapsed.add(p);renderChrome();focusTreePath(p);return;}if(b.dataset.breadcrumb!==undefined){gotoArchiveFolder(b.dataset.breadcrumb);root.querySelector('.oa-breadcrumb button:last-child')?.focus();return;}if(b.dataset.tree!==undefined){if((s.active&&!s.backgroundExtraction)||$('qa-tools')?.contentWindow?.obzBusy)throw Error('请先等待或取消当前任务。');gotoArchiveFolder(b.dataset.tree);focusTreePath(b.dataset.tree);return;}if(b.dataset.compressionPage){const job=s.jobs.find(job=>job.id===b.dataset.compressionPage);if(job){job.resultPage=Number(b.dataset.resultPage);if(s.page==='history')render();else renderInlineTask();}return;}if(b.dataset.compressionDraft){const job=s.jobs.find(job=>job.id===b.dataset.compressionDraft);if(job)restoreCompressionDraft(job);return;}if(b.dataset.compressionOutput){await useCompressionResult(b);return;}if(b.dataset.jobOutput){const j=s.jobs.find(j=>String(j.id)===b.dataset.jobOutput),path=j?.outputPath;if(path)await invoke('reveal_path',{path});return;}if(b.dataset.launchTool){if(s.active)throw Error('请先等待或取消当前任务。');showTool(b.dataset.launchTool,b.dataset.toolTitle);return;}if(b.dataset.place){await setDestination(s.known?.[b.dataset.place]||'');return;}if(b.dataset.directory){await setDestination(b.dataset.directory);return;}if(b.dataset.window){await invoke('window_action',{action:b.dataset.window});return;}if(b.dataset.view){navigate(b.dataset.view);return;}if(b.dataset.theme){s.theme=b.dataset.theme;appearance();return;}if(b.dataset.recent!==undefined){const path=s.recent[Number(b.dataset.recent)];try{await openArchive(path);}catch(e){showOpenFailure(path,e);}return;}if(b.dataset.entry){selectRow(b.dataset.entry,e);return;}if(b.dataset.sort){s.reverse=s.sort===b.dataset.sort?!s.reverse:false;s.sort=b.dataset.sort;rows();syncViewControls();return;}if(b.dataset.profile!==undefined){compress(s.profiles[Number(b.dataset.profile)]);return;}if(b.dataset.profileDelete!==undefined){s.profiles.splice(Number(b.dataset.profileDelete),1);localStorage.setItem('qing-profiles',JSON.stringify(s.profiles));render();return;}if(b.dataset.action){const closeExpandedMenu=['app-menu','extract-menu','archive-maintenance'].includes(b.dataset.action)&&b.getAttribute('aria-expanded')==='true';const fromMenu=b.closest('#oa-menu');
  hideMenu();
  if(fromMenu&&menuReturnFocus?.isConnected)menuReturnFocus.focus({preventScroll:true});
+ if(b.dataset.action==='canceljob'){
+  const id=b.dataset.jobId||b.closest('[data-job-card]')?.dataset.jobCard;
+  if(id&&/^\d+$/.test(id))return await cancelTask(Number(id));
+ }
  if(!closeExpandedMenu)await action(b.dataset.action)};}catch(e){error(e);}});
 root.addEventListener('input',e=>{if(e.target.id==='qa-open-path')offerRepairAfterOpenFailure('','');if(e.target.id==='oa-icon-size')setIconSize(Number(e.target.value));if(['qa-inputs','qa-edit-inputs'].includes(e.target.id)){if(e.inputType==='insertFromPaste')refreshPastedSources(e.target);refreshSources();}if(e.target.id==='qa-save'||e.target.id==='oa-save-folder'){e.target.qzRevision=(e.target.qzRevision||0)+1;e.target.dataset.explicit=String(!!e.target.value.trim());if(e.target.id==='qa-save')syncPendingSave(e.target,false);clearCompressionPlan();}if(['qa-new-password','oa-password-again'].includes(e.target.id))syncCompressionPassword();if(e.target.id==='qa-volume')clearCompressionPlan();if(e.target.id==='qa-search'&&!e.isComposing)updateArchiveSearch(e.target);});
 root.addEventListener('change',e=>{const t=e.target;if(t.id==='oa-add-preserve-atime'){window.QingInputAtime.preservePreference(t.checked);return;}if(timePreferenceIds.includes(t.id)){saveTimePreferences();return;}if(t.id==='oa-file-menu'){t.disabled=true;invoke('set_file_compression_menu',{enabled:t.checked}).then(v=>{fileMenuEnabled=v;t.checked=v;}).catch(e=>{t.checked=fileMenuEnabled;error(e);}).finally(()=>t.disabled=false);return;}if(t.id==='oa-folder-menu'){t.disabled=true;invoke('set_folder_menu',{enabled:t.checked}).then(v=>{folderMenuEnabled=v;t.checked=v;}).catch(e=>{t.checked=folderMenuEnabled;error(e);}).finally(()=>t.disabled=false);return;}if(t.id==='oa-text-encoding'){loadTextPreview($('qa-file-preview'),t.value).catch(error);}if(t.id==='oa-search-scope'){const input=$('qa-search');if(input.value)updateArchiveSearch(input,t.value);else s.searchScope=t.value;}if(t.id==='oa-sort'){s.sort=t.value;rows();syncViewControls();}if(t.dataset.association!==undefined){t.checked?associationSelection.add(t.dataset.association):associationSelection.delete(t.dataset.association);syncAssociationActions();}if(t.id==='qa-format')changeCompressionFormat();if(t.id==='qa-save')changeCompressionSave(t);if(t.id==='oa-separate')changeCompressionMode();if(['oa-method','oa-solid','qa-level'].includes(t.id))syncCompressionControls();if(t.id==='oa-show-password'){for(const id of ['qa-new-password','oa-password-again'])$(id).type=t.checked?'text':'password';}if(t.dataset.select){if(lastSelectShift)selectRow(t.dataset.select,{shiftKey:true});else{t.checked?s.selected.add(t.dataset.select):s.selected.delete(t.dataset.select);s.anchor=t.dataset.select;refreshSelection();}lastSelectShift=false;}if(t.id==='qa-all'){visibleEntries().forEach(v=>t.checked?s.selected.add(v.name):s.selected.delete(v.name));refreshSelection();}const k={'qa-theme':'theme','qa-material':'material','qa-density':'density','qa-defaultconflict':'overwrite'}[t.id];if(k){s[k]=k==='overwrite'&&t.value==='overwrite'?'error':t.value;appearance();}});
@@ -4489,7 +4581,7 @@ window.__TAURI__.event.listen('snap-button-state',event=>{
 syncWindowControls();
 root.querySelector('.qa-titlebar').addEventListener('pointerdown',e=>{if(e.button===0&&!e.target.closest('button'))invoke('window_action',{action:'drag'}).catch(error);});
 root.querySelector('.qa-titlebar').addEventListener('dblclick',e=>{if(!e.target.closest('button'))invoke('window_action',{action:'maximize'}).catch(error);});
-window.__TAURI__.event.listen('close-requested',()=>{if(!tabBusy()){closeArchiveTabs('exit');return;}if($('oa-exit-confirm'))return;clearToast();s.returnPage=overlay.dataset.page;overlay.dataset.page='close-confirm';overlay.hidden=false;root.querySelector('.qa-shell').inert=true;if($('oa-task-panel'))$('oa-task-panel').inert=true;overlay.querySelectorAll('.qa-dialog').forEach(e=>e.inert=true);const box=document.createElement('section');box.id='oa-exit-confirm';box.className='qa-dialog';box.style.position='absolute';box.style.zIndex='40';box.innerHTML='<h2>任务正在进行</h2><p>取消当前任务并关闭？已完成的输出会保留。</p><div class="qa-dialog-footer">'+btn('继续任务','keep-running')+btn('取消任务并退出','cancel-exit','danger')+'</div>';overlay.append(box);box.querySelector('button').focus();}).catch(error);
+window.__TAURI__.event.listen('close-requested',()=>{if(!tabBusy()){closeArchiveTabs('exit');return;}if($('oa-exit-confirm'))return;clearToast();s.returnPage=overlay.dataset.page;overlay.dataset.page='close-confirm';overlay.hidden=false;root.querySelector('.qa-shell').inert=true;if($('oa-task-panel'))$('oa-task-panel').inert=true;overlay.querySelectorAll('.qa-dialog').forEach(e=>e.inert=true);const box=document.createElement('section');box.id='oa-exit-confirm';box.className='qa-dialog';box.style.position='absolute';box.style.zIndex='40';box.innerHTML='<h2>任务正在进行</h2><p>取消所有运行中的任务并关闭？已完成的输出会保留。</p><div class="qa-dialog-footer">'+btn('继续任务','keep-running')+btn('取消任务并退出','cancel-exit','danger')+'</div>';overlay.append(box);box.querySelector('button').focus();}).catch(error);
 
 function recycleBlockReason(path,overwrite,{partial=false,deep=false,nested=false}={}){
  if(nested)return '有内层压缩包打开，请先保存并关闭内层标签。';
@@ -4716,21 +4808,28 @@ function syncAssociationActions(){
  if(!save)return;
  const count=changedAssociations().length;
  save.disabled=associationBusy||count===0;
+ $('oa-association-repair').disabled=associationBusy||count!==0||!associationSelection.size;
  $('oa-association-revert').hidden=count===0;
  $('oa-association-count').textContent=count?`有 ${count} 项更改待保存`:'';
 }
-function revertAssociationChanges(){
+function selectAssociations(common=false){
  if(associationBusy||!associationEntries)return;
- associationSelection=new Set(associationEntries.filter(entry=>entry.registered).map(entry=>entry.extension));
+ if(common){
+  for(const entry of associationEntries)if(entry.common)associationSelection.add(entry.extension);
+ }else associationSelection=new Set(associationEntries.filter(entry=>entry.registered).map(entry=>entry.extension));
  for(const box of main.querySelectorAll('[data-association]'))box.checked=associationSelection.has(box.dataset.association);
  syncAssociationActions();
  main.querySelector('[data-association]')?.focus({preventScroll:true});
 }
+function revertAssociationChanges(){selectAssociations();}
 function associationPage(){
  const count=changedAssociations().length;
  return `<div class="qa-heading"><div><h1>文件关联</h1><p>选择可用 qing-zip 打开的文件格式。</p></div>${btn('返回设置','settings','quiet')}</div>
  <section class="qa-setting-group"><p class="qa-sub">勾选并保存后，qing-zip 会出现在这些格式的“打开方式”中。默认应用由 Windows 管理。</p>
- <div class="qa-actions">${btn('在 Windows 中设为默认','default-apps')}<button type="button" class="qa-button quiet" data-action="associations-refresh" ${associationBusy?'disabled':''}>刷新状态</button></div></section>
+ <div class="qa-actions">${btn('在 Windows 中设为默认','default-apps')}
+ <button type="button" class="qa-button quiet" data-action="associations-common" ${associationBusy||!associationEntries?'disabled':''}>勾选常用格式</button>
+ <button type="button" class="qa-button quiet" id="oa-association-repair" data-action="associations-repair" ${associationBusy||count||!associationSelection.size?'disabled':''}>修复打开方式</button>
+ <button type="button" class="qa-button quiet" data-action="associations-refresh" ${associationBusy?'disabled':''}>刷新状态</button></div></section>
  <div id="oa-association-status" role="status">${esc(associationError||(associationBusy?'正在读取或保存文件关联…':''))}</div>
  ${associationEntries?`<div class="oa-association-table"><table><thead><tr><th>注册打开方式</th><th>本程序已注册</th><th>当前默认应用</th></tr></thead>
  <tbody>${associationEntries.map(e=>`<tr><td><label class="qa-check"><input type="checkbox" data-association="${esc(e.extension)}" ${associationSelection.has(e.extension)?'checked':''} ${associationBusy?'disabled':''}>${esc(e.extension.toUpperCase())}</label></td>
@@ -4751,15 +4850,17 @@ async function loadAssociations(){
  }catch(e){associationError=taskError(e);throw e;}
  finally{associationBusy=false;if(s.page==='associations')render();}
 }
-async function saveAssociations(){
- if(associationBusy||!changedAssociations().length)return;
+async function saveAssociations(repair=false){
+ if(associationBusy||!associationEntries)return;
+ if(repair?changedAssociations().length||!associationSelection.size:!changedAssociations().length)return;
  associationBusy=true;associationError='';
- const extensions=[...associationSelection];
  if(s.page==='associations')render();
  try{
+  const extensions=repair?(await invoke('association_status')).filter(e=>e.registered).map(e=>e.extension):[...associationSelection];
+  if(repair&&!extensions.length)throw Error('注册状态已改变，请刷新后重新选择。');
   associationEntries=await invoke('set_file_associations',{extensions});
   associationSelection=new Set(associationEntries.filter(e=>e.registered).map(e=>e.extension));
-  toast('已保存所选格式。');
+  toast(repair?'已重新注册打开方式，Windows 默认应用保持不变。':'已保存所选格式。');
  }catch(e){associationError=taskError(e);throw e;}
  finally{associationBusy=false;if(s.page==='associations')render();}
 }
@@ -4966,7 +5067,7 @@ window.addEventListener('blur',()=>{if(!$('oa-menu').hidden)hideMenu();});
 root.addEventListener('keydown',handleArchiveSearchKeydown);
 root.addEventListener('keydown',handleFileKeydown);
 function rememberRecent(path){if(archiveTabs.some(t=>t.nestedId&&archiveKey(t.archive)===archiveKey(path)))return;s.recent=[path,...s.recent.filter(p=>archiveKey(p)!==archiveKey(path))].slice(0,12);localStorage.setItem('qing-recent',JSON.stringify(s.recent));}
-function tabBusy(){return !!s.active||s.activeBatchPlan?.operation==='extract'||!!homeIntake||openingArchive||openingImage||!!$('qa-tools')?.contentWindow?.obzBusy;}
+function tabBusy({allowExtractions=false}={}){return (!!s.active&&!(allowExtractions&&s.tabExtractions?.length))||s.activeBatchPlan?.operation==='extract'||!!homeIntake||openingArchive||openingImage||!!$('qa-tools')?.contentWindow?.obzBusy;}
 function invalidateListing(path,revision){
  if(!path||!revision)return;
  const tab=archiveTabs.find(t=>archiveKey(t.archive)===archiveKey(path));
@@ -5055,7 +5156,10 @@ function restoreArchiveTabFocus(tab,origin,restoreScroll=true){
   button?.scrollIntoView({block:'nearest',inline:'nearest'});
  });
 }
-function switchArchiveTab(id){const origin=archiveTabFocusOrigin();hideMenu();const tab=archiveTabs.find(t=>t.id===id);if(!tab)return;if(tabBusy()&&!s.backgroundExtraction){toast('任务正在进行，请先等待或取消后再切换标签。');return;}saveCurrentTab();resetPreviewState();currentTabId=id;applyTab(tab);close();s.page='files';s.view='archive';render();restoreArchiveTabFocus(tab,origin);}
+function switchArchiveTab(id){const origin=archiveTabFocusOrigin();hideMenu();const tab=archiveTabs.find(t=>t.id===id);if(!tab)return;if(tabBusy()&&!s.backgroundExtraction){toast('任务正在进行，请先等待或取消后再切换标签。');return;}saveCurrentTab();resetPreviewState();currentTabId=id;applyTab(tab);close();s.page='files';s.view='archive';
+ const task=s.inlinePair?.find(job=>!job.inlineDismissed&&job.status==='running'&&archiveKey(job.path)===archiveKey(tab.archive));
+ if(task)s.inlineTask=task.id;
+ render();restoreArchiveTabFocus(tab,origin);}
 function wipeTab(tab){tab.password='';tab.entries=[];tab.searchOrigin=null;tab.archiveDetails=null;tab.selected?.clear();tab.collapsed?.clear();}
 let removingArchiveTabs=false,closingArchiveTabs=false,finishingArchiveTabs=false;
 async function removeArchiveTabs(remove,origin=archiveTabFocusOrigin()){
@@ -5076,7 +5180,7 @@ async function removeArchiveTabs(remove,origin=archiveTabFocusOrigin()){
 function discardArchiveTab(path,{preserveJob=false}={}){const target=archiveTabs.find(t=>archiveKey(t.archive)===archiveKey(path));if(!target)return;const index=archiveTabs.indexOf(target),wasCurrent=target.id===currentTabId;archiveTabs.splice(index,1);wipeTab(target);resetPreviewState();invoke('clear_preview_cache').catch(()=>{});if(wasCurrent){const next=archiveTabs[Math.min(index,archiveTabs.length-1)];if(next){currentTabId=next.id;applyTab(next);}else emptyArchiveState();}if(!preserveJob){s.page='files';s.view=s.archive?'archive':'home';}renderArchiveTabs();}
 function cycleArchiveTab(direction){if(archiveTabs.length<2)return;const index=archiveTabs.findIndex(t=>t.id===currentTabId),next=(index+direction+archiveTabs.length)%archiveTabs.length;switchArchiveTab(archiveTabs[next].id);}
 function showArchiveTabMenu(id,event){rememberMenuFocus();const box=$('oa-menu');box.innerHTML=`<div class="oa-menu-title">标签管理</div><button type="button" data-tab-close="${id}">关闭此标签<small>Ctrl+W</small></button><button type="button" data-tab-close-others="${id}">关闭其他标签</button><button type="button" data-action="close-all-tabs">关闭所有标签</button>`;positionMenu(box,{getBoundingClientRect:()=>({left:event.clientX,bottom:event.clientY})});box.querySelector('button')?.focus();}
-function enqueueArchives(paths){if(!Array.isArray(paths))return;for(const path of paths){if(typeof path!=='string'||!path.trim())continue;if(!pendingArchivePaths.some(p=>archiveKey(p)===archiveKey(path)))pendingArchivePaths.push(path);}renderArchiveTabs();if(pendingArchivePaths.length&&(tabBusy()||!overlay.hidden))toast(`已加入 ${pendingArchivePaths.length} 个待打开文件，当前操作结束后继续。`);pumpArchiveQueue().catch(error).finally(schedulePendingQueue);}
+function enqueueArchives(paths){if(!Array.isArray(paths))return;for(const path of paths){if(typeof path!=='string'||!path.trim())continue;if(!pendingArchivePaths.some(p=>archiveKey(p)===archiveKey(path)))pendingArchivePaths.push(path);}renderArchiveTabs();if(pendingArchivePaths.length&&(tabBusy({allowExtractions:true})||!overlay.hidden))toast(`已加入 ${pendingArchivePaths.length} 个待打开文件，当前操作结束后继续。`);pumpArchiveQueue().catch(error).finally(schedulePendingQueue);}
 function shellQueueStatus(){if(!pendingShellExtractions.length)return '';const first=pendingShellExtractions[0],failed=first.state==='failed'||first.state==='cancelled';return `<div class="qa-jobcard"><strong>${shellQueuePaused?'解压队列已暂停':'解压队列'} · ${pendingShellExtractions.length} 个压缩包</strong>${failed?`<p class="qa-sub">${esc(filename(first.path))}</p><div class="qa-error" role="alert">${esc(first.error||'任务未完成')}</div>`:''}<div class="qa-actions">${shellQueuePaused?first.passwordNeeded?btn('输入密码重试','shell-password','primary'):first.conflict?btn('处理同名文件','shell-conflict','primary'):btn(failed?'重试':'继续队列','shell-continue','primary'):''}${shellQueuePaused&&failed?btn(pendingShellExtractions.length>1?'跳过并继续':'移除此项','shell-skip'):''}${btn(shellActiveRequest?'清空等待项':'清空队列','shell-clear','quiet')}</div></div>`;}
 function clearShellSecret(request){if(request)delete request.password;}
 function clearShellQueue(){for(const request of pendingShellExtractions)clearShellSecret(request);clearShellSecret(shellActiveRequest);clearShellSecret(shellPasswordRequest);pendingShellExtractions.splice(0,pendingShellExtractions.length,...(shellActiveRequest?[shellActiveRequest]:[]));shellQueuePaused=false;shellQueueInterrupted=!!shellActiveRequest;shellPasswordRequest=null;const input=$('qa-shell-password');if(input){input.value='';close();}if(s.page==='history')render();else renderProgress();}
@@ -5222,7 +5326,7 @@ function schedulePendingQueue() {
     pumpArchiveQueue().catch(error).finally(schedulePendingQueue);
   }, 350);
 }
-async function pumpArchiveQueue(){if(shellQueueRunning||openQueueRunning)return;if(pendingFileGroups.length&&!tabBusy()&&overlay.hidden){showCompressionFiles(pendingFileGroups.shift());return;}if(pendingFolders.length&&!tabBusy()&&overlay.hidden){const folder=pendingFolders.shift();showCompressionFiles([folder]);return;}if(pendingShellExtractions.length&&!shellQueuePaused&&!tabBusy()&&overlay.hidden){await pumpShellExtractions();return;}if(!pendingArchivePaths.length||tabBusy()||!overlay.hidden)return;openQueueRunning=true;try{while(pendingArchivePaths.length&&!tabBusy()&&overlay.hidden){const path=pendingArchivePaths.shift();renderArchiveTabs();try{await openArchive(path,'',{queued:true});}catch(e){showOpenFailure(path,e);if(/密码/.test(String(e)))$('qa-open-password')?.focus();break;}}}finally{openQueueRunning=false;renderArchiveTabs();}}
+async function pumpArchiveQueue(){if(shellQueueRunning||openQueueRunning)return;if(pendingFileGroups.length&&!tabBusy()&&overlay.hidden){showCompressionFiles(pendingFileGroups.shift());return;}if(pendingFolders.length&&!tabBusy()&&overlay.hidden){const folder=pendingFolders.shift();showCompressionFiles([folder]);return;}if(pendingShellExtractions.length&&!shellQueuePaused&&!tabBusy()&&overlay.hidden){await pumpShellExtractions();return;}if(!pendingArchivePaths.length||tabBusy({allowExtractions:true})||!overlay.hidden)return;openQueueRunning=true;try{while(pendingArchivePaths.length&&!tabBusy({allowExtractions:true})&&overlay.hidden){const path=pendingArchivePaths.shift();renderArchiveTabs();try{await openArchive(path,'',{queued:true});}catch(e){showOpenFailure(path,e);if(/密码/.test(String(e)))$('qa-open-password')?.focus();break;}}}finally{openQueueRunning=false;renderArchiveTabs();}}
 let nativeDrainAgain=false;
 async function drainNativeArchives(){
  if(drainingNativeQueue){nativeDrainAgain=true;return false;}

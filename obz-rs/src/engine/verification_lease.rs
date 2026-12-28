@@ -19,6 +19,14 @@ pub struct VerifiedArchive {
     active:Mutex<Vec<Arc<AtomicBool>>>,
 }
 impl VerifiedArchive {
+    /// Cache eviction and unrelated task cleanup must not cancel a reader
+    /// that is already using this proof. Serialize with begin_reuse.
+    pub fn revoke_if_idle(&self) -> bool {
+        let active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.is_empty() { return false; }
+        self.revoked.store(true, Ordering::SeqCst);
+        true
+    }
     /// Revocation is trusted-process state, never a deserializable permission.
     pub fn revoke(&self) {
         let active=self.active.lock().unwrap_or_else(|e|e.into_inner());
@@ -174,6 +182,30 @@ mod tests {
         let first=t.path().join("source.7z.001");assert!(first.exists());(t,first,bytes)
     }
     fn options(capture:&Capture)->EngineOptions{EngineOptions{selected:vec!["payload.bin".into()],verification_capture:Some(capture.clone()),..Default::default()}}
+    #[test]
+    fn idle_eviction_preserves_active_decode_and_explicit_revoke_still_cancels() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("selection.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("one.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"ordinary file").unwrap();
+        drop(zip.finish().unwrap());
+        let captured = Capture::default();
+        captured.complete(path.clone(), crate::engine_stream::pin(&path).unwrap(), vec![], vec![]);
+        let proof = captured.take().unwrap();
+        let reader = Capture::default();
+        let control = JobControl::new();
+        assert!(reader.begin_reuse(proof.clone(), &control));
+        assert!(!proof.revoke_if_idle());
+        assert!(!control.cancelled.load(Ordering::SeqCst));
+        reader.finish_reuse().unwrap();
+        assert!(reader.begin_reuse(proof.clone(), &control));
+        proof.revoke();
+        assert!(control.cancelled.load(Ordering::SeqCst));
+        assert!(reader.finish_reuse().is_err());
+        assert!(proof.revoke_if_idle());
+        assert!(!Capture::default().begin_reuse(proof, &JobControl::new()));
+    }
     #[test]
     fn zip_items_reuse_only_pinned_full_verification() {
         let temp = tempfile::tempdir().unwrap();

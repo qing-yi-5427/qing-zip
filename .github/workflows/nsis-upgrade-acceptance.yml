@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/installer.nsi'
       - 'scripts/check-nsis-upgrade-hosted.py'
+      - 'scripts/check-hosted-explorer.py'
       - 'scripts/test-hosted-installer-guard.py'
       - '.github/workflows/nsis-upgrade-acceptance.yml'
   workflow_dispatch:
@@ -62,6 +63,17 @@ jobs:
           if ($LASTEXITCODE) { throw 'Candidate build failed' }
           Copy-Item (Join-Path $buildDir 'x86_64-pc-windows-msvc/release/hardened-build.json') evidence/hardened-build.json
           Copy-Item (Join-Path $buildDir 'x86_64-pc-windows-msvc/release/pe-security.json') evidence/pe-security.json
+      - name: Verify the fresh installer's multi-select verbs, Open With and removal
+        shell: pwsh
+        run: |
+          cmake -S qing-shell -B target/qing-shell -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build target/qing-shell --config Release --target qing-shell-classic-forwarding
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dist=Join-Path $env:RUNNER_TEMP 'qz-nsis-dist'
+          $version=(Get-Content obz-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
+          python scripts/check-hosted-explorer.py --exe (Join-Path $dist "qing-zip-$version-portable/qing-zip.exe") --setup (Join-Path $dist "qing-zip-$version-setup.exe") --probe target/qing-shell/Release/qing-shell-classic-forwarding.exe --out evidence/fresh-explorer
+          exit $LASTEXITCODE
       - name: Install official release, upgrade, verify, and uninstall
         shell: pwsh
         run: |

@@ -46,3 +46,32 @@ test('refresh merges unsaved additions and removals with external updates and sa
   assert.equal(vm.runInContext('changedAssociations().length', context), 0);
   assert.equal(saves.length, 1);
 });
+
+test('common formats are additive and explicit repair reloads the saved selection', async () => {
+  const saved=[];
+  let enabled=['.iso'];
+  const ctx=vm.createContext({
+    s:{page:'associations'},render(){},toast(){},taskError:String,$:()=>null,
+    main:{querySelectorAll:()=>[],querySelector:()=>null},
+    async invoke(command,args){
+      if(command==='set_file_associations'){
+        enabled=Array.from(args.extensions);
+        saved.push([...enabled].sort());
+      }
+      return ['.zip','.rar','.iso','.wim'].map(extension=>({
+        extension,common:['.zip','.rar'].includes(extension),registered:enabled.includes(extension)
+      }));
+    }
+  });
+  vm.runInContext(state+'\n'+handlers,ctx);
+  await ctx.loadAssociations();
+  ctx.selectAssociations(true);
+  await ctx.saveAssociations(true);
+  assert.deepEqual(saved,[]);
+  await ctx.saveAssociations();
+  assert.deepEqual(saved,[['.iso','.rar','.zip']]);
+  enabled=['.zip'];
+  await ctx.saveAssociations(true);
+  assert.deepEqual(saved.at(-1),['.zip']);
+  assert.equal(ctx.changedAssociations().length,0);
+});

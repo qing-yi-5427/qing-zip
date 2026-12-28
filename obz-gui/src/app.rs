@@ -308,6 +308,14 @@ fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     let early_action = if matches!(args.as_slice(), [arg] if arg == "--unregister-owned-associations") {
         Some(associations::unregister_for_uninstall())
+    } else if matches!(args.as_slice(), [arg] if arg == "--install-open-with") {
+        Some(associations::open_with::install())
+    } else if matches!(args.as_slice(), [arg] if arg == "--upgrade-folder-menu") {
+        Some(associations::folder_menu::configure(true, true))
+    } else if matches!(args.as_slice(), [arg] if arg == "--unregister-folder-menu") {
+        Some(associations::folder_menu::configure(false, false))
+    } else if matches!(args.as_slice(), [arg] if arg == "--register-compression-menus") {
+        Some(associations::enable_compression_menus())
     } else if matches!(args.as_slice(), [arg] if arg == "--register-quick-menu" || arg == "--unregister-quick-menu") {
         Some(associations::quick_menu::set_quick_extraction(Some(args[0] == "--register-quick-menu"), None).map(|_| ()))
     } else {

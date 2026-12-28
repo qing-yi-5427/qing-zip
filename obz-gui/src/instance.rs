@@ -175,6 +175,20 @@ fn queue_arguments(args: Vec<String>, cwd: &Path) {
         }
     }
 }
+/// Unlike browsing an archive, one compression selection can contain both
+/// directories and files. Validate again in the receiving app before queuing.
+pub(crate) fn canonical_compression_path(path: &Path) -> Result<String, String> {
+    let text = path.to_str().ok_or("无效的文件路径")?;
+    if !path.is_absolute() || path.file_name().is_none()
+        || text.starts_with(r"\\.\") || text.starts_with(r"\\?\")
+        || text.contains(['\0', '\r', '\n', '"'])
+        || path.components().any(|p| matches!(p, std::path::Component::Normal(s) if s.to_string_lossy().contains(':')))
+    {
+        return Err("请选择普通文件或文件夹".into());
+    }
+    let info = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    canonical_spelling(path, info.is_dir())
+}
 fn compression_files(args: &[String], cwd: &Path) -> Result<Vec<String>, String> {
     if !(1..=128).contains(&args.len()) {
         return Err(LIMIT_MESSAGE.into());
@@ -185,7 +199,7 @@ fn compression_files(args: &[String], cwd: &Path) -> Result<Vec<String>, String>
             return Err("压缩来源包含无效文件路径".into());
         }
         let path = cwd.join(name);
-        let path = canonical_archive_path(path.to_str().ok_or("无效的文件路径")?.to_owned())?;
+        let path = canonical_compression_path(&path)?;
         if !files.contains(&path) { files.push(path); }
     }
     Ok(files)
@@ -257,6 +271,24 @@ mod tests {
     fn extraction_requests_reject_directories_and_missing_paths() {
         let root = tempfile::tempdir().unwrap();
         assert!(extraction_requests(vec![root.path().display().to_string(), root.path().join("missing.zip").display().to_string()], StartupMode::QuickExtract).is_empty());
+    }
+    #[test]
+    fn mixed_compression_preserves_both_orders_and_rejects_incomplete_groups() {
+        let temp=tempfile::tempdir().unwrap();
+        let dir=temp.path().join("相册 1");
+        let file=temp.path().join("说明.txt");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(&file,b"readme").unwrap();
+        let mut names=vec!["相册 1".to_string(),"说明.txt".to_string()];
+        let mut expected=vec![canonical_spelling(&dir,true).unwrap(),canonical_spelling(&file,false).unwrap()];
+        for _ in 0..2 {
+            assert_eq!(compression_files(&names,temp.path()).unwrap(),expected);
+            names.reverse();
+            expected.reverse();
+        }
+        names.push("missing".into());
+        assert!(compression_files(&names,temp.path()).is_err());
+        assert!(canonical_archive_path(dir.display().to_string()).is_err());
     }
     #[test]
     fn compression_arguments_accept_folders_only(){

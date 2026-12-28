@@ -4,7 +4,9 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}};
 use std::{io::{Read, Seek, SeekFrom}, fs::File, process::{Command, Stdio}, time::{Duration, Instant}};
 
-struct Job { control: JobControl, state: Mutex<JobState>, finished: std::sync::Condvar, matched_id: OnceLock<String> }
+mod slots;
+use slots::Slot;
+struct Job { slot: Slot, control: JobControl, state: Mutex<JobState>, finished: std::sync::Condvar, matched_id: OnceLock<String> }
 struct JobState { status: String, result: Option<Arc<OperationResponse>>, error: Option<String> }
 #[derive(Serialize)]
 pub struct Snapshot { id: u64, status: String, progress: Progress, result: Option<Arc<OperationResponse>>, error: Option<String> }
@@ -344,16 +346,16 @@ fn run_worker(request: Request, recycle: bool, use_book: bool, job: &Job) -> Res
 
 fn start_worker(mut request: Request, recycle_after: bool, control: JobControl, use_book: bool,
     finished: impl FnOnce(bool) + Send + 'static) -> Result<u64, String> {
+    let slot = Slot::for_request(&request);
     let mut jobs = registry().lock().map_err(|_|"job registry unavailable")?;
-    let running = jobs.values().filter(|j|j.state.lock().map(|s|s.status=="running").unwrap_or(true)).count();
-    if running >= 2 { return Err("已有两个任务运行，请等待完成后重试".into()); }
+    slot.admit(jobs.values().filter(|j|j.state.lock().map(|s|s.status=="running").unwrap_or(true)).map(|j| &j.slot))?;
     while jobs.len() >= 12 {
         let id = jobs.iter().find_map(|(id,j)|j.state.lock().ok().filter(|s|s.status!="running").map(|_|*id));
         if let Some(id)=id {jobs.remove(&id);} else {break;}
     }
     request.options.control=Some(control.clone());
     let verification=crate::verification::prepare(&mut request,recycle_after);
-    let job=Arc::new(Job{control,state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
+    let job=Arc::new(Job{slot,control,state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
     let id=NEXT.fetch_add(1,Ordering::Relaxed); jobs.insert(id,job.clone());
     let worker = std::thread::Builder::new().spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||run_worker(request,recycle_after,use_book,&job)))
@@ -441,7 +443,7 @@ pub fn cancel_operation(id:u64)->Result<(),String>{
     let job=registry().lock().map_err(|_|"job registry unavailable")?.get(&id).cloned().ok_or("任务不存在")?;
     let phase=job.control.progress.lock().unwrap_or_else(|e|e.into_inner());
     if phase.phase=="recycling" {return Err("原包正在移入回收站，此阶段不可取消".into());}
-    job.control.cancel(); crate::verification::revoke(); Ok(())
+    job.control.cancel(); crate::verification::revoke_idle(); Ok(())
 }
 
 // Only startup speculation owns an unclaimed ID and may drop its registry
@@ -578,7 +580,7 @@ pub fn forget_operation(id:u64)->Result<(),String>{
 
     #[test]
     fn completion_wait_handles_finished_and_inflight_jobs_without_lost_wakeup() {
-        let job=Arc::new(Job{control:JobControl::new(),state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
+        let job=Arc::new(Job{slot:Slot::Other,control:JobControl::new(),state:Mutex::new(JobState{status:"running".into(),result:None,error:None}),finished:std::sync::Condvar::new(),matched_id:OnceLock::new()});
         assert_eq!(wait_snapshot(&job,1,Duration::from_millis(1)).unwrap().status,"running");
         let worker=job.clone();
         let thread=std::thread::spawn(move||{

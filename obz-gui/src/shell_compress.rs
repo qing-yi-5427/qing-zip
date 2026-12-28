@@ -4,7 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
     os::windows::ffi::OsStrExt,
-    path::{Component, Path},
+    path::Path,
     process::{Command, Stdio},
     rc::Rc,
 };
@@ -33,13 +33,14 @@ use windows::{
 };
 
 const CLSID: GUID = GUID::from_u128(0xb1031e9c_f2aa_4658_8932_e2596415a942);
+const FOLDER_CLSID: GUID = GUID::from_u128(0x52147f90_2800_4780_b909_a5acd9772bc3);
 const SWITCH: &str = "--compress-files";
 type Launch = fn(&[String]) -> Result<()>;
 
 fn selected_paths(items: &IShellItemArray) -> Result<Vec<String>> {
     let count = unsafe { items.GetCount()? };
     if !(1..=128).contains(&count) {
-        return Err(Error::new(E_INVALIDARG, "每次可选择 1 至 128 个普通文件"));
+        return Err(Error::new(E_INVALIDARG, "每次可选择 1 至 128 个文件或文件夹"));
     }
     let mut paths = Vec::with_capacity(count as usize);
     for i in 0..count {
@@ -51,18 +52,8 @@ fn selected_paths(items: &IShellItemArray) -> Result<Vec<String>> {
         let copied = unsafe { name.to_string() };
         unsafe { CoTaskMemFree(Some(name.as_ptr().cast())) };
         let text = copied.map_err(|_| Error::new(E_INVALIDARG, "无效的 Unicode 文件名"))?;
-        let path = Path::new(&text);
-        if !path.is_absolute()
-            || text.contains(['\r', '\n', '"'])
-            || path.components().any(
-                |part| matches!(part, Component::Normal(s) if s.to_string_lossy().contains(':')),
-            )
-        {
-            return Err(Error::new(E_INVALIDARG, "请选择普通文件路径"));
-        }
-        // The receiving instance rechecks every file when it queues the group.
         paths.push(
-            crate::instance::canonical_archive_path(text)
+            crate::instance::canonical_compression_path(Path::new(&text))
                 .map_err(|e| Error::new(E_INVALIDARG, e))?,
         );
     }
@@ -96,13 +87,24 @@ fn compression_command(exe: &Path, paths: &[String]) -> Result<Command> {
 }
 
 fn launch_gui(paths: &[String]) -> Result<()> {
-    let exe = std::env::current_exe()?;
     if !crate::associations::file_compression_menu_enabled().map_err(|e| Error::new(E_FAIL, e))? {
         return Err(Error::new(
             E_ACCESSDENIED,
             "普通文件压缩入口已关闭或归属其他安装",
         ));
     }
+    start_compression(paths)
+}
+
+fn launch_folder_selection(paths: &[String]) -> Result<()> {
+    if !crate::associations::folder_menu::enabled().map_err(|e| Error::new(E_FAIL,e))? {
+        return Err(Error::new(E_ACCESSDENIED,"文件夹压缩入口已关闭或归属其他安装"));
+    }
+    start_compression(paths)
+}
+
+fn start_compression(paths: &[String]) -> Result<()> {
+    let exe = std::env::current_exe()?;
     // Forward no paths when a selection cannot travel as one command.
     // The application displays the next step outside the Explorer process.
     let mut cmd = match compression_command(&exe, paths) {
@@ -319,24 +321,27 @@ fn serve(
 }
 
 #[derive(Debug, PartialEq)]
-enum Startup { Server, Unregister }
+enum Startup { Server, FolderServer, Unregister }
 
 fn startup_mode(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<Result<Startup>> {
     let mode = args.next()?;
     if mode == "--unregister-compress-menu" {
         return Some(if args.next().is_none() { Ok(Startup::Unregister) } else { Err(E_INVALIDARG.into()) });
     }
-    if mode != "--shell-compress-server" { return None; }
+    let server = if mode == "--shell-compress-server" { Startup::Server }
+        else if mode == "--shell-compress-folder-server" { Startup::FolderServer }
+        else { return None; };
     if args.next().is_some_and(|s| !s.eq_ignore_ascii_case("-Embedding") && !s.eq_ignore_ascii_case("/Embedding"))
         || args.next().is_some() {
         return Some(Err(E_INVALIDARG.into()));
     }
-    Some(Ok(Startup::Server))
+    Some(Ok(server))
 }
 
 pub fn startup(args: &[std::ffi::OsString]) -> Option<Result<()>> {
     Some(startup_mode(args.iter().cloned())?.and_then(|mode| match mode {
         Startup::Server => serve(&CLSID, launch_gui, 30000, || Ok(())),
+        Startup::FolderServer => serve(&FOLDER_CLSID, launch_folder_selection, 30000, || Ok(())),
         Startup::Unregister => crate::associations::file_menu::set_file_compression_menu(false)
             .map(|_| ()).map_err(|e| Error::new(E_FAIL, e)),
     }))
