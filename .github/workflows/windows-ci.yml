@@ -499,8 +499,9 @@ jobs:
         shell: pwsh
         run: |
           $exe = @(Get-ChildItem -LiteralPath dist/x64 -Recurse -File -Filter qing-zip.exe)
-          if ($exe.Count -ne 1) { throw 'Expected the packaged x64 GUI' }
-          python scripts/check-parallel-extraction.py --exe $exe[0].FullName --out target/desktop-integration/tabs
+          $portable = @(Get-ChildItem -LiteralPath dist/x64 -Filter '*-portable.zip' -File)
+          if ($exe.Count -ne 1 -or $portable.Count -ne 1) { throw 'Expected the packaged x64 GUI and portable ZIP' }
+          python scripts/check-parallel-extraction.py --hosted --exe $exe[0].FullName --package $portable[0].FullName --hardening target/hardened/x86_64-pc-windows-msvc/release/hardened-build.json --out target/desktop-integration/tabs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/check-hosted-explorer.py --exe $exe[0].FullName --probe target/qing-shell/Release/qing-shell-classic-forwarding.exe --out target/desktop-integration/explorer
           exit $LASTEXITCODE

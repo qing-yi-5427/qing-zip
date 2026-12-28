@@ -1,5 +1,6 @@
 """Real overlap, independent cancellation and isolation of ordinary tab extractions."""
 import argparse
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,34 @@ helpers = runpy.run_path(str(Path(__file__).with_name("check-quick-extraction.py
 digest = helpers["digest"]
 
 
+@contextmanager
+def launch(exe, root, out, case, arguments, hosted, desktop=None):
+    if not hosted:
+        with helpers["private_process"](exe, root, arguments, desktop_name=desktop) as (page, process, _):
+            yield page
+            if win32event.WaitForSingleObject(process, 40000) != win32event.WAIT_OBJECT_0:
+                raise RuntimeError(f"The private GUI did not close after {case}")
+            assert win32process.GetExitCodeProcess(process) == 0
+        return
+    # Hosted WebView2 runs on the disposable runner's existing desktop.
+    # Use the same process and endpoint ownership checks as the batch tests.
+    batch = runpy.run_path(str(Path(__file__).with_name("check-batch-extract-desktop.py")))
+    session = out / f"{case}-session.json"
+    with batch["launch_hosted"](exe, root, session, helpers["desktop"], arguments=arguments) as (page, wait):
+        page.wait_for_function("Boolean(window.__TAURI__?.core)")
+        actual = page.evaluate("window.__TAURI__.core.invoke('current_executable')")
+        if Path(actual).resolve(strict=True) != exe:
+            raise RuntimeError("The attached WebView2 does not belong to the packaged executable")
+        try:
+            yield page
+        except Exception:
+            with suppress(Exception):
+                page.screenshot(path=out / f"{case}-failure.png", timeout=4000)
+            raise
+        if wait() != 0:
+            raise RuntimeError(f"The hosted GUI exited with an error after {case}")
+
+
 def create_zip(path, count, *, wrapped=False):
     folder = (path.stem + "/" if wrapped else "") + "docs/"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -36,9 +65,10 @@ def verify_output(path, count):
 
 
 def forward_open(exe, desktop, root, archive):
-    # Same command line as the registered Open verb, on our private desktop.
+    # Exercise the registered Open command line on the first instance's desktop.
     startup = win32process.STARTUPINFO()
-    startup.lpDesktop = desktop
+    if desktop is not None:
+        startup.lpDesktop = desktop
     env = dict(os.environ, LOCALAPPDATA=str(root / "local"), APPDATA=str(root / "roaming"),
                TEMP=str(root / "transient"), TMP=str(root / "transient"),
                WEBVIEW2_USER_DATA_FOLDER=str(root / "profile"))
@@ -85,7 +115,7 @@ def overlap(page):
     return statuses
 
 
-def grouped_compression(exe, root, out):
+def grouped_compression(exe, root, out, hosted):
     """Use the actual receiver and UI, complementary to the native menu probe."""
     a, b = root / "第一个文件夹", root / "文件夹 2"
     a.mkdir()
@@ -96,7 +126,7 @@ def grouped_compression(exe, root, out):
         (root / name).write_bytes(body)
     sources = [a, *paths[2:], b]
     archive = root / "混合压缩.zip"
-    with helpers["private_process"](exe, root, ["--compress-files", *sources]) as (page, *_):
+    with launch(exe, root, out, "grouped", ["--compress-files", *sources], hosted) as page:
         expect(page.locator("#qa-format")).to_be_visible(timeout=45000)
         items = page.locator("#qa-inputs").input_value().splitlines()
         assert [Path(item) for item in items] == sources
@@ -115,17 +145,17 @@ def grouped_compression(exe, root, out):
     return {"source_count": len(items), "verified_members": len(members), "zip_sha256": digest(archive)}
 
 
-def run(exe, root, out):
+def run(exe, root, out, *, hosted=False):
     a, b, c, d, e = [root / f"{name}.zip" for name in ("春日影集", "会议资料", "新标签", "单独取消", "继续解压")]
     counts = {a: 4400, b: 3900, c: 2, d: 6200, e: 3100}
     original = {p: create_zip(p, n, wrapped=p == a) for p, n in counts.items()}
-    desktop = "QzParallelQa" + uuid.uuid4().hex
+    desktop = None if hosted else "QzParallelQa" + uuid.uuid4().hex
     errors = []
-    result = {"gui_sha256": digest(exe), "private_desktop": True}
+    result = {"gui_sha256": digest(exe), "private_desktop": not hosted}
     shared = exe.with_name("qing_zip_app.dll")
     if shared.is_file():
         result["app_dll_sha256"] = digest(shared)
-    with helpers["private_process"](exe, root, [a, b], desktop_name=desktop) as (page, *_):
+    with launch(exe, root, out, "overlap", [a, b], hosted, desktop) as page:
         page.on("pageerror", lambda e: errors.append(str(e)))
         tasks = start(page, [a, b])
         result["parallel"] = overlap(page)
@@ -142,7 +172,7 @@ def run(exe, root, out):
         verify_output(b, counts[b])
         result["verified_files"] = counts[a] + counts[b]
         helpers["close"](page)
-    with helpers["private_process"](exe, root, [d, e]) as (page, *_):
+    with launch(exe, root, out, "cancel", [d, e], hosted) as page:
         page.on("pageerror", lambda e: errors.append(str(e)))
         tasks = start(page, [d, e])
         result["before_cancel"] = overlap(page)
@@ -163,7 +193,7 @@ def run(exe, root, out):
         result["cancelled_output_files"] = 0
         result["other_verified_files"] = counts[e]
         helpers["close"](page)
-    with helpers["private_process"](exe, root, [d, c]) as (page, *_):
+    with launch(exe, root, out, "retarget", [d, c], hosted) as page:
         page.on("pageerror", lambda e: errors.append(str(e)))
         tabs = page.locator("[data-archive-tab]")
         expect(tabs).to_have_count(2, timeout=45000)
@@ -191,7 +221,7 @@ def run(exe, root, out):
     assert not errors, errors
     assert all(digest(p) == old for p, old in original.items())
     result["all_sources_unchanged"] = True
-    result["grouped_compression"] = grouped_compression(exe, root, out)
+    result["grouped_compression"] = grouped_compression(exe, root, out, hosted)
     return result
 
 
@@ -199,10 +229,27 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--hosted", action="store_true", help="use the disposable GitHub-hosted Windows desktop")
+    parser.add_argument("--package", type=Path)
+    parser.add_argument("--hardening", type=Path)
     args = parser.parse_args()
+    if args.hosted:
+        if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT"),
+            os.environ.get("RUNNER_OS"), os.environ.get("RUNNER_ARCH")) != ("true", "github-hosted", "Windows", "X64"):
+            parser.error("--hosted requires a disposable GitHub-hosted Windows x64 runner")
+        if not (args.package and args.hardening):
+            parser.error("--hosted requires --package and --hardening")
+    elif args.package or args.hardening:
+        parser.error("--package and --hardening are for the hosted test")
+    args.exe = args.exe.resolve(strict=True)
     args.out.mkdir(parents=True, exist_ok=False)
-    with helpers["temporary"](Path(tempfile.gettempdir())) as fixture:
-        receipt = run(args.exe.resolve(strict=True), fixture, args.out.resolve())
+    receipt = {}
+    if args.hosted:
+        args.staged_sha256 = None
+        receipt.update(helpers["desktop"]["verify_package"](args), source=os.environ["GITHUB_SHA"])
+    temp = Path(os.environ["RUNNER_TEMP"] if args.hosted else tempfile.gettempdir())
+    with helpers["temporary"](temp) as fixture:
+        receipt.update(run(args.exe, fixture, args.out.resolve(), hosted=args.hosted))
     receipt["fixture_removed"] = not fixture.exists()
     (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(receipt))

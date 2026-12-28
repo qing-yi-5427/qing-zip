@@ -257,7 +257,7 @@ def launch_local(exe, root, helpers):
 
 
 @contextmanager
-def launch_hosted(exe, root, session_receipt, helpers):
+def launch_hosted(exe, root, session_receipt, helpers, *, arguments=()):
     from arm_gui_lifecycle import hosted_debug_session
     from nested_restart_gui import connect
 
@@ -271,7 +271,7 @@ def launch_hosted(exe, root, session_receipt, helpers):
             directory.mkdir(exist_ok=True)
         env = {**os.environ, **{key: str(path) for key, path in directories.items()},
                "TMP": str(directories["TEMP"]), "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": session["arguments"]}
-        process = subprocess.Popen([str(exe)], cwd=root, env=env, stdin=subprocess.DEVNULL)
+        process = subprocess.Popen([str(exe), *map(str, arguments)], cwd=root, env=env, stdin=subprocess.DEVNULL)
         session["proc"] = process
         with helpers["sync_playwright"]() as driver:
             _, page = connect(process, session["port"], driver)
