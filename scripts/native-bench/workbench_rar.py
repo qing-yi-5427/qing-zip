@@ -104,9 +104,9 @@ def rr(exe, root, out, result):
                   source_preserved=True, old_folder_preserved=True)
 
 
-def explicit_directory(exe, root, out, result):
+def explicit_directory(exe, root, out, result, *, missing=(1,)):
     source = root/"src"
-    complete = family(source,{"multivol_rev.part1.rar"})
+    complete = family(source, {f"multivol_rev.part{i}.rar" for i in missing})
     rev = source/"multivol_rev.part1.rev"
     before = files(source)
     custom = root/"chosen"
@@ -119,15 +119,27 @@ def explicit_directory(exe, root, out, result):
         w.input.text(str(rev))
         w.shot("01-custom",.43)
         w.button("开始恢复")
-        w.wait_for("已使用 REV 恢复卷重建 1 个分卷。")
-        w.wait_for("入口文件  multivol_rev.part1.rar")
-        w.shot("02-supplied-rev")
-        w.button("打开恢复副本")
-        w.wait_for("random_16k.bin",Access.ENTRY)
-    require(files(custom)==complete, "Recovered family differs from independently copied fixtures")
-    require(files(source)==before and not any(p.is_dir() for p in source.iterdir()),
+        count = len(missing)
+        if count > 2:
+            message = f"恢复卷不足，还需 {count - 2} 个有效的 REV 文件"
+            until(lambda: any(message in row.name for row in w.ax.snapshot()),
+                  "Missing insufficient-volume warning")
+            w.absent("打开恢复副本")
+            w.shot("02-insufficient")
+        else:
+            w.wait_for(f"已使用 REV 恢复卷重建 {count} 个分卷。")
+            w.wait_for("入口文件  multivol_rev.part1.rar")
+            w.shot("02-supplied-rev")
+            w.button("打开恢复副本")
+            w.wait_for("random_16k.bin", Access.ENTRY)
+    if count > 2:
+        require(not custom.exists() or not list(custom.iterdir()), "Partial family published")
+    else:
+        require(files(custom) == complete, "Recovered volumes differ from reference hashes")
+    require(files(source) == before and not any(p.is_dir() for p in source.iterdir()),
             "Typed destination overwritten or sources changed")
-    result.update(method="REV", restored=complete, typed_folder_preserved=True, source_preserved=True)
+    result.update(method="REV", missing=list(missing), restored=complete if count <= 2 else {},
+                  typed_folder_preserved=True, source_preserved=True)
 
 
 def replace_set(exe, root, out, result):
