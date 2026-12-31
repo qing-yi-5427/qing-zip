@@ -56,6 +56,8 @@ def scenario(exe, root, action, flags):
             result["members"] = z.namelist()
             result["prior_kept"] = "report.txt" in z.namelist() and z.read("report.txt") == b"old"
     result["created"] = sorted(set(after) - set(before))
+    if action == "json-extract" or (action == "extract" and "--name" in flags):
+        result["member_help"] = (b"--include" in p.stderr or b"selected" in p.stderr)
     if ((action == "extract" and flags == ["--include", "report.txt"])
             or (action == "json-extract" and flags == {"options": {"selected": ["report.txt"]}})):
         result["passed"] = (p.returncode == 0 and (dest/"report.txt").read_bytes() == b"old"
@@ -70,6 +72,8 @@ def scenario(exe, root, action, flags):
                             and all(after[k] == v for k, v in before.items()))
     else:
         result["passed"] = p.returncode == 1 and before == after and result["stderr"] and not result["stdout"]
+    if result["code"] != 0 and "member_help" in result:
+        result["passed"] &= result["member_help"]
     return result
 
 
@@ -97,6 +101,8 @@ def main():
              ("json-extract", {"inputs": ["report.txt"]}),
              ("json-extract", {"inputs": ["report.txt"], "options": {"selected": ["keep.txt"]}}),
              ("json-extract", {"options": {"include": ["report.txt"]}}),
+             ("json-extract", {"options": {"selected": [""]}}),
+             ("json-extract", {"options": {"selected": ["report.txt", ""]}}),
              ("json-extract", {"options": {"selected": ["report.txt"]}})]
     cases = []
     with tempfile.TemporaryDirectory(prefix="qing-scope-") as scratch:

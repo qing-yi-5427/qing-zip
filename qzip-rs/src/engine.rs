@@ -198,7 +198,9 @@ pub(crate) fn confirm_encrypted_output(entry: &Entry, evidence: Option<&Extracti
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
+// A misspelled selection must not fall back to extracting the whole archive.
+// Keep the same strict input policy as operations::Request.
+#[serde(default, deny_unknown_fields)]
 pub struct EngineOptions {
     #[cfg(windows)]
     #[serde(skip)]

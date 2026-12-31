@@ -33,6 +33,8 @@
 .\qzip.exe extract .\share.zip .\out --include report.txt --overwrite skip
 ```
 
+- 用 `qzip json` 解压指定项目时，将包内路径放在 `options.selected` 数组中，例如 `{"operation":"extract","path":"share.zip","dest":"out","options":{"selected":["report.txt"]}}`。省略该选项或传入空数组表示解压整个包。空字符串不能作为项目名。
+- 从 0.20.15 起，解压时传入 `--name` 或在 JSON 中用 `name`、`inputs` 指定项目会在写入前报错。`options` 中未识别的 JSON 字段也会被拒绝。旧版可能忽略这些参数并解压整个包。
 - 按清单中的完整包内路径填写 `--include`，多项可重复。它只适用于 `extract` 和 `salvage-zip`。清单里 `size_known` 为 `false` 表示大小未知。
 - `extract` 遇到同名文件默认报错。可用一次 `--overwrite` 选择 `skip` 跳过、`rename` 保留两份或 `overwrite` 覆盖。
 - **`add` 会更新包内同名文件**，不支持 `--overwrite`。仅打包部分文件时，请给 `create` 或 `add` 传入具体文件路径，传目录会包含其内容。含空格的路径请加引号。

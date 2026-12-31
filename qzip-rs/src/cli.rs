@@ -307,6 +307,14 @@ fn cmd_json(args: &[String]) -> Result<(), String> {
 
 fn print_operation(request: operations::Request) -> Result<(), String> {
     use std::io::{BufWriter, Write};
+    if matches!(request.operation.as_str(), "extract" | "salvage-zip") {
+        if !request.inputs.is_empty() || !request.name.is_empty() {
+            return Err("inputs and name are unsupported here. Specify archive members with options.selected".into());
+        }
+        if request.options.selected.iter().any(String::is_empty) {
+            return Err("options.selected requires nonempty entry names".into());
+        }
+    }
     // JSON callers can supply the same extraction-only fields. Preserve the
     // shared request defaults while rejecting an unsupported write scope.
     if matches!(request.operation.as_str(), "create" | "add" | "delete" | "rename")
@@ -329,6 +337,9 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
         if !literal && a=="--" { literal=true; i+=1; continue; }
         if !literal && a.starts_with("--") {
             match a.as_str() {
+                "--name" if matches!(r.operation.as_str(), "extract" | "salvage-zip") => {
+                    return Err("use --include ENTRY to select archive members".into());
+                }
                 "--include" | "--overwrite" if !matches!(r.operation.as_str(), "extract" | "salvage-zip") => {
                     return Err(format!("{} does not support {a}", r.operation));
                 }
@@ -347,7 +358,7 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                 "--no-store-atime" => r.options.store_atime=Some(false),
                 "--smart" => r.smart=true,
                 "--password-stdin" => {let mut p=String::new(); std::io::stdin().read_line(&mut p).map_err(|e|e.to_string())?; r.options.password=Some(p.trim_end_matches(['\r','\n']).to_string());},
-                "--archive-time"|"--method"|"--encryption"|"--dictionary-bytes"|"--hash"|"--format"|"--password-id"|"--codepage"|"--threads"|"--level"|"--volume"|"--include"|"--overwrite"|"--name"|"--label" => {
+                "--archive-time"|"--method"|"--encryption"|"--dictionary-bytes"|"--hash"|"--format"|"--password-id"|"--codepage"|"--threads"|"--level"|"--volume"|"--include"|"--overwrite"|"--label" => {
                     i+=1; let v=args.get(i).ok_or_else(||format!("{a} requires a value"))?;
                     match a.as_str() {
                         "--archive-time"=>r.options.archive_timestamp=match v.as_str(){"default"=>qzip_core::engine::ArchiveTimestamp::Default,"latest"=>qzip_core::engine::ArchiveTimestamp::Latest,_=>return Err("archive time must be default or latest".into())},
@@ -374,7 +385,7 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                             overwrite_seen = true;
                             r.options.overwrite = v.clone();
                         }
-                        "--name"=>r.name=v.clone(), "--label"=>r.label=v.clone(),
+                        "--label"=>r.label=v.clone(),
                         _=>unreachable!(),
                     }
                 },
