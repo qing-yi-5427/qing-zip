@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, tasks, sessions, results, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, tasks, sessions, results, fixtures, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the selected suite
@@ -391,6 +391,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Soak harness failed' }
           python scripts/soak-ordinary-archives.py --cli "$root/qzip.exe" --out evidence/compatibility/soak --duration-seconds 1800 --interval-seconds 0.5
           if ($LASTEXITCODE) { throw 'Incomplete simultaneous archive runs' }
+      - name: Verify bundled readers on ordinary archive fixtures
+        if: inputs.candidate_checks == 'fixtures'
+        shell: pwsh
+        run: python scripts/native-bench/fixture_cli.py
       - name: Prepare the comparison release
         if: inputs.candidate_checks == 'compatibility' || inputs.candidate_checks == 'migration'
         shell: pwsh
@@ -403,14 +407,14 @@ jobs:
           python scripts/native-bench/stage_release.py --source dist/older --out dist/baseline
           if ($LASTEXITCODE) { throw 'Baseline mismatch' }
       - name: Prepare the desktop tools
-        if: inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
+        if: inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak' && inputs.candidate_checks != 'fixtures'
         shell: pwsh
         run: |
           New-Item -ItemType Directory evidence/scratch | Out-Null
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise pinned candidate in an isolated desktop
-        if: inputs.candidate_checks != 'compatibility' && inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
+        if: inputs.candidate_checks != 'compatibility' && inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak' && inputs.candidate_checks != 'fixtures'
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
