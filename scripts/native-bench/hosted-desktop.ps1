@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
     $env:QING_ZIP_ISOLATED -ne '1' -or !$IsWindows) { throw 'Expected isolated x64 Windows runner' }
 
+python scripts/native-bench/test_release_matrix.py
+if ($LASTEXITCODE) { throw 'Invalid ordinary test plan' }
 $plan = $null
 $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
 $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
@@ -97,7 +99,7 @@ elseif ($Group -eq 'desktop') {
 elseif ($Group -eq 'tasks') {
   $plan = [ordered]@{
     batch_resume = 'stopped cancelled interrupted damaged'
-    parallel = 'overlap cancel_one retained retarget close_busy exit_retained exit_return'
+    parallel = 'overlap cancel_one retained retarget close_busy exit_retained exit_return same_name'
     folder_queue = 'resume skip abandon cancel_running'
     busy_exit = 'batch_busy deep_cancel'
     repack = 'background cancel'

@@ -63,7 +63,7 @@ pub(super) fn update(tabs: &mut [Tab], base: &SharedString) {
 
 // Split display components only. A separator in a literal name or a sanitized
 // control character can produce identical trails, so keep a stable tie-breaker.
-fn parents<'a>(sources: impl Iterator<Item = (u64, &'a str)>) -> Vec<String> {
+pub(in crate::app) fn parents<'a>(sources: impl Iterator<Item = (u64, &'a str)>) -> Vec<String> {
     let mut paths = sources
         .enumerate()
         .map(|(index, (id, path))| {

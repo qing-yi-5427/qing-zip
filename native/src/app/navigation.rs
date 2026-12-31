@@ -6,6 +6,7 @@ mod projection;
 mod tab;
 pub(super) use tab::Tab;
 mod titles;
+pub(super) use titles::parents as distinguishing_parents;
 mod tree;
 pub(super) use projection::Projection;
 pub(super) use tree::{LocationTarget, TreeTarget};

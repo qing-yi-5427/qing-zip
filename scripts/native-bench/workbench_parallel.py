@@ -241,6 +241,38 @@ def retarget(exe, root, out, result):
     result.update(verified=verify(a)+verify(b), changed_destination=True)
 
 
+def same_name(exe, root, out, result):
+    fixtures = {}
+    for team, count in (("上海", 36000), ("北京", 27000)):
+        folder = root / team / "资料"
+        folder.mkdir(parents=True)
+        fixtures[team] = pack(folder, "会议纪要", count)
+    labels = {}
+    with launch(exe, [v[0] for v in fixtures.values()], root/"profile", out, result) as w:
+        w.functional_delay = 0
+        for team, (path, _, _) in fixtures.items():
+            hint = str(path.parent.relative_to(root))
+            labels[team] = f"智能解压  ·  {hint}  ›  {path.name}"
+            w.button(f"{path.name}  ·  {hint}", Access.TAB)
+            w.wait_for("会议纪要-00000.txt", Access.ENTRY)
+            w.button("解压到", Access.BUTTON)
+            w.button("解压", Access.BUTTON)
+            w.absent("保存到")
+        w.wait_for("2 项任务运行中", Access.BUTTON)
+        w.button("任务", Access.BUTTON)
+        for label in labels.values():
+            w.wait_for("取消  ·  " + label, Access.BUTTON)
+        w.shot("01-live", .01)
+        for team, label in labels.items():
+            until(lambda: any(i.name.startswith(label + "  ·  已完成") for i in w.ax.snapshot()),
+                  "Missing distinct completion for " + team, timeout=90)
+            w.button("详情  ·  " + label, Access.BUTTON)
+            w.wait_for("路径  " + str(fixtures[team][0]))
+            w.shot("02-" + team)
+            w.key(wc.VK_ESCAPE)
+    result.update(labels=labels, verified={name: verify(f) for name, f in fixtures.items()})
+
+
 def close_busy(exe, root, out, result):
     a = pack(root, "退出复核", 90000)
     with launch(exe, [a[0]], root/"profile", out, result, accept_exit=True) as w:
@@ -296,4 +328,4 @@ def exit_return(exe, root, out, result):
 
 if __name__ == "__main__":
     raise SystemExit(main({f.__name__: f for f in (overlap, cancel_one, retained, retarget, close_busy,
-                                                     exit_retained, exit_return)}))
+                                                     exit_retained, exit_return, same_name)}))

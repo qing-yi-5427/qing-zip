@@ -78,6 +78,8 @@ pub(super) struct Job {
     pub id: u64,
     pub properties: Option<Box<PropertyOverview>>,
     pub label: String,
+    // The unqualified title is retained only for same-name extractions.
+    base_label: Option<String>,
     pub path: String,
     pub operation: String,
     pub progress: Progress,

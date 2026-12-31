@@ -168,6 +168,52 @@ impl Work {
         self.track(record, intent, started, task, w, cx);
     }
 
+    /// Reuse the tab's public source trail. A working copy can outlive its
+    /// tab; never identify it by the private extraction directory.
+    fn distinguish_extractions(&mut self) {
+        let Some((new, previous)) = self.jobs.split_last_mut() else {
+            return;
+        };
+        if new.operation != "extract" {
+            return;
+        }
+        let mut peers = previous
+            .iter_mut()
+            .filter(|j| {
+                j.operation == "extract" && j.base_label.as_ref().unwrap_or(&j.label) == &new.label
+            })
+            .collect::<Vec<_>>();
+        if peers.iter().all(|j| j.path == new.path) {
+            return;
+        }
+        peers.push(new);
+        let sources = peers
+            .iter()
+            .map(|job| {
+                let location = self
+                    .tabs
+                    .iter()
+                    .find(|t| t.path == job.path)
+                    .map(|t| t.title.location.to_string())
+                    .unwrap_or_else(|| match job.recovery_source {
+                        RecoverySource::Archive => caption(&job.path),
+                        _ => String::new(),
+                    });
+                (job.id, location)
+            })
+            .collect::<Vec<_>>();
+        let hints = navigation::distinguishing_parents(
+            sources.iter().map(|(id, path)| (*id, path.as_str())),
+        );
+        for (job, hint) in peers.into_iter().zip(hints) {
+            let label = job.base_label.get_or_insert_with(|| job.label.clone());
+            job.label = match label.split_once("  ·  ") {
+                Some((action, name)) => format!("{action}  ·  {hint}  ›  {name}"),
+                None => format!("{label}  ·  {hint}"),
+            };
+        }
+    }
+
     pub(in crate::app) fn track(
         &mut self,
         record: Submission,
@@ -242,6 +288,7 @@ impl Work {
             properties,
             id,
             label,
+            base_label: None,
             path,
             operation,
             expected_recycle,
@@ -268,6 +315,9 @@ impl Work {
                 break;
             };
             self.jobs.remove(i);
+        }
+        if !self.shell {
+            self.distinguish_extractions();
         }
         // A compact window must retain a failed admission as a real job.
         // Otherwise a launch error leaves an empty, non-actionable window.

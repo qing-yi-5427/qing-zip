@@ -23,7 +23,7 @@ from classic_inputs import ROOT, check_builds
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = ROOT / "evidence"
-REVIEWED = "0d802bb418630d99e335c92f50f28167caed06f487ae90aac05f5859daf01864"
+REVIEWED = "cd776053bf5f288ef84ee220712f8df17e664bb5523119f1222333c636a7ccec"
 PRIVATE_TEXT = {"workbench_hash_copy", "workbench_preview_selection", "workbench_archive_paths",
                 "workbench_edit_menu", "workbench_conflict_copy", "workbench_copy_outputs"}
 GATE = "QING_TEST_PRIVATE_TEXT_SHA256"
