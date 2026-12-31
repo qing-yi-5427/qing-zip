@@ -16,7 +16,7 @@ import win32con as wc
 from creation_controls import begin, choose, complete, current
 from creation_reader import hashed, reader, split_metadata
 from host import digest
-from workbench import Access, TEXT, launch, main, require
+from workbench import Access, TEXT, launch, main, require, until
 
 
 SUFFIXES = dict(zip=".zip", **{"7z": ".7z"}, zipx=".zipx", tar=".tar", tgz=".tar.gz",
@@ -126,7 +126,30 @@ def multiple(exe, root, out, result, *, directory=False):
         w.key(wc.VK_ESCAPE)
 
 
+def iso_cancel(exe, root, out, result):
+    source = root / "sample.txt"
+    source.write_bytes(PAYLOAD)
+    original = digest(source)
+    with launch(exe, ["--compress-files", source], root/"profile", out, result) as w:
+        begin(w, shell=True)
+        choose(w, "格式", "ISO")
+        require(current(w, "格式") == "ISO", "Wrong output format")
+        w.button("开始压缩", Access.BUTTON)
+        until(lambda: any(i.name.startswith("正在生成 ISO 镜像") for i in w.ax.snapshot()),
+              "Missing active ISO phase", timeout=15)
+        result["observed_image_phase"] = True
+        w.input.click(*w.ax.point("取消", Access.BUTTON))
+        until(lambda: any("已取消" in i.name for i in w.ax.snapshot()),
+              "No cancellation receipt", timeout=15)
+        w.shot("01-cancelled")
+        require(not any("一小时" in i.name for i in w.ax.snapshot()), "Cancel reported a timeout")
+    require({p.name for p in root.iterdir()} == {source.name, "profile"}
+            and digest(source) == original, "Cancel left output or changed input")
+    result.update(source_sha256=original, source_unchanged=True, cancelled=True)
+
+
 CASES = {fmt: partial(created, fmt=fmt) for fmt in SUFFIXES}
+CASES["iso_cancel"] = iso_cancel
 for fmt, methods in EXTRA.items():
     for method in methods:
         CASES[f"{fmt}_{method.lower()}"] = partial(created, fmt=fmt, method=method)
