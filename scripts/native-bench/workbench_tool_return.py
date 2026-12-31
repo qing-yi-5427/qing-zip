@@ -4,6 +4,7 @@ The updater case only enters qing-zip's guarded isolation branch. It never
 presses a website or release link. No archive, OS shortcut, clipboard,
 association, network request or external viewer is needed.
 """
+import win32api
 import win32con as wc
 
 from host import environment
@@ -12,7 +13,6 @@ from workbench_focus_windows import expect_focus
 
 
 SEARCH = "搜索工具"
-VERSION = "0.20.0"
 NOTICE = "隔离模式不连接网络检查更新，也不会打开系统浏览器。"
 STACK = "qing-zip 是一款本地归档管理器，使用 Rust 和 GPUI 构建。"
 TERMS = "第三方引擎与依赖分别适用随软件提供的许可。可在程序目录中的 licenses 下查看来源、许可原文及说明。"
@@ -75,11 +75,16 @@ def open_menu(w, action):
 
 
 def isolated_help(exe, root, out, result):
+    # Independently check the displayed version against the tested PE, including
+    # prior release builds whose version differs from the current checkout.
+    info = win32api.GetFileVersionInfo(str(exe), "\\")
+    ms, ls = info["FileVersionMS"], info["FileVersionLS"]
+    version = f"{ms >> 16}.{ms & 0xffff}.{ls >> 16}"
     profile = root/"profile"
     with launch(exe, [], profile, out, result) as w:
         private(w, exe, profile)
         open_menu(w, "关于 qing-zip")
-        w.wait_for("版本  " + VERSION + "    Windows x64")
+        w.wait_for("版本  " + version + "    Windows x64")
         w.wait_for("项目代码  MIT License")
         w.wait_for(STACK)
         w.wait_for(TERMS)
@@ -87,7 +92,7 @@ def isolated_help(exe, root, out, result):
         w.wait_for("版本记录", Access.BUTTON)
         w.shot("01-about")
         w.button("检查更新", Access.BUTTON)
-        w.wait_for("当前版本  " + VERSION)
+        w.wait_for("当前版本  " + version)
         w.wait_for(NOTICE)
         w.absent("在浏览器中查看正式版")
         w.absent("最新正式版")
@@ -100,7 +105,7 @@ def isolated_help(exe, root, out, result):
         w.wait_for("主菜单")
         for i in range(2):
             open_menu(w, "检查更新")
-            w.wait_for("当前版本  " + VERSION)
+            w.wait_for("当前版本  " + version)
             w.wait_for(NOTICE)
             w.absent("在浏览器中查看正式版")
             w.absent("最新正式版")
@@ -117,7 +122,7 @@ def isolated_help(exe, root, out, result):
         w.shot("04-help")
         w.key(wc.VK_ESCAPE)
         w.wait_for("主菜单")
-    result.update(version=VERSION, stack="Rust + GPUI", code_license="MIT",
+    result.update(version=version, stack="Rust + GPUI", code_license="MIT",
                   isolated_check_notices=3, about_return=True, external_actions=False)
 
 
