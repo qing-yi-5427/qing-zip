@@ -23,7 +23,10 @@ if ($Group -eq 'threads') {
   if ($LASTEXITCODE) { throw 'Incomplete ZIP timing or output mismatch' }
   return
 }
-if ($Group -eq 'deep') {
+if ($Group -eq 'queued') {
+  $plan = [ordered]@{ quick_queue = 'stale' }
+}
+elseif ($Group -eq 'deep') {
   $plan = [ordered]@{
     batch = 'integrity conflict skipped'
     batch_deep = 'limited containers reserve republish partial_publish'

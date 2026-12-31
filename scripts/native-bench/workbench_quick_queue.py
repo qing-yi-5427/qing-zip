@@ -6,6 +6,7 @@ stale exit confirmation. Capture no populated credential control.
 """
 from functools import partial
 import json
+import os
 import time
 
 import win32con as wc
@@ -97,6 +98,32 @@ def exercise(case, exe, root, out, result):
             w.shot("03-complete")
             result["manual_password_submissions"] = 1
             expected = {"private.txt": TEXT, **legacy}
+        elif case == "stale":
+            # Hold the old object under another name, and put an exact copy at
+            # the path. Size, timestamps and content are deliberately equal.
+            previous = samples / "previous.zip"
+            stamp = b.stat().st_mtime_ns
+            b.rename(previous)
+            with b.open("xb") as stream:
+                stream.write(previous.read_bytes())
+            os.utime(b, ns=(b.stat().st_atime_ns, stamp))
+            sources.append(previous)
+            current = {p.name: proof(p) for p in sources}
+            require(current[previous.name] == before[b.name] and
+                    current[b.name][1] != before[b.name][1] and
+                    current[b.name][2:] == before[b.name][2:], "Invalid replacement fixture")
+            before = current
+            result["replacement"] = current[b.name]
+            type_known(w, "密码", known)
+            w.button("继续或重新保存", Access.BUTTON)
+            until(lambda: any(samples.rglob("plain.txt")) or
+                  any("已变化" in i.name or "已更改" in i.name for i in w.ax.snapshot()),
+                  "No terminal output or failure notice", timeout=50)
+            w.absent("密码")
+            w.shot("03-replaced")
+            result["replacement_extracted"] = any(samples.rglob("plain.txt"))
+            require(not result["replacement_extracted"], "Queued replacement was extracted")
+            expected = {"private.txt": TEXT}
         elif case == "resume":
             resize_prompt(w, result)
             type_known(w, "密码", known)
@@ -165,4 +192,4 @@ def exercise(case, exe, root, out, result):
 
 if __name__ == "__main__":
     raise SystemExit(main({k: protected(partial(exercise, k))
-                           for k in ("resume", "clear", "exit_changed", "menu_changed", "encodings")}))
+                           for k in ("resume", "clear", "exit_changed", "menu_changed", "encodings", "stale")}))
