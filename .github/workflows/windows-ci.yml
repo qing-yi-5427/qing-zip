@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, files, rebuild]
+        options: [compatibility, deep, desktop, files, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -364,7 +364,7 @@ jobs:
             Copy-Item "$out/receipt.json","$out/build.log" -Destination evidence/compatibility
           }
           if ($code) { throw 'Offline rebuild failed or changed bytes' }
-      - name: Stage the two portable versions and independent readers
+      - name: Stage the verified portable package
         if: inputs.candidate_checks != 'rebuild'
         shell: pwsh
         run: |
@@ -375,6 +375,25 @@ jobs:
           $zip = "dist/candidate/$name.zip"
           if ((Get-FileHash $zip).Hash -ne $record.artifacts."$name.zip".sha256) { throw 'Unexpected candidate ZIP' }
           Expand-Archive -LiteralPath $zip -DestinationPath "dist/candidate/$name"
+      - name: Overlap ZIP and 7z on the actual portable for thirty minutes
+        if: inputs.candidate_checks == 'soak'
+        shell: pwsh
+        run: |
+          $build = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          $root = "dist/candidate/qing-zip-$($build.version)-portable"
+          foreach ($file in $build.files.PSObject.Properties) {
+            if ((Get-FileHash -LiteralPath "$root/$($file.Name)").Hash -ne $file.Value) { throw 'Unexpected staged payload' }
+          }
+          New-Item -ItemType Directory evidence/compatibility | Out-Null
+          Copy-Item dist/candidate/build.json evidence/compatibility/
+          python scripts/test-soak-ordinary-archives.py
+          if ($LASTEXITCODE) { throw 'Soak harness failed' }
+          python scripts/soak-ordinary-archives.py --cli "$root/qzip.exe" --out evidence/compatibility/soak --duration-seconds 1800 --interval-seconds 0.5
+          if ($LASTEXITCODE) { throw 'Incomplete simultaneous archive runs' }
+      - name: Prepare the reference and desktop tools
+        if: inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory dist/older, evidence/scratch | Out-Null
           foreach ($file in 'qing-zip-0.18.0-portable.zip','qing-zip-0.18.0-portable.zip.sha256') {
             curl.exe -fsSL --retry 3 "https://github.com/qing-yi-5427/qing-zip/releases/download/v0.18.0/$file" -o "dist/older/$file"
