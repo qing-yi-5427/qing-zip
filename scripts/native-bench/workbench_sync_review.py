@@ -15,7 +15,7 @@ import win32con as wc
 from browser import only
 from creation_controls import seed
 from host import digest
-from workbench import Access, ROOT, cached_observation, launch, main, require, same_archive, until
+from workbench import Access, ROOT, cached_observation, hosted_scratch, launch, main, require, same_archive, until
 from workbench_add import begin, source
 from workbench_many_results import detail, put
 
@@ -69,7 +69,7 @@ def identity(path):
 
 
 def fixtures(root):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve(strict=True) == root
             and root.is_relative_to((ROOT / "evidence").resolve(strict=True))
             and not any(root.iterdir()), "Use a new temporary G: worktree evidence directory")

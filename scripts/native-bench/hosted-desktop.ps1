@@ -116,6 +116,99 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'intake') {
+  $plan = [ordered]@{
+    intake = 'mixed limits recent rev_groups queue_skip queue_clear queue_rename stale_target stale_source queue_password queue_deep edited_destination queue_pause queue_cancel quick_default multiple_conflicts'
+    open_queue = 'auto tab row checkbox'
+    projection = 'large incomplete scopes pending wrapped'
+    encoding_extract = 'utf8 gbk big5 korean japanese oem cyrillic'
+  }
+}
+elseif ($Group -eq 'updates') {
+  $plan = [ordered]@{
+    nested_focus = 'direct switched selected'
+    nested_reopen = 'unchanged changed'
+    nested_busy = 'busy'
+    nested_target = 'nested'
+    inner_repair = 'recover retry closed'
+    writeback_scope = 'family editor'
+    add = 'failed_retry sync_review protected_add'
+    add_encryption = 'replace_plain update fresh sync'
+    shared_add = 'review_cancel direct_toggle'
+    time_storage = 'zip_default zip_all zip_only_modified zip_none 7z_default 7z_all 7z_only_modified 7z_none'
+  }
+}
+elseif ($Group -eq 'tools') {
+  $plan = [ordered]@{
+    tool_focus = 'digest volumes empty current'
+    tool_descriptions = 'recovery checksum formats shell'
+    tool_submit = 'checksum switch'
+    tool_return = 'catalog isolated_help'
+    tools = 'roundtrip refusal benchmark_cancel benchmark_finish help_and_formats'
+    guide = 'light dark'
+    parts = 'bytes kib mib gib empty cancel_split cancel_join'
+  }
+}
+elseif ($Group -eq 'browsing') {
+  $plan = [ordered]@{
+    filter_keys = 'escape'
+    encoding_keys = 'single alternating'
+    recent_changed = 'changed'
+    recent_focus = 'same_name'
+    tree_order = 'ascii chinese'
+    sort_headers = 'identity combined'
+    header = 'header'
+    list_focus = 'details tiles panes'
+    row_info = 'files'
+    tab_close_focus = 'selected pristine menu'
+    tab_identity = 'single double nested'
+    tab_views = 'layout relative'
+    search_ready = 'click keyboard committed'
+    large_list = 'search density selection switch_folder switch_tree'
+    scope = 'mixed headers optional_root'
+    setting_during_extract = 'overwrite smart'
+  }
+}
+elseif ($Group -eq 'repair') {
+  # The 0.11.0 RAR samples live in the locked Cargo dependency.
+  cargo fetch --locked --manifest-path qzip-rs/Cargo.toml --target x86_64-pc-windows-msvc
+  if ($LASTEXITCODE) { throw 'Failed to prepare pinned RAR fixtures' }
+  $plan = [ordered]@{
+    rar = 'rr explicit_directory replace_set recover_repack split_volumes'
+    repair_encoding = 'history new_source changed'
+    repair_offer = 'occupied crc'
+    volume_resupply = 'supply_7z open_later open_gap'
+    refresh_retry = 'retry fallback'
+    deep_identity = 'extensionless same_leaf root_skip'
+  }
+}
+elseif ($Group -eq 'profile') {
+  $plan = [ordered]@{ profile = 'synthetic' }
+}
+elseif ($Group -eq 'preferences') {
+  $plan = [ordered]@{
+    settings_focus = 'light dark toolbox reading'
+    settings_race = 'shared'
+    legacy_creation = 'basic_store basic_max archive_default shell_first workspace_first'
+    options = 'preset shell_preset old_levels timestamps shell_times'
+    quick_queue = 'resume clear exit_changed menu_changed encodings'
+    quick_names = 'override ordinary unicode_path legacy nested'
+  }
+}
+elseif ($Group -eq 'destinations') {
+  $plan = [ordered]@{
+    extract_checks = 'compound_single compound_wrapped compound_mixed blocked_parent blocked_directory task_focus'
+    extract_preferences = 'ordinary tabs opt_out skipped failed'
+    extract_folders = 'navigate refresh compact'
+    extract_recheck = 'refresh count_retry'
+    extract_spelling = 'fullwidth wrapped'
+    extract_quick = 'filter_only smart direct deep folder numbered'
+    retry_decoding = 'retry_decoding'
+    output = 'compound full_path invalid collision late_claim compact'
+    output_inside = 'inside'
+    navigation = 'breadcrumbs compact jump_search details tiles'
+  }
+}
 elseif ($Group -eq 'results') {
   $plan = [ordered]@{
     created = 'iso lzh zip 7z tgz tzst wim zipx zip_split 7z_split tar_split zip_folder 7z_folder zip_unchecked iso_unchecked zip_single_volume'

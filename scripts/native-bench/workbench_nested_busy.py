@@ -9,7 +9,7 @@ import zipfile
 
 import win32con as wc
 from creation_controls import seed
-from workbench import Access, ROOT, Window, archive, launch, main, require, until
+from workbench import Access, ROOT, Window, archive, hosted_scratch, launch, main, require, until
 
 BAD = b"this member is only ordinary text\n"
 PREFIX = "智能解压  ·  payload.zip  ·  "
@@ -25,7 +25,7 @@ def digest(path):
 
 
 def busy(exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
             and not any(root.iterdir()), "Use a new empty G: workspace evidence TEMP")
     profile, dest = root / "profile", root / "payload"

@@ -86,7 +86,7 @@ def original_settings(profile, sample, out, result):
     return target
 
 
-def migration(exe, root, out, result):
+def migration(exe, root, out, result, *, prepare=original_settings):
     profile = root/"profile"
     archive_path = root/"升级验证.zip"
     original = archive({"冲突.txt": TEXT, "第二项.txt": b"new data"})
@@ -94,7 +94,7 @@ def migration(exe, root, out, result):
     conflict = root/"冲突.txt"
     conflict.write_bytes(b"original file")
     existing = identity(conflict)
-    source = original_settings(profile, archive_path, out, result)
+    source = prepare(profile, archive_path, out, result)
     native = profile/"local/qing-zip/native/settings-v1.json"
     # Exercise the read-only, keep-original shell entry point before any
     # workbench has been launched. Without import this stops at the conflict.
@@ -131,12 +131,35 @@ def migration(exe, root, out, result):
     require(archive_path.read_bytes()==original,"Archive changed")
     current = json.loads(native.read_text(encoding="utf-8"))["preferences"]
     old = result["baseline"]["written"]
+    if "sameFolder" in old:
+        require(current["sameFolder"] == old["sameFolder"], "Smart extraction preference changed")
     for name in ("theme", "overwrite"):
         require(current[name]==old[name], f"{name} not transferred")
     for key, value in old.get("deepLimits", {}).items():
         require(current["deepLimits"][key] == value, f"Lost {key}")
     require(source_files(source)==result["baseline"]["database"],"Workbench changed legacy DB")
-    result.update(theme=current["theme"], conflict=current["overwrite"],
+    # Once the native preference exists it must win, even though the dark
+    # legacy database remains present and readable across every launch.
+    with launch(exe, [], profile, out, result) as w:
+        w.button("跟随系统", Access.BUTTON)
+        w.button("浅色模式", Access.BUTTON)
+        w.wait_for("深色模式", Access.BUTTON)
+        w.shot("06-native-light")
+    with launch(exe, [archive_path], profile, out, result) as w:
+        w.wait_for("第二项.txt", Access.ENTRY)
+        w.wait_for("深色模式", Access.BUTTON)
+        w.button("解压到", Access.BUTTON)
+        w.wait_for("同名文件 跳过已有文件")
+        w.shot("07-reopened")
+        w.key(wc.VK_ESCAPE)
+    saved = json.loads(native.read_text(encoding="utf-8"))["preferences"]
+    require(saved["theme"] == "light" and saved["overwrite"] == "skip",
+            "Legacy preferences superseded the native edit")
+    require(source_files(source) == result["baseline"]["database"], "Restart changed legacy DB")
+    require(archive_path.read_bytes() == original and identity(conflict) == existing
+            and identity(published) == first_write and numbered.read_bytes() == TEXT,
+            "Restart changed archive or extraction outputs")
+    result.update(restart_theme=saved["theme"], theme=current["theme"], conflict=current["overwrite"],
                   quick_did_not_write=True, source_unchanged=True,
                   original_protected=True, native_profile_created=True)
 

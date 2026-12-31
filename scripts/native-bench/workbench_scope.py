@@ -33,6 +33,9 @@ def plain(w):
         w.absent(name)
 
 
+# Publication precedes verification. Check both the bytes and the final
+# status before WM_CLOSE, otherwise the app may correctly request consent
+# to cancel a still-running extraction.
 def mixed(exe, root, out, result):
     profile = root/"profile"
     known = secrets.token_hex(14)
@@ -74,6 +77,7 @@ def mixed(exe, root, out, result):
         plain(w)
         w.button("解压", Access.BUTTON)
         until(lambda: public.read_bytes() == TEXT, "Public member was not restored")
+        w.wait_for(f"智能解压  ·  {sample.name}  ·  已完成", Access.BUTTON)
         require(not private.exists(), "Selection expanded to another member")
         w.wait_for("public.txt", Access.ENTRY)
         w.shot("03-public-complete")
@@ -88,6 +92,7 @@ def mixed(exe, root, out, result):
         type_known(w, "密码", known)
         w.button("解压", Access.BUTTON)
         until(lambda: private.read_bytes() == payload, "Protected member was not restored")
+        w.wait_for(f"智能解压  ·  {sample.name}  ·  已完成", Access.BUTTON)
     checked(profile, known, False)
     require(sample.read_bytes() == before and addon.read_bytes() == payload and public.read_bytes() == TEXT,
             "An original or previously restored file changed")
@@ -136,6 +141,7 @@ def headers(exe, root, out, result):
         w.wait_for("密码", Access.EDIT)
         w.button("解压", Access.BUTTON)
         until(lambda: output.read_bytes() == TEXT, "Header-protected scope did not restore")
+        w.wait_for(f"智能解压  ·  {sample.name}  ·  已完成", Access.BUTTON)
     checked(profile, known, False)
     require(sample.read_bytes() == before and source_file.read_bytes() == TEXT, "Source changed")
     result.update(header_prompt=True, cancel_untouched=True, selected_scope_protected=True,

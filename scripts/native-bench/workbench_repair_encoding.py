@@ -15,7 +15,7 @@ import win32con as wc
 
 from browser import only
 from creation_controls import seed
-from workbench import Access, launch, main, require, until
+from workbench import Access, hosted_scratch, launch, main, require, until
 from workbench_encoding_extract import choose
 from workbench_encodings import CASES
 from workbench_output import edit
@@ -94,7 +94,7 @@ def open_failed_check(w, source):
 
 
 def history(exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and not any(root.iterdir()), "Expected a new private G: workbench fixture")
     source, peer, profile = root/"problem.zip", root/"peer.zip", root/"profile"
     repaired = root/"problem - 已修复.zip"

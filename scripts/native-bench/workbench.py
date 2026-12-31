@@ -12,6 +12,7 @@ from contextlib import contextmanager
 import ctypes
 from functools import wraps
 import hashlib
+import os
 from io import BytesIO
 from pathlib import Path
 import time
@@ -64,6 +65,17 @@ def same_tree(directory, expected):
              for p in directory.rglob("*") if p.is_file()}
     require(files == expected, f"Output tree differs: {list(files)[:30]}")
     return True
+
+
+def hosted_scratch(root):
+    hosted = (os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+              and os.environ.get("RUNNER_OS") == "Windows"
+              and os.environ.get("RUNNER_ARCH") == "X64"
+              and os.environ.get("QING_ZIP_ISOLATED") == "1"
+              and os.environ.get("GITHUB_WORKSPACE")
+              and os.path.samefile(os.environ["GITHUB_WORKSPACE"], ROOT)
+              and root.parent == ROOT / "evidence" / "scratch")
+    return bool(hosted)
 
 
 def until(check, detail, timeout=10):

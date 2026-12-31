@@ -8,7 +8,7 @@ action, context menu or real user data is involved.
 import hashlib
 
 import win32con as wc
-from workbench import Access, ROOT, archive, launch, main, require, same_archive, until
+from workbench import Access, ROOT, archive, hosted_scratch, launch, main, require, same_archive, until
 
 OUTER = "outer.zip"
 CHILD = "inner.zip"
@@ -101,7 +101,7 @@ def reopened(w):
 
 
 def exercise(exe, root, out, result, *, change):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
             and str(root).isascii() and not any(root.iterdir()),
             "Use an empty, independent ASCII G: worktree evidence TEMP")
