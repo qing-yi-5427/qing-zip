@@ -17,6 +17,24 @@ def corpus(root, group):
         return reference("single", root)
     if group in ("small", "mixed", "single"):
         return reference(group, root)
+    # A large payload with a few sidecars has very little independent
+    # Deflate work. Compare against balanced batches with similar file counts.
+    if group in ("empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large"):
+        rng = random.Random(1456)
+        sizes = {
+            "empty_sidecars": [8 * 1024**2] + [0] * 8,
+            "tiny_sidecars": [8 * 1024**2] + [4096] * 8,
+            "large_first": [8 * 1024**2] + [16384] * 16,
+            "large_last": [16384] * 16 + [8 * 1024**2],
+            "two_large": [4 * 1024**2, 4 * 1024**2],
+        }[group]
+        (root / "payload").mkdir(parents=True)
+        result = {}
+        for i, size in enumerate(sizes):
+            path = root / "payload" / f"sample-{i:02}.bin"
+            path.write_bytes(rng.randbytes(size))
+            result[path.relative_to(root).as_posix()] = [size, digest(path)]
+        return result
     count, size = {"one": (1, 4096), "few": (4, 4096), "random2": (16, 128 * 1024),
                    "blocks": (8, 1024 * 1024), "direct4k": (1, 4096),
                    "128k": (4, 32768), "256k": (8, 32768), "512k": (16, 32768),
@@ -40,7 +58,8 @@ def measure(cli, out):
     with temporary_data() as root:
         env = environment(root / "profile", False, None)
         for case in ("direct4k", "one", "few", "many", "128k", "256k", "512k", "1m",
-                     "random2", "small", "blocks", "single", "direct", "mixed"):
+                     "random2", "small", "blocks", "single", "direct", "mixed",
+                     "empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large"):
             source = root / case
             expected = corpus(source, case)
             size = sum(v[0] for v in expected.values())
