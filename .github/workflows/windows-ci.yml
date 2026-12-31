@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, migration, files, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -404,7 +404,7 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: contains(fromJSON('["deep","desktop","migration","files"]'), inputs.candidate_checks)
+        if: contains(fromJSON('["deep","desktop","rename","migration","files"]'), inputs.candidate_checks)
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
@@ -422,6 +422,9 @@ jobs:
             deep_root_limit = 'root_limit volume_family occupied'
             deep_tail = 'tail'
             deep_attention = 'search'
+          }
+          if ($env:GROUP -eq 'rename') {
+            $plan = [ordered]@{ focus = 'typing rename_draft fields' }
           }
           if ($env:GROUP -eq 'files') {
             $plan = [ordered]@{

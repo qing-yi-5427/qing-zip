@@ -185,6 +185,32 @@ def typing(exe, root, out, result):
     result.update(space_key=True, unicode_characters=True, physical_ime=False)
 
 
+def rename_draft(exe, root, out, result):
+    path, contents, original = sample(root)
+    label = "包内完整名称"
+    with launch(exe, [path], root/"profile", out, result) as w:
+        w.button("example.txt", Access.ENTRY)
+        w.key(wc.VK_F2)
+        require(w.wait_for(label, Access.EDIT).focus, "Rename field has no focus")
+        w.input.text("project draft.txt ")
+        w.key(wc.VK_RETURN)
+        until(lambda: any("末尾有空格" in item.name for item in w.ax.snapshot()),
+              "Missing trailing space diagnostic")
+        require(w.wait_for(label, Access.EDIT).focus and path.read_bytes() == original,
+                "Invalid proposal lost focus or changed the ZIP")
+        w.shot("01-rejected")
+        # Correct just the last character. Losing the draft, trimming it,
+        # or selecting the entire value on rejection must fail this check.
+        w.key(wc.VK_BACK)
+        w.key(wc.VK_RETURN)
+        name = "project draft.txt"
+        w.wait_for(name, Access.ENTRY)
+        contents[name] = contents.pop("example.txt")
+        same_archive(path, contents)
+        w.shot("02-corrected")
+    result.update(original_unchanged_on_error=True, corrected_with_backspace=True)
+
+
 def scrolling(exe, root, out, result):
     """A keyboard user must be able to see every stop in a short dialog."""
     path, _, original = sample(root)
@@ -302,4 +328,4 @@ def confirmation(exe, root, out, result):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, confirmation, automation, scrolling)}))
+    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, rename_draft, confirmation, automation, scrolling)}))
