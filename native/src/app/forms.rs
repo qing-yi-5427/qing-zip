@@ -72,7 +72,9 @@ pub(super) enum FormType {
     Exit {
         accepted: Option<u64>,
         receiving: bool,
+        jobs: Vec<u64>,
     },
+    ExitOutputs,
     ExitPaused(Vec<u64>),
     ClearRecent,
     Confirm(Box<(Ticket, Intent)>),
@@ -747,9 +749,10 @@ impl Work {
                 {
                     (540, 236)
                 }
-                FormType::Confirm(_) | FormType::Exit { .. } | FormType::ExitPaused(_) => {
-                    (550, 382)
-                }
+                FormType::Confirm(_)
+                | FormType::Exit { .. }
+                | FormType::ExitOutputs
+                | FormType::ExitPaused(_) => (550, 382),
                 FormType::Create => (632, 584),
                 _ => (638, 514),
             },
@@ -1009,6 +1012,13 @@ impl Work {
             }
             FormType::SourcePath => self.submit_source_path(w, cx)?,
             FormType::Volume => self.review_volumes(w, cx)?,
+            FormType::ExitOutputs => {
+                self.done(w, cx);
+                // A new delivery, edit or paused session still needs its own review.
+                if self.request_close(w, cx) {
+                    w.remove_window();
+                }
+            }
             FormType::ExitPaused(reviewed) => {
                 self.dismiss(w, cx);
                 if self.close_after_review(&reviewed, w, cx) {
@@ -1018,6 +1028,7 @@ impl Work {
             FormType::Exit {
                 accepted,
                 receiving,
+                jobs,
             } => {
                 // A forwarded selection can arrive and be drained behind this
                 // sheet. A count of zero at click time is not proof of consent.
@@ -1035,6 +1046,7 @@ impl Work {
                         "刚收到新的打开请求。再次确认将放弃打开这些文件，原文件保留。".into()
                     });
                 }
+                self.closing_jobs = jobs;
                 self.cancel_exit(w, cx)
             }
             FormType::ShellDefaults(review) => {

@@ -730,6 +730,9 @@ impl Work {
         cx.notify();
     }
     pub fn finish_close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.review_stopped_outputs(w, cx) {
+            return;
+        }
         let check = cx
             .background_executor()
             .spawn(async { desktop::cancel_and_close() });

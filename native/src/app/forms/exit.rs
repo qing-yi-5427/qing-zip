@@ -64,6 +64,46 @@ impl Work {
         true
     }
 
+    /// The worker can publish verified files while the exit prompt is open.
+    /// Review those receipts before desktop cleanup releases nested workspaces.
+    pub(in crate::app) fn review_stopped_outputs(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ids = std::mem::take(&mut self.closing_jobs);
+        let notes: Vec<_> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let job = self.job(id)?;
+                let partial = job.progress.partial_output.as_ref()?;
+                (partial.retained > 0 || partial.cleanup_incomplete)
+                    .then(|| (job.label.clone(), messages::partial_output(partial)))
+            })
+            .collect();
+        if notes.is_empty() {
+            return false;
+        }
+
+        self.closing = false;
+        let mut f = self.form(FormType::ExitOutputs, "退出前请核对输出", "确认退出");
+        f.cancel = "返回".into();
+        f.destructive = true;
+        for (label, note) in notes {
+            f.text(label);
+            f.warn(note);
+        }
+        f.text("请在重试前核对目标目录，避免重复写入。");
+        self.show(f, w, cx);
+        if let Some(deliveries) = &self.deliveries {
+            deliveries.set_closing(false);
+            if deliveries.pending() {
+                self.drain(w, cx);
+            }
+        }
+        true
+    }
+
     pub(crate) fn confirm_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self
             .form
@@ -81,6 +121,12 @@ impl Work {
         let kind = FormType::Exit {
             accepted,
             receiving,
+            jobs: self
+                .jobs
+                .iter()
+                .filter(|j| j.running())
+                .map(|j| j.id)
+                .collect(),
         };
         let only_opening = receiving
             && waiting == 0

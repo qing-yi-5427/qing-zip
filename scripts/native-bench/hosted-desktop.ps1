@@ -97,8 +97,9 @@ elseif ($Group -eq 'desktop') {
 elseif ($Group -eq 'tasks') {
   $plan = [ordered]@{
     batch_resume = 'stopped cancelled interrupted damaged'
-    parallel = 'overlap cancel_one retained retarget close_busy'
+    parallel = 'overlap cancel_one retained retarget close_busy exit_retained exit_return'
     folder_queue = 'resume skip abandon cancel_running'
+    busy_exit = 'batch_busy deep_cancel'
     repack = 'background cancel'
   }
 }

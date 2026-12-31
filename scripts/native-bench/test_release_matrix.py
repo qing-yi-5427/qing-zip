@@ -13,7 +13,7 @@ class MatrixTests(unittest.TestCase):
     def test_reviewed_exact_plan(self):
         groups = matrix.ordinary()
         cases = matrix.cases_for(groups, list(groups))
-        self.assertEqual((len(cases), sum(map(len, cases.values()))), (160, 609))
+        self.assertEqual((len(cases), sum(map(len, cases.values()))), (160, 611))
         self.assertFalse(cases.keys() - labels().keys())
         self.assertEqual(cases["workbench_intake_limits"], ["limits", "recent"])
         self.assertEqual(cases["preview"][-1], "password")
@@ -59,7 +59,7 @@ class MatrixTests(unittest.TestCase):
             "tab_views": "layout relative",
             "search_ready": "click keyboard committed",
             "projection": "large incomplete scopes pending wrapped",
-            "parallel": "overlap cancel_one retained retarget close_busy",
+            "parallel": "overlap cancel_one retained retarget close_busy exit_retained exit_return",
             "created": ("iso lzh zip 7z tgz tzst wim zipx zip_split 7z_split tar_split "
                         "zip_folder 7z_folder zip_unchecked iso_unchecked zip_single_volume"),
             "created_large": "zip 7z",

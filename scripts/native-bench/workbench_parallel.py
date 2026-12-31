@@ -50,6 +50,26 @@ def verify(fixture, *, published=True):
     return n
 
 
+def check_partial(fixture, count):
+    path, planned, original = fixture
+    require(digest(path) == original, "Cancelled operation changed the input")
+    remaining = sorted(path.with_suffix("").iterdir())
+    require(0 < len(remaining) == count < planned, "Unexpected number of retained files")
+    expected = {f"{path.stem}-{i:05}.txt": i for i in range(planned)}
+    for item in remaining:
+        require(item.name in expected and item.read_bytes() == payload(path.stem, expected[item.name]),
+                "Unknown, incomplete or damaged retained file")
+    return count
+
+
+def retained_note(w, fixture):
+    destination = fixture[0].with_suffix("")
+    count = sum(1 for _ in destination.iterdir())
+    require(0 < count < fixture[1], "Cancellation did not stop during publication")
+    w.wait_for(f"已有 {count} 项保留在 {destination}。")
+    return count
+
+
 def active(w, fixture):
     w.button(fixture[0].name, Access.TAB)
     w.wait_for(f"{fixture[0].stem}-00000.txt", Access.ENTRY)
@@ -82,10 +102,11 @@ def detail_positions(w, *fixtures):
 
 
 def overlap(exe, root, out, result):
-    a = running_pack(root, "春日影集", 8700, 26100)
-    b = running_pack(root, "会议资料", 7200, 21600)
+    a = running_pack(root, "春日影集", 33000, 52000)
+    b = running_pack(root, "会议资料", 31000, 48000)
     c = pack(root, "对照", 2)
     with launch(exe, [a[0], b[0]], root/"profile", out, result) as w:
+        w.functional_delay = 0
         pair(w, a, b)
         forward(w, root, [c[0].name])
         w.wait_for("对照-00000.txt", Access.ENTRY)
@@ -127,13 +148,23 @@ def cancel_one(exe, root, out, result):
         w.shot("01-overlap", 0)
         w.button("取消  ·  智能解压  ·  " + a[0].name, Access.BUTTON)
         w.functional_delay = Window.functional_delay
+        prefix = "智能解压  ·  " + a[0].name + "  ·  已取消"
+        until(lambda: any(i.name == "检查输出目录" or i.name.startswith(prefix)
+                          for i in w.ax.snapshot()), "No cancellation receipt", timeout=40)
+        count = 0
+        if any(i.name == "检查输出目录" for i in w.ax.snapshot()):
+            count = retained_note(w, a)
+            w.absent("重试")
+            w.shot("01-retained")
+            w.key(wc.VK_ESCAPE)
         state(w, a, "已取消")
         state(w, b, "已完成")
         w.shot("02-history")
         final = detail_positions(w, a, b)
         result["detail_positions"] = [initial, final]
         require(initial == final, "Task buttons moved on cancellation")
-    result.update(cancelled_outputs=verify(a, published=False), planned=a[1], other_verified=verify(b))
+    result.update(cancelled_outputs=check_partial(a, count) if count else verify(a, published=False),
+                  planned=a[1], other_verified=verify(b))
 
 
 def retained(exe, root, out, result):
@@ -179,10 +210,7 @@ def retained(exe, root, out, result):
         w.shot("03-history")
     require(digest(path) == original and survivors == sorted(destination.iterdir()),
             "Cancellation changed the original or closing changed retained files")
-    expected = {f"{path.stem}-{i:05}.txt": i for i in range(planned)}
-    for item in survivors:
-        require(item.name in expected and item.read_bytes() == payload(path.stem, expected[item.name]),
-                "Unknown, incomplete or damaged retained file")
+    check_partial((path, planned, original), count)
     result.update(retained=count, planned=planned, original=original, verified=count)
 
 
@@ -214,8 +242,9 @@ def retarget(exe, root, out, result):
 
 
 def close_busy(exe, root, out, result):
-    a = running_pack(root, "退出复核", 8300, 38000)
+    a = pack(root, "退出复核", 90000)
     with launch(exe, [a[0]], root/"profile", out, result, accept_exit=True) as w:
+        w.functional_delay = 0
         submit(w, a)
         close(w.app, w.hwnd)
         w.wait_for("取消任务并退出", Access.BUTTON)
@@ -228,5 +257,43 @@ def close_busy(exe, root, out, result):
     result.update(cancelled_outputs=verify(a, published=False))
 
 
+def close_after_output(exe, root, out, result, back):
+    fixture = pack(root, "退出保留", 35000)
+    destination = fixture[0].with_suffix("")
+    with launch(exe, [fixture[0]], root/"profile", out, result, accept_exit=True) as w:
+        w.functional_delay = 0
+        submit(w, fixture)
+        close(w.app, w.hwnd)
+        w.wait_for("取消任务并退出", Access.BUTTON)
+        until(lambda: destination.is_dir() and sum(1 for _ in destination.iterdir()) >= 6500,
+              "Publication did not reach the retention window", timeout=60)
+        w.button("取消任务并退出", Access.BUTTON)
+        w.wait_for("确认退出", Access.BUTTON)
+        count = retained_note(w, fixture)
+        w.shot("01-confirm-output")
+        if back:
+            w.button("返回", Access.BUTTON)
+            w.button("任务", Access.BUTTON)
+            state(w, fixture, "已取消")
+            w.button("详情", Access.BUTTON)
+            require(retained_note(w, fixture) == count, "History does not match the exit prompt")
+            w.shot("02-reopened")
+            w.key(wc.VK_ESCAPE)
+            close(w.app, w.hwnd)
+        else:
+            w.button("确认退出", Access.BUTTON)
+        until(lambda: not w.app.alive(), "Application did not exit after review", timeout=40)
+    result.update(verified=check_partial(fixture, count), returned=back)
+
+
+def exit_retained(exe, root, out, result):
+    close_after_output(exe, root, out, result, False)
+
+
+def exit_return(exe, root, out, result):
+    close_after_output(exe, root, out, result, True)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main({f.__name__: f for f in (overlap, cancel_one, retained, retarget, close_busy)}))
+    raise SystemExit(main({f.__name__: f for f in (overlap, cancel_one, retained, retarget, close_busy,
+                                                     exit_retained, exit_return)}))

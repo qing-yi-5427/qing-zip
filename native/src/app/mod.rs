@@ -99,6 +99,8 @@ struct Work {
     height: f32,
     sidebar: f32,
     closing: bool,
+    /// Only jobs active when the current cancel-and-exit prompt opened.
+    closing_jobs: Vec<u64>,
     session_flow: sessions::SessionFlow,
     hidden_for_tools: bool,
     /// While recent tasks are open, Escape belongs to the panel. Restore the
@@ -295,6 +297,7 @@ pub fn open(
                 height: h,
                 sidebar: 198.,
                 closing: false,
+                closing_jobs: Vec::new(),
                 session_flow: Default::default(),
                 hidden_for_tools: false,
                 panel_return: None,
