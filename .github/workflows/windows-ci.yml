@@ -551,7 +551,9 @@ jobs:
           curl.exe -fsSL --retry 2 "https://github.com/$repo/releases/download/$tag/$file" -o $zip
           if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $zip).Hash -ne $env:PORTABLE_PIN) { throw 'Different portable ZIP' }
           New-Item -ItemType Directory evidence | Out-Null
-          @{tag=$tag;sha256=$env:PORTABLE_PIN;source=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID} |
+          $commit = (Invoke-RestMethod "https://api.github.com/repos/$repo/commits/$tag").sha
+          if ($commit -notmatch '^[a-f0-9]{40}$') { throw 'Missing release commit' }
+          @{tag=$tag;sha256=$env:PORTABLE_PIN;source=$commit;test_commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID} |
             ConvertTo-Json | Set-Content evidence/package.json
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'published')
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
