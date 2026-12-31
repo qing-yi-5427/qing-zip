@@ -30,10 +30,11 @@ impl Files {
                     .when(!place.is_some_and(Place::can_forward), |e| e.opacity(0.4)),
             )
             .child(
-                self.button(cx, cmd(PaneCmd::Parent), "parent", "", Kind::Plain)
-                    .when(place.is_none_or(|p| p.path().is_empty()), |e| {
-                        e.opacity(0.4)
-                    }),
+                self.button(cx, cmd(pane.parent_command()), "parent", "", Kind::Plain)
+                    .when(
+                        place.is_none_or(|p| p.local().is_some() && p.path().is_empty()),
+                        |e| e.opacity(0.4),
+                    ),
             )
             .child(self.button(
                 cx,

@@ -23,6 +23,7 @@ impl Action {
                 Back => "后退  Alt+←",
                 Forward => "前进  Alt+→",
                 Parent => "上一级  Alt+↑",
+                LeaveArchive(_) => "回到本地文件夹  Alt+↑",
                 Refresh => "刷新  Ctrl+R",
                 Stop => "停止读取",
                 Tree => "目录树",

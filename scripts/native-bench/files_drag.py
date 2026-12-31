@@ -168,8 +168,19 @@ def pair(gui, folder, source, target):
     until(gui.app, lambda: any("已写入 1 项，跳过 1 个同名项目。" in i.name
                                for i in gui.access.snapshot()), "Missing partial receipt", timeout=5)
     gui.snap("05-partial")
+    after = inventory(folder)
+    # The right pane remembers the local directory from before we entered
+    # the archive. The left pane opened directly from the workbench.
+    gui.click(*gui.access.point("右侧 回到本地文件夹  Alt+↑", Access.BUTTON))
+    gui.access.find(f"右侧 {target.name} {target.stat().st_size} B", Access.ENTRY)
+    gui.click(*gui.access.point("左侧 索引.txt 5 B", Access.ENTRY))
+    gui.key(wc.VK_BACK)
+    gui.access.find(f"左侧 {source.name} {source.stat().st_size} B", Access.ENTRY)
+    gui.access.find(f"右侧 {target.name} {target.stat().st_size} B", Access.ENTRY)
+    gui.snap("06-return-local")
+    require(inventory(folder) == after, "Leaving archive roots changed the files")
     gui.info.update(unsupported_move=True, cancelled=True, archive_copy=True,
-                    skipped=True, partial=True)
+                    skipped=True, partial=True, returned_to_local=True)
 
 
 def interrupt_export(gui, folder, path, data):

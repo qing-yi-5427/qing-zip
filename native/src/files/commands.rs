@@ -21,6 +21,7 @@ pub(super) enum PaneCmd {
     Back,
     Forward,
     Parent,
+    LeaveArchive(u64),
     History(usize),
     Refresh,
     Tree,
@@ -79,7 +80,30 @@ fn page_command(epoch: u64, list_more: bool, tree: Option<(usize, bool)>) -> Opt
     }
 }
 
+// Never expose the working directory of a nested archive. The saved
+// local browser, when present, also preserves its own history and filter.
+fn local_return(saved: bool, nested: bool, path: &str) -> Nav {
+    if saved || nested {
+        Nav::Local
+    } else {
+        Nav::LocalFolder(parent(path))
+    }
+}
+
 impl Pane {
+    pub(super) fn parent_command(&self) -> PaneCmd {
+        if self
+            .location
+            .as_ref()
+            .and_then(Place::archive)
+            .is_some_and(|a| a.browser.folder().is_empty())
+        {
+            PaneCmd::LeaveArchive(self.epoch.load(Ordering::Acquire))
+        } else {
+            PaneCmd::Parent
+        }
+    }
+
     pub(super) fn more_command(&self, tree: Option<usize>) -> Option<PaneCmd> {
         let view = self.ready().ok()?.local()?;
         let tree = tree.map(|row| {
@@ -149,6 +173,7 @@ impl Files {
             return;
         }
         match cmd {
+            Parent | LeaveArchive(_) if self.panes[i].parent_command() != cmd => return,
             More(_) if self.panes[i].more_command(None) != Some(cmd) => return,
             TreeMore(row, _) if self.panes[i].more_command(Some(row)) != Some(cmd) => return,
             _ => {}
@@ -178,7 +203,16 @@ impl Files {
             Parent => Nav::Up,
             History(n) => Nav::History(n),
             Root => Nav::LocalFolder(String::new()),
-            Local => Nav::Local,
+            Local | LeaveArchive(_) => {
+                let Some(a) = place.and_then(Place::archive) else {
+                    return;
+                };
+                local_return(
+                    pane.last_local.is_some(),
+                    a.lease.is_some() || a.display_path != a.path,
+                    &a.path,
+                )
+            }
             Sort(c) => Nav::Sort(c),
             More(_) => Nav::More,
             Locate(row) => Nav::Locate(row),
@@ -420,7 +454,18 @@ impl Files {
 
 #[cfg(test)]
 mod tests {
-    use super::{PaneCmd, page_command};
+    use super::{Nav, PaneCmd, local_return, page_command};
+
+    #[test]
+    fn archive_exit_prefers_saved_history_and_never_opens_a_nested_work_directory() {
+        let path = "documents/example.zip";
+        assert!(
+            matches!(local_return(false, false, path), Nav::LocalFolder(p) if p == "documents")
+        );
+        for (saved, nested) in [(true, false), (true, true), (false, true)] {
+            assert!(matches!(local_return(saved, nested, path), Nav::Local));
+        }
+    }
 
     #[test]
     fn paging_never_switches_the_requested_tree_node_to_a_list_or_newer_location() {
