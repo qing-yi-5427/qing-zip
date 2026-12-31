@@ -83,7 +83,7 @@ jobs:
           $config = python -c "import sys; sys.path.insert(0,'scripts'); import native_gpui as g; g.prepare(); print(g.CONFIG)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_PROFILE_TEST_DEBUG = '0'
-          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- preferences::legacy::tests:: app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
+          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |
@@ -127,6 +127,7 @@ jobs:
           $tests = @(
             'engine::staging_tests::technical_listing_preserves_mixed_line_endings_and_metadata',
             'engine::staging_tests::technical_listing_rejects_ambiguous_and_unsafe_records',
+            'services::tests::iso_stream_requires_one_exact_receipt_and_the_full_image',
             'engine::staging_tests::technical_listing_created_accessed_and_legacy_payload',
             'operations::tests::listing_response_matches_legacy_json_including_key_order',
             'engine::selected_worker::zip_listing::tests::zip_member_times_distinct_values_and_precision',

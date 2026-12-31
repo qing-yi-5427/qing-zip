@@ -1454,11 +1454,7 @@ pub(crate) fn create_iso_with_control(
     output: &str,
     ctl: &crate::engine::JobControl,
 ) -> Result<String, String> {
-    #[cfg(windows)]
-    let capture = ctl.creation_capture.as_ref().map(|_| ctl);
-    #[cfg(not(windows))]
-    let capture = None;
-    create_iso_inner(inputs, output, &ctl.cancelled, capture)
+    create_iso_inner(inputs, output, &ctl.cancelled, Some(ctl))
 }
 
 /// The optional stream writer owns stdout exclusively. Its separate receipt
@@ -1482,8 +1478,13 @@ fn create_iso_inner(
     inputs: &[String],
     output: &str,
     cancel: &AtomicBool,
-    capture: Option<&crate::engine::JobControl>,
+    control: Option<&crate::engine::JobControl>,
 ) -> Result<String, String> {
+    // Progress is available even when the caller did not request a digest.
+    #[cfg(windows)]
+    let capture = control.filter(|ctl| ctl.creation_capture.is_some());
+    #[cfg(not(windows))]
+    let capture: Option<&crate::engine::JobControl> = None;
     let _policy = crate::machine_policy::native("independent archive service")?;
     if !cfg!(windows) {
         return Err("ISO creation requires Windows IMAPI2FS".into());
@@ -1503,6 +1504,9 @@ fn create_iso_inner(
     // Keep staging outside the output/source tree so creating an ISO inside an
     // input directory cannot recursively copy the staging directory into itself.
     let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    if let Some(ctl) = control {
+        ctl.set("iso-staging", None, "");
+    }
     let staging = temp.path().join("content");
     fs::create_dir(&staging).map_err(|e| e.to_string())?;
     fn copy_input(source: &Path, target: &Path, cancel: &AtomicBool) -> Result<(), String> {
@@ -1555,6 +1559,12 @@ fn create_iso_inner(
         crate::extract::relative_path(name_text)?;
         copy_input(source, &staging.join(name), cancel)?;
     }
+    if cancel.load(Ordering::SeqCst) {
+        return Err("operation cancelled".into());
+    }
+    if let Some(ctl) = control {
+        ctl.set("iso-image", None, "");
+    }
     let script = temp.path().join("create-image.ps1");
     fs::write(&script, include_str!("services_iso.ps1")).map_err(|e| e.to_string())?;
     let (file, image) = tempfile::NamedTempFile::new_in(parent)
@@ -1592,10 +1602,15 @@ fn create_iso_inner(
     drop(cmd);
     let started = Instant::now();
     let status = loop {
-        if cancel.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(3600) {
+        let cancelled = cancel.load(Ordering::Relaxed);
+        if cancelled || started.elapsed() > Duration::from_secs(3600) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("ISO creation cancelled or exceeded one hour".into());
+            return Err(if cancelled {
+                "operation cancelled"
+            } else {
+                "ISO creation exceeded one hour"
+            }.into());
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break status;
@@ -1614,6 +1629,9 @@ fn create_iso_inner(
             "IMAPI ISO creation failed: {}",
             String::from_utf8_lossy(&bytes)
         ));
+    }
+    if let Some(ctl) = control {
+        ctl.set("iso-finalizing", None, "");
     }
     #[cfg(windows)]
     let evidence = if let (Some(file), Some(ctl)) = (&writer, capture) {

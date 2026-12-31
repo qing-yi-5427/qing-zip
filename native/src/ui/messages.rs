@@ -109,6 +109,10 @@ pub fn guidance(raw: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     let message = match lower.as_str() {
         "operation cancelled" | "operation cancelled." => "已取消任务。",
+        "iso creation exceeded one hour" => {
+            "生成 ISO 镜像超过一小时，已停止。请检查来源大小和磁盘空间。"
+        }
+        "iso output already exists" => "目标位置已有同名文件。请更换 ISO 文件名或保存位置。",
         "rar archive is missing a required volume" => {
             "缺少必要分卷。请把所有分卷放在同一文件夹后重试。"
         }
@@ -197,6 +201,24 @@ pub fn diagnostic(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{diagnostic, guidance, partial_output};
+
+    #[test]
+    fn iso_timeout_is_distinct_from_cancellation_and_output_conflicts() {
+        assert!(
+            guidance("ISO creation exceeded one hour")
+                .unwrap()
+                .contains("一小时")
+        );
+        assert!(
+            guidance("ISO output already exists")
+                .unwrap()
+                .contains("同名")
+        );
+        assert_eq!(
+            guidance("operation cancelled").as_deref(),
+            Some("已取消任务。")
+        );
+    }
 
     #[test]
     fn failed_rollback_preserves_the_location_without_claiming_zero_files() {

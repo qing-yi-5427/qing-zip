@@ -235,6 +235,9 @@ pub fn phase(key: &str) -> &str {
         "recycling" => "移入回收站",
         "publishing" | "publishing-files" => "写入结果",
         "preparing" | "queued" | "" => "准备中",
+        "iso-staging" => "正在整理 ISO 源文件",
+        "iso-image" => "正在生成 ISO 镜像",
+        "iso-finalizing" => "正在保存 ISO 镜像",
         "preparing-extraction" => "准备解压",
         "preparing-publication" => "核对输出位置",
         "checksum" => "计算校验值",
@@ -389,7 +392,14 @@ mod tests {
     #[test]
     fn unknown_or_non_progress_markers_do_not_fill_the_meter() {
         let mut t = Tracker::default();
-        for phase in ["listing", "complete", "recycling"] {
+        for phase in [
+            "listing",
+            "complete",
+            "recycling",
+            "iso-staging",
+            "iso-image",
+            "iso-finalizing",
+        ] {
             let signal = Progress {
                 phase: phase.into(),
                 message: "Identifying archive directory".into(),
