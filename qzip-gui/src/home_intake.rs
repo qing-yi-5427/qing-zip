@@ -69,12 +69,12 @@ pub fn pick_home_files() -> Vec<String> {
 }
 
 pub fn try_pick_home_files() -> Result<Vec<String>, String> {
-    crate::dialogs::selected_files(
+    crate::dialogs::selected_files(crate::dialogs::dialog(|| {
         rfd::FileDialog::new()
             .set_title("选择要识别的文件")
             .add_filter("所有文件", &["*"])
-            .pick_files(),
-    )
+            .pick_files()
+    })?)
 }
 
 fn compression_source_name(path: &Path) -> bool {

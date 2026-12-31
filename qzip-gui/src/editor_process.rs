@@ -170,12 +170,12 @@ impl EditorProcess {
     }
 }
 pub fn pick_editor() -> Result<Option<String>, String> {
-    crate::dialogs::selected_file(
+    crate::dialogs::selected_file(crate::dialogs::dialog(|| {
         rfd::FileDialog::new()
             .set_title("选择外部编辑器")
             .add_filter("程序", &["exe"])
-            .pick_file(),
-    )
+            .pick_file()
+    })?)
 }
 
 #[cfg(test)]

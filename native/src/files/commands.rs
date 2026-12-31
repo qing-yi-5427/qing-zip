@@ -390,44 +390,26 @@ impl Files {
         self.background(
             w,
             cx,
-            move || {
-                let mut picker = rfd::FileDialog::new();
-                if let Some(dir) = from.filter(|d| !d.is_empty()) {
-                    picker = picker.set_directory(dir);
-                }
-                if archive {
-                    picker
-                        .set_title("选择压缩包")
-                        .add_filter(
-                            "压缩包",
-                            &qing_desktop::associations::file_dialog_extensions(),
-                        )
-                        .add_filter("所有文件", &["*"])
-                        .pick_file()
-                } else {
-                    picker.set_title("选择文件夹").pick_folder()
-                }
-            },
+            move || qing_desktop::try_pick_location(from, archive),
             move |v, file, w, cx| {
                 v.choosing = false;
                 crate::ui::restore(w, cx);
-                let Some(file) = file else {
-                    return;
-                };
-                let Some(path) = file.to_str() else {
-                    return v.error("无法识别所选路径。", cx);
+                let path = match file {
+                    Ok(Some(path)) => path,
+                    Ok(None) => return,
+                    Err(error) => return v.error(error, cx),
                 };
                 if let Some(i) = i {
                     if archive {
-                        v.open_file(i, path.to_owned(), w, cx);
+                        v.open_file(i, path, w, cx);
                     } else {
-                        v.navigate(i, Nav::LocalFolder(path.to_owned()), w, cx);
+                        v.navigate(i, Nav::LocalFolder(path), w, cx);
                     }
                 } else if let Some(n) = field
                     && let Some(form) = &mut v.form
                     && let Some(field) = form.fields.get(n)
                 {
-                    field.update(cx, |f, c| f.set(path, c));
+                    field.update(cx, |f, c| f.set(&path, c));
                     form.error.clear();
                 }
             },

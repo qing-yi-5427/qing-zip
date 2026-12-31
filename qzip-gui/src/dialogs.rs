@@ -1,6 +1,38 @@
 use crate::associations;
 use std::path::PathBuf;
 
+// GPUI uses the Windows Runtime worker pool (MTA). rfd initializes STA
+// and silently returns None on RPC_E_CHANGED_MODE. Construct and run the
+// whole dialog on a fresh thread. Callers already wait off the UI thread.
+pub(crate) fn dialog<T: Send>(show: impl FnOnce() -> T + Send) -> Result<T, String> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("qzip-file-dialog".into())
+            .spawn_scoped(scope, show)
+            .map_err(|e| format!("无法启动文件选择窗口：{e}"))?
+            .join()
+            .map_err(|_| "文件选择窗口异常退出，请重新选择。".to_owned())
+    })
+}
+
+pub fn try_pick_location(from: Option<String>, archive: bool) -> Result<Option<String>, String> {
+    selected_file(dialog(|| {
+        let mut picker = rfd::FileDialog::new();
+        if let Some(dir) = from.filter(|d| !d.is_empty()) {
+            picker = picker.set_directory(dir);
+        }
+        if archive {
+            picker
+                .set_title("选择压缩包")
+                .add_filter("压缩包", &associations::file_dialog_extensions())
+                .add_filter("所有文件", &["*"])
+                .pick_file()
+        } else {
+            picker.set_title("选择文件夹").pick_folder()
+        }
+    })?)
+}
+
 // The legacy service surface uses an empty selection for cancellation.
 // Native callers also distinguish a cancelled picker from a path we cannot
 // represent. Never manufacture a replacement character in a filesystem path.
@@ -30,7 +62,7 @@ fn single(path: Option<PathBuf>) -> Result<String, String> {
 }
 
 pub fn try_pick_file() -> Result<String, String> {
-    single(rfd::FileDialog::new().pick_file())
+    single(dialog(|| rfd::FileDialog::new().pick_file())?)
 }
 
 pub fn pick_files() -> Vec<String> {
@@ -40,13 +72,13 @@ pub fn pick_files() -> Vec<String> {
 pub fn try_pick_files() -> Result<Vec<String>, String> {
     let mut extensions = associations::file_dialog_extensions();
     extensions.push("r??");
-    selected_files(
+    selected_files(dialog(|| {
         rfd::FileDialog::new()
             .set_title("打开压缩文件")
             .add_filter("归档/安装包", &extensions)
             .add_filter("所有文件", &["*"])
-            .pick_files(),
-    )
+            .pick_files()
+    })?)
 }
 
 pub fn pick_folder() -> String {
@@ -54,7 +86,9 @@ pub fn pick_folder() -> String {
 }
 
 pub fn try_pick_folder() -> Result<String, String> {
-    single(rfd::FileDialog::new().set_title("选择文件夹").pick_folder())
+    single(dialog(|| {
+        rfd::FileDialog::new().set_title("选择文件夹").pick_folder()
+    })?)
 }
 
 pub fn pick_archive_save(format: String, suggestion: Option<String>) -> String {
@@ -97,21 +131,24 @@ fn save_at(title: &str, proposal: &str, fallback: &str) -> Result<String, String
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(fallback);
-    let mut dialog = rfd::FileDialog::new().set_title(title).set_file_name(name);
-    if let Some(parent) = path.parent().filter(|parent| parent.is_absolute()) {
-        dialog = dialog.set_directory(parent);
-    }
-    single(dialog.save_file())
+    single(dialog(|| {
+        let mut dialog = rfd::FileDialog::new().set_title(title).set_file_name(name);
+        if let Some(parent) = path.parent().filter(|parent| parent.is_absolute()) {
+            dialog = dialog.set_directory(parent);
+        }
+        dialog.save_file()
+    })?)
 }
 
 pub fn pick_save() -> String {
-    single(
+    dialog(|| {
         rfd::FileDialog::new()
             .set_title("新建 zip")
             .set_file_name("archive.zip")
             .add_filter("ZIP", &["zip"])
-            .save_file(),
-    )
+            .save_file()
+    })
+    .and_then(single)
     .unwrap_or_default()
 }
 
@@ -145,13 +182,37 @@ pub fn pick_files_for_zip() -> Vec<String> {
 }
 
 pub fn try_pick_files_for_zip() -> Result<Vec<String>, String> {
-    selected_files(rfd::FileDialog::new().set_title("选择文件").pick_files())
+    selected_files(dialog(|| {
+        rfd::FileDialog::new().set_title("选择文件").pick_files()
+    })?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{selected_file, selected_files, single};
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
+
+    #[test]
+    fn picker_can_initialize_sta_from_an_mta_worker() {
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+        };
+        std::thread::spawn(|| {
+            // Use an owned worker so this test never changes the runner's apartment.
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+            let result = super::dialog(|| {
+                let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                if hr.is_ok() {
+                    unsafe { CoUninitialize() };
+                }
+                hr
+            });
+            unsafe { CoUninitialize() };
+            result.unwrap().unwrap();
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn picker_keeps_unicode_spelling_order_and_empty_cancellation() {
