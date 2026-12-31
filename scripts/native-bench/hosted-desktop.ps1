@@ -163,6 +163,18 @@ elseif ($Group -eq 'startup') {
     artwork = 'light dark'
   }
 }
+elseif ($Group -eq 'workspace') {
+  # Private desktop, generated ZIPs, ordinary file replacements. Stop at
+  # review and cancel for recovery folders. Never send to the Recycle Bin.
+  $plan = [ordered]@{
+    browser = 'columns tabs tree viewport selection encoding tabstrip'
+    browser_scale = 'tree query'
+    browser_icons = 'families'
+    interrupted_edit = 'replaced held destination'
+    handoff = 'review duplicate_failure duplicate_focus'
+    batch_deep = 'folders'
+  }
+}
 elseif ($Group -eq 'navigation') {
   $plan = [ordered]@{ focus = 'ordinary_keys large_keys' }
 }
@@ -334,7 +346,7 @@ $failed = @()
 foreach ($suite in $plan.Keys) {
   $cases = $plan[$suite].Split(' ')
   $out = "evidence/compatibility/$suite"
-  $driver = if ($Group -eq 'preview') { $suite } else { "workbench_$suite" }
+  $driver = if ($Group -eq 'preview' -or $suite -in 'browser', 'browser_scale', 'browser_icons') { $suite } else { "workbench_$suite" }
   python "scripts/native-bench/$driver.py" --exe $exe --out $out --cases @cases
   if ($LASTEXITCODE -or !(Test-Path "$out/workbench.json")) {
     $failed += $suite
