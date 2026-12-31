@@ -251,9 +251,21 @@ def commit(w, root, result, folder, generation, source_bytes, confirmed, after_s
     confirmed.update(expected)
     result.update(published=identity(path), members=sorted(expected),
                   removed=removed(folder, generation), content_verified=True)
+    # The old and new views share the marker and folder names. While the
+    # refresh notice is present, their client coordinates differ by one row.
     w.absent("输入路径")
+    early = w.ax.snapshot()
+    result["while_publishing"] = {
+        "refreshing": any(i.name == "正在刷新目录…" for i in early),
+        "folder_rect": next((i.rect for i in early
+                             if i.role == Access.ENTRY and i.name == folder + "/"), None),
+    }
+    w.wait_for("添加文件  ·  sync.zip  ·  已完成", Access.BUTTON)
+    w.absent("正在刷新目录…")
+    w.absent("归档已变更，刷新后再操作")
     w.wait_for("keep.txt", Access.ENTRY)
     w.wait_for("marker-" + generation + ".txt", Access.ENTRY)
+    result["folder_rect"] = w.wait_for(folder + "/", Access.ENTRY).rect
     w.button(folder + "/", Access.ENTRY)
     if after_selection:
         size = len(source_bytes) + len(expected[f"{folder}/new.txt"])
