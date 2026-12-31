@@ -14,7 +14,7 @@ from host import display_modes
 from preview import close, has
 from workbench import Access, ROOT, launch, main, require, same_archive, until
 from workbench_focus_windows import characters, expect_focus
-from workbench_monitors import DETAIL, FIRST, SEARCH, SECOND, SOURCE, move
+from workbench_monitors import DETAIL, FIRST, SEARCH, SECOND, SOURCE, place_normal
 
 
 def change(w, command, maximized, standard):
@@ -59,7 +59,7 @@ def placement(exe, root, out, result):
     with launch(exe, [sample], root / "profile", out, result) as w:
         require(w.record["desktop"].startswith("QzBench"), "Not a test window")
         only(w, FIRST, SECOND)
-        move(w, primary, 1650, 1200, result, "initial")
+        place_normal(w, primary, result)
         standard = w.app.info(w.hwnd)
         w.button(SEARCH, Access.EDIT)
         characters(w, SEARCH, "杭州")

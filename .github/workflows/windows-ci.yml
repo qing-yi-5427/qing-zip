@@ -405,6 +405,8 @@ jobs:
             deep_attention = 'search'
           }
           if ($env:GROUP -eq 'desktop') {
+            $runtimes = @(Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue)
+            Write-Host "WebView2 runtime files on runner: $($runtimes.Count)"
             python scripts/native-bench/stage_release.py --source dist/older --out evidence/baseline
             if ($LASTEXITCODE) { throw 'Unexpected 0.18.0 reference for settings migration' }
             $plan = [ordered]@{

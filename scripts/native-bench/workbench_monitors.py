@@ -23,6 +23,18 @@ SECOND = "春日-苏州.txt"
 DETAIL = "杭州 - 断桥与北山街"
 
 
+def place_normal(w, primary, result):
+    # Leave room for the frame and a visibly different maximized window
+    # even on the small display of a hosted Windows worker.
+    a, b, c, d = primary["Work"]
+    info = w.app.info(w.hwnd)
+    x, y, right, bottom = info["rect"]
+    _, _, cw, ch = info["client"]
+    width = min(1650, c - a - 60 - (right - x - cw))
+    height = min(1200, d - b - 140 - (bottom - y - ch))
+    move(w, primary, width, height, result, "initial")
+
+
 def move(w, target, width, height, result, label):
     hwnd = w.hwnd
     w.app.check(hwnd)
