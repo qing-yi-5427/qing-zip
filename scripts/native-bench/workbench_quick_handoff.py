@@ -48,7 +48,10 @@ def proof(path):
 def another(owner, sample, out, result):
     app = owner.app
     app.check(owner.hwnd)
-    require(sample.parent == app.profile.parent / "inputs" and sample.name in ("A.7z", "B.zip", "C.zip"),
+    inputs = app.profile.parent / "inputs"
+    allowed = [inputs / name for name in ("A.7z", "B.zip", "C.zip")]
+    allowed.extend(inputs / team / "收件箱" / "B.zip" for team in ("北京", "上海"))
+    require(sample in allowed and sample.resolve(strict=True) == sample,
             "Unexpected additional launch")
     args = subprocess.list2cmdline([str(app.exe), KEEP, str(sample)])
     env = environment(app.profile, False, {})

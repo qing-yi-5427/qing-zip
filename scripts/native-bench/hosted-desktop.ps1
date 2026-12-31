@@ -24,7 +24,7 @@ if ($Group -eq 'threads') {
   return
 }
 if ($Group -eq 'queued') {
-  $plan = [ordered]@{ quick_queue = 'stale' }
+  $plan = [ordered]@{ quick_queue = 'stale names' }
 }
 elseif ($Group -eq 'creation') {
   $plan = [ordered]@{

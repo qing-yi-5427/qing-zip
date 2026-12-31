@@ -63,6 +63,16 @@ def exercise(case, exe, root, out, result):
             "Expected a fresh disposable directory")
     samples, profile, a, b, original, known, before, primary = fixtures(exe, root, result)
     sources = [a, b, original]
+    if case == "names":
+        east, north = (samples / team / "收件箱" / "B.zip" for team in ("上海", "北京"))
+        for target in (east, north):
+            target.parent.mkdir(parents=True)
+        b.rename(east)
+        north.write_bytes(archive({"wrong.txt": b"not requested"}))
+        b = east
+        sources = [a, b, north, original]
+        before = {p.relative_to(root).as_posix(): proof(p) for p in sources}
+        result["before"] = before
     if case == "encodings":
         from workbench_quick_names import CASES, member
         c = samples / "C.zip"
@@ -98,6 +108,28 @@ def exercise(case, exe, root, out, result):
             w.shot("03-complete")
             result["manual_password_submissions"] = 1
             expected = {"private.txt": TEXT, **legacy}
+        elif case == "names":
+            send(w, north, out, result)
+            w.wait_for("等待 2 项")
+            w.key(wc.VK_ESCAPE)
+            w.wait_for("队列已暂停  ·  等待 2 项")
+            w.button("管理队列", Access.BUTTON)
+            w.wait_for(f"移出 1 · B.zip  —  {east}")
+            target = f"移出 2 · B.zip  —  {north}"
+            w.wait_for(target)
+            w.shot("03-same-parent")
+            w.button(target)
+            w.wait_for("队列已暂停  ·  等待 1 项")
+            w.button("处理会话", Access.BUTTON)
+            w.wait_for("继续深度解压")
+            type_known(w, "密码", known)
+            w.button("继续或重新保存", Access.BUTTON)
+            until(lambda: any(east.parent.rglob("plain.txt")), "Remaining item did not run")
+            w.wait_for("查看结果", Access.BUTTON)
+            w.absent("密码")
+            w.shot("04-complete")
+            result["manual_password_submissions"] = 1
+            expected = {"private.txt": TEXT, "plain.txt": TEXT}
         elif case == "stale":
             # Hold the old object under another name, and put an exact copy at
             # the path. Size, timestamps and content are deliberately equal.
@@ -178,7 +210,9 @@ def exercise(case, exe, root, out, result):
             cancel(w, "05-cancelled")
             expected = {}
     checked(profile, known, False)
-    require(before == {p.name: proof(p) for p in sources}, "An original was changed")
+    after = {(p.relative_to(root).as_posix() if case == "names" else p.name): proof(p)
+             for p in sources}
+    require(before == after, "An original was changed")
     files = [p for p in samples.rglob("*") if p.is_file() and p not in sources]
     require(len(files) == len(expected) and {p.name: p.read_bytes() for p in files} == expected,
             "Wrong file count, names or bytes")
@@ -192,4 +226,4 @@ def exercise(case, exe, root, out, result):
 
 if __name__ == "__main__":
     raise SystemExit(main({k: protected(partial(exercise, k))
-                           for k in ("resume", "clear", "exit_changed", "menu_changed", "encodings", "stale")}))
+                           for k in ("resume", "clear", "exit_changed", "menu_changed", "encodings", "stale", "names")}))
