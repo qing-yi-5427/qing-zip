@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, tasks, sessions, results, fixtures, residency, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, tasks, sessions, results, destinations, fixtures, residency, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the selected suite

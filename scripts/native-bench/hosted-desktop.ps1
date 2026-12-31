@@ -116,6 +116,20 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'destinations') {
+  $plan = [ordered]@{
+    extract_checks = 'compound_single compound_wrapped compound_mixed blocked_parent blocked_directory task_focus'
+    extract_preferences = 'ordinary tabs opt_out skipped failed'
+    extract_folders = 'navigate refresh compact'
+    extract_recheck = 'refresh count_retry'
+    extract_spelling = 'fullwidth wrapped'
+    extract_quick = 'filter_only smart direct deep folder numbered'
+    retry_decoding = 'retry_decoding'
+    output = 'compound full_path invalid collision late_claim compact'
+    output_inside = 'inside'
+    navigation = 'breadcrumbs compact jump_search details tiles'
+  }
+}
 elseif ($Group -eq 'results') {
   $plan = [ordered]@{
     created = 'iso lzh zip 7z tgz tzst wim zipx zip_split 7z_split tar_split zip_folder 7z_folder zip_unchecked iso_unchecked zip_single_volume'
