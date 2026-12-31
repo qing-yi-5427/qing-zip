@@ -302,7 +302,14 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'published')
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing UI test dependencies' }
+      - name: Confirm queued extraction behavior in isolated profiles
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'published/qing-zip.exe'
+          python scripts/native-bench/workbench_intake.py --exe $exe --out evidence/queue --cases queue_remove queue_keyboard queue_clear queue_rename stale_target stale_source queue_skip queue_pause queue_cancel smart_mixed quick_default multiple_conflicts
+          if ($LASTEXITCODE) { throw 'Incomplete shell queue checks' }
       - name: Check pane history, paging and refresh on reactivation
+        if: (success() || failure()) && steps.stage.outcome == 'success'
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'published/qing-zip.exe'
