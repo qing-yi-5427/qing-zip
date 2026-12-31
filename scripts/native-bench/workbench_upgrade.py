@@ -4,6 +4,7 @@ Only the original app uses the temporary WebView. Its settings page writes
 the source record. The native build never loads a web engine or test page.
 """
 import json
+import os
 import shutil
 import time
 
@@ -29,7 +30,17 @@ def source_files(root):
 def original_settings(profile, sample, out, result):
     require(digest(BASELINE) == ORIGINAL, "Expected the recorded release binary")
     row = result["baseline"] = {"sha256": ORIGINAL}
-    with private_app(BASELINE, [sample], profile, row, webview=True) as app:
+    extra = {}
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        # WebView discovery in the 0.18 launcher can fail on a service desktop.
+        # Select only the machine's installed runtime for this one test process.
+        base = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft/EdgeWebView/Application"
+        runtimes = list(base.glob("*/msedgewebview2.exe"))
+        require(len(runtimes) == 1 and runtimes[0].resolve().is_relative_to(base.resolve()),
+                "Expected one installed WebView2 runtime")
+        extra["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = str(runtimes[0].parent)
+        row["runtime_version"] = runtimes[0].parent.name
+    with private_app(BASELINE, [sample], profile, row, webview=True, extra_env=extra) as app:
         h = app.hwnd()
         with app.legacy_page() as page:
             page.wait("Boolean(document.querySelector('button[data-view=settings]'))")
