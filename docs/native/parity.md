@@ -184,7 +184,7 @@
 | ID | 基线入口 | 需观察的原生验收结果 | 基线证据 | 状态 |
 | --- | --- | --- | --- | --- |
 | J01 | 后台任务与历史 | 区分准备、执行、检查、发布、回收等阶段，进度未知时不伪造百分比。展示当前项、时间、阶段工作量、错误详情、目标路径、原件状态、定位、重试和关闭。可展开、收起、选择任务、复制详情，状态更新不夺焦点。 | progress.js，progress-focus.cjs，task-output.cjs，app.js 564–835、4648–4689 | PARTIAL |
-| J02 | 任务生命周期 | 单独的启动、进度等待、完成通知、取消、取结果和释放。完成发生在等待之前也不丢通知。清单单独接收并避免多次序列化。拒绝丢失的任务和重复消费。异常不留假成功。 | jobs.rs，archive-listing.js，check-desktop-job-units.ps1 | PASS [结果接收与释放](before-ab12.md#结果取消与重试) |
+| J02 | 任务生命周期 | 单独的启动、进度等待、完成通知、取消、取结果和释放。完成发生在等待之前也不丢通知。清单单独接收并避免多次序列化。拒绝丢失的任务和重复消费。异常不留假成功。 | jobs.rs，archive-listing.js，[check-desktop-job-units.ps1](https://github.com/qing-yi-5427/qing-zip/blob/v0.18.0/scripts/check-desktop-job-units.ps1) | PASS [结果接收与释放](before-ab12.md#结果取消与重试) |
 | J03 | 两个解压加一个列表 | 两个标签可同时向独立目录解压，期间可开第三列表。切换与取消仅影响所选任务。同源、祖先目录、输入输出交叉及深度编号邻居要阻止。布局不确定或续跑独占，不能开放第三个解压。 | jobs/slots.rs，parallel-extraction.cjs，secondary-listing.cjs，check-parallel-extraction.py | PASS [并行任务与取消](before-ab12.md#结果取消与重试) |
 | J04 | 关闭窗口或退出 | 有工作、批量续跑、未保存内层、外部编辑会话时先给出对应选择。继续运行、取消并等安全结束、返回编辑、确认丢弃均能恢复。清理空闲会话和验证句柄，检查进程树和临时文件。 | app.rs 192–210、343–362，nested.rs，verification-close.cjs | PASS [普通范围](ab-workbench-15.md#普通范围验收) |
 
