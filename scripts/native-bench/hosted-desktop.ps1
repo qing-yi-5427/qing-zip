@@ -116,6 +116,9 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'profile') {
+  $plan = [ordered]@{ profile = 'synthetic' }
+}
 elseif ($Group -eq 'preferences') {
   $plan = [ordered]@{
     settings_focus = 'light dark toolbox reading'
