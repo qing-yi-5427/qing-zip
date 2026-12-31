@@ -312,7 +312,7 @@ fn check_rename(name: &str) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::*;
+    use super::check_rename;
 
     #[test]
     fn preserve_spaces_inside_names_and_explain_invalid_components() {
