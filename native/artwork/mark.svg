@@ -16,8 +16,6 @@
   <rect x="17" y="27" width="94" height="54" rx="11" fill="url(#silver)"/>
   <rect x="7" y="35" width="114" height="84" rx="19" fill="#163BAE"/>
   <rect x="7" y="34" width="114" height="82" rx="19" fill="url(#cover)"/>
-  <path fill="#0A40B4" d="M56 34H72V56H56Z"/>
-  <path fill="#FFFFFF" d="M53 34H65V39H53ZM63 41H75V46H63ZM53 48H65V53H53Z"/>
   <g fill="none" stroke-width="11" stroke-linejoin="round" stroke-linecap="round">
     <path stroke="#112F95" opacity=".34" transform="translate(0 3)" d="M64 54C80 54 87 60 87 76V78Q87 99 65 99H63Q41 99 41 78V76C41 60 48 54 64 54ZM72 85L91 103"/>
     <path stroke="url(#silver)" d="M64 54C80 54 87 60 87 76V78Q87 99 65 99H63Q41 99 41 78V76C41 60 48 54 64 54ZM72 85L91 103"/>
