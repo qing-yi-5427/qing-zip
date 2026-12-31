@@ -200,7 +200,7 @@ def check_range(exe, root, out, result, icons):
             require(0 <= x < width and 0 <= y < height, "Checkbox outside window")
             flags = 0 if msg == wc.WM_LBUTTONUP else wc.MK_LBUTTON
             win32gui.PostMessage(w.hwnd, msg, flags, win32api.MAKELONG(x, y))
-            result["actions"].append(["range", name, msg, x, y])
+            w.record["actions"].append(["range", name, msg, x, y])
 
         w.button(B, Access.ENTRY)
         expect(w, (B,), B)
