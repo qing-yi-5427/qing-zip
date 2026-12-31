@@ -105,6 +105,9 @@ elseif ($Group -eq 'tasks') {
     repack = 'background cancel'
   }
 }
+elseif ($Group -eq 'residency') {
+  $plan = [ordered]@{ residency = 'cycles' }
+}
 elseif ($Group -eq 'sessions') {
   $plan = [ordered]@{
     sessions = 'close_all close_others save_exit conflict password_cancel bad_inner forward_during_exit files_hold rejected_edit cross_tab'
