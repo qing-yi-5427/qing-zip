@@ -125,7 +125,53 @@ def exercise(gui, folder, archive):
     gui.info.update(cancel=True, explicit_confirmation=True, zip_export=True, zip_add=True)
 
 
-def run(exe, out, info):
+def pair(gui, folder, source, target):
+    original = inventory(folder)
+    gui.access.find("停止并提示", Access.BUTTON)
+    gui.click(*gui.access.point(f"右侧 {target.name} {target.stat().st_size} B", Access.ENTRY))
+    gui.key(wc.VK_RETURN)
+    gui.access.find("右侧 原有.txt 4 B", Access.ENTRY)
+    gui.click(*gui.access.point("左侧 索引.txt 5 B", Access.ENTRY))
+    require(not any(i.name == "移动" for i in gui.access.snapshot()), "Archive move exposed")
+    gui.key(wc.VK_F6)
+    gui.access.find("暂不支持移动压缩包内的源项目，请使用复制。")
+    gui.snap("01-move-refused")
+    require(inventory(folder) == original, "Unsupported move changed a ZIP")
+    drag(gui, "左侧", "索引.txt")
+    gui.access.find("复制压缩包内容")
+    gui.access.find("确认复制", Access.BUTTON)
+    gui.snap("02-copy")
+    gui.click(*gui.access.point("取消", Access.BUTTON))
+    require(inventory(folder) == original, "Cancel changed a ZIP")
+    drag(gui, "左侧", "索引.txt")
+    gui.click(*gui.access.point("确认复制", Access.BUTTON))
+    gui.access.find("右侧 索引.txt 5 B", Access.ENTRY, timeout=12)
+    gui.snap("03-copied")
+    after = inventory(folder)
+    gui.click(*gui.access.point("停止并提示", Access.BUTTON))
+    gui.click(*gui.access.point("跳过", Access.MENU))
+    gui.access.find("跳过", Access.BUTTON)
+    drag(gui, "左侧", "索引.txt")
+    gui.click(*gui.access.point("确认复制", Access.BUTTON))
+    until(gui.app, lambda: any("已跳过 1 个同名项目，压缩包未修改。" in i.name
+                               for i in gui.access.snapshot()), "Missing skip receipt", timeout=8)
+    gui.snap("04-skipped")
+    require(inventory(folder) == after, "Skipping duplicate rewrote a ZIP")
+    if any(i.name == "左侧取消部分选择" for i in gui.access.snapshot()):
+        gui.click(*gui.access.point("左侧取消部分选择"))
+    gui.click(*gui.access.point("左侧全选"))
+    gui.access.find("左侧取消选择")
+    drag(gui, "左侧", "其他.txt")
+    gui.click(*gui.access.point("确认复制", Access.BUTTON))
+    gui.access.find("右侧 其他.txt 4 B", Access.ENTRY, timeout=12)
+    until(gui.app, lambda: any("已写入 1 项，跳过 1 个同名项目。" in i.name
+                               for i in gui.access.snapshot()), "Missing partial receipt", timeout=5)
+    gui.snap("05-partial")
+    gui.info.update(unsupported_move=True, cancelled=True, archive_copy=True,
+                    skipped=True, partial=True)
+
+
+def run(exe, out, info, archive_pair=False):
     with temporary_data() as root:
         folder = root / "双栏"
         folder.mkdir()
@@ -134,13 +180,21 @@ def run(exe, out, info):
         with zipfile.ZipFile(path, "x") as z:
             z.writestr("其他.txt", b"keep")
             z.writestr("索引.txt", b"index")
+        if archive_pair:
+            target = folder / "接收.zip"
+            with zipfile.ZipFile(target, "x") as z:
+                z.writestr("原有.txt", b"keep")
+            before = digest(path)
         with private_app(exe, [path], root / "profile", info) as app:
             main = app.hwnd(45, lambda h: path.name in win32gui.GetWindowText(h))
             WindowInput(app, main).key(wc.VK_F6)
             hwnd = app.hwnd(15, lambda h: h != main and win32gui.GetWindowText(h) == TITLE)
             gui = Driver(app, hwnd, out, info)
             try:
-                exercise(gui, folder, path)
+                if archive_pair:
+                    pair(gui, folder, path, target)
+                else:
+                    exercise(gui, folder, path)
             except Exception:
                 gui.snap("failure")
                 print([item.name for item in gui.access.snapshot()][:42])
@@ -148,6 +202,14 @@ def run(exe, out, info):
             gui.check()
             win32gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
             until(app, lambda: hwnd not in app.windows(), "Close F6")
+        if archive_pair:
+            require(digest(path) == before and set(folder.iterdir()) == {
+                target, path, folder / "新增.txt"}, "Unexpected ZIP or folder change")
+            require((folder / "新增.txt").read_bytes() == b"add this", "Local bytes changed")
+            with zipfile.ZipFile(target) as z:
+                require(len(z.infolist()) == 3 and {n: z.read(n) for n in z.namelist()} == {
+                    "原有.txt": b"keep", "索引.txt": b"index", "其他.txt": b"keep"}, "Unexpected target ZIP contents")
+            return
         require({f.name for f in folder.iterdir()} == {"新增.txt", "材料.zip", "索引.txt"},
                 "Unexpected output names")
         require((folder / "新增.txt").read_bytes() == b"add this"
@@ -161,6 +223,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--pair", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -168,7 +231,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report)
+        run(exe, args.out, report, args.pair)
         report["complete"] = True
     finally:
         (args.out / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")
