@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop]
+        options: [compatibility, deep, desktop, rebuild]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -302,7 +302,7 @@ jobs:
       contents: read
       actions: read
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 75
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       PYTHONUTF8: '1'
@@ -327,7 +327,45 @@ jobs:
           gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT/zip" > $zip
           if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne $env:EXPECTED) { throw 'Unverified artifact' }
           Expand-Archive -LiteralPath $zip -DestinationPath dist/candidate
+      - name: Rebuild from the exact source ZIP with offline Cargo and compare every portable byte
+        if: inputs.candidate_checks == 'rebuild'
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: '0'
+          CARGO_BUILD_JOBS: '3'
+          RUSTUP_TOOLCHAIN: 1.99.0-x86_64-pc-windows-msvc
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'rebuild-result'
+          $build = 'dist/candidate/build.json'
+          $record = Get-Content $build -Raw | ConvertFrom-Json
+          if ($record.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected version' }
+          $source = "dist/candidate/qing-zip-$($record.version)-source.zip"
+          $sourcePin = (Get-FileHash $source).Hash.ToLowerInvariant()
+          $pin = (Get-FileHash $build).Hash.ToLowerInvariant()
+          if ((Get-Content "$source.sha256" -Raw).Trim() -cne "$sourcePin  $(Split-Path $source -Leaf)") { throw 'Wrong source' }
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE) { throw 'Toolchain unavailable' }
+          . ./scripts/native-env.ps1
+          python -c "import sys;sys.path.insert(0,'scripts');import native_build as b;b.dependency_graph(patched=True)"
+          if ($LASTEXITCODE) { throw 'Could not prepare locked Cargo dependencies' }
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis.zip'
+          $reviewed = (Get-Content -Raw scripts/native-nsis.json | ConvertFrom-Json).'v3.13'
+          curl.exe -fsSL --retry 3 --output $nsis $reviewed.source
+          if ($LASTEXITCODE -or (Get-FileHash $nsis).Hash -ne $reviewed.sha256) { throw 'Unexpected NSIS package' }
+          python scripts/native_nsis.py $nsis
+          if ($LASTEXITCODE) { throw 'NSIS verification failed' }
+          Expand-Archive -LiteralPath $nsis -DestinationPath (Join-Path $env:RUNNER_TEMP 'compiler')
+          $compiler = Join-Path $env:RUNNER_TEMP 'compiler/nsis-3.13'
+          python scripts/rebuild-native-source.py --source $source --source-sha256 $sourcePin --build $build --pin $pin --nsis $compiler --out $out --require-identical
+          $code = $LASTEXITCODE
+          if (Test-Path "$out/receipt.json") {
+            New-Item -ItemType Directory evidence/compatibility | Out-Null
+            Copy-Item "$out/receipt.json","$out/build.log" -Destination evidence/compatibility
+          }
+          if ($code) { throw 'Offline rebuild failed or changed bytes' }
       - name: Stage the two portable versions and independent readers
+        if: inputs.candidate_checks != 'rebuild'
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
@@ -400,7 +438,7 @@ jobs:
           }
           if ($failed.Count) { throw "Incomplete archive checks $failed" }
       - name: Check both directions with independent tools and verify output bytes
-        if: inputs.candidate_checks != 'deep' && inputs.candidate_checks != 'desktop'
+        if: inputs.candidate_checks == 'compatibility'
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
@@ -412,7 +450,7 @@ jobs:
           python scripts/native-bench/compare_cli.py --release dist/baseline --candidate $exe --pin $pin --out evidence/compatibility/commands
           if ($LASTEXITCODE) { throw 'Incomplete CLI checks' }
       - name: Record paired CLI timing with no cache flush
-        if: inputs.candidate_checks != 'deep' && inputs.candidate_checks != 'desktop'
+        if: inputs.candidate_checks == 'compatibility'
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
