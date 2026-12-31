@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, files, rebuild, soak]
+        options: [compatibility, deep, desktop, migration, files, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -404,7 +404,7 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: contains(fromJSON('["deep","desktop","files"]'), inputs.candidate_checks)
+        if: contains(fromJSON('["deep","desktop","migration","files"]'), inputs.candidate_checks)
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
@@ -434,15 +434,17 @@ jobs:
               reopen_password = 'outer inner'
             }
           }
-          if ($env:GROUP -eq 'desktop') {
+          if ($env:GROUP -eq 'migration') {
             $runtimes = @(Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue)
             Write-Host "WebView2 runtime files on runner: $($runtimes.Count)"
             python scripts/native-bench/stage_release.py --source dist/older --out evidence/baseline
             if ($LASTEXITCODE) { throw 'Unexpected 0.18.0 reference for settings migration' }
+            $plan = [ordered]@{ upgrade = 'migration' }
+          }
+          if ($env:GROUP -eq 'desktop') {
             $plan = [ordered]@{
               appearance = 'light dark'
               profile_failure = 'corrupt future valid'
-              upgrade = 'migration'
               frame_wake = 'maximize duplicate keyboard'
               window_restore = 'placement'
               theme_windows = 'multiwindow'

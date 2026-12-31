@@ -167,6 +167,11 @@ def typing(exe, root, out, result):
         require(w.wait_for("包内完整名称", Access.EDIT).focus, "Rename field has no focus")
         w.input.text("alpha")
         w.key(wc.VK_SPACE)
+        # TranslateMessage queues the space character after dispatching
+        # VK_SPACE. Avoid racing it with our directly posted Unicode suffix
+        # on a throttled worker. The final ZIP still has to match exactly.
+        time.sleep(.6)
+        require(w.wait_for("包内完整名称", Access.EDIT).focus, "Rename field lost focus")
         for char in "中文 β.txt":
             w.app.check(w.hwnd)
             win32gui.PostMessage(w.hwnd, wc.WM_CHAR, ord(char), 1)
