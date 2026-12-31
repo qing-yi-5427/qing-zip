@@ -68,6 +68,7 @@ enum Update {
     KeepGoing,
     Skip,
     Continue,
+    Remove(usize),
     Clear,
 }
 
@@ -257,6 +258,27 @@ impl Queue {
         }
         let waiting = !self.is_empty();
         let wanted = command.job;
+        // Removing the final request has the same phase transitions as Clear.
+        // A live session stays held even when nothing is queued behind it.
+        if let Update::Remove(index) = command.update {
+            if index >= self.len()
+                || !matches!(self.phase, Phase::Running { job, .. } | Phase::Held { job, .. } if job == wanted)
+            {
+                return false;
+            }
+            if self.len() == 1 {
+                return self.apply(self.command(wanted, Update::Clear));
+            }
+            self.waiting.remove(index);
+            if let Some(count) = &mut self.approved_defaults
+                && index < *count
+            {
+                *count -= 1;
+            }
+            self.interrupted = true;
+            self.changed();
+            return true;
+        }
         match (self.phase, command.update) {
             (Phase::Running { job, pause_after }, Update::PauseAfter | Update::KeepGoing)
                 if job == wanted

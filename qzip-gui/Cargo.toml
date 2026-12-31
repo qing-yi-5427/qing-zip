@@ -1,6 +1,6 @@
 [package]
 name = "qing-desktop"
-version = "0.20.7"
+version = "0.20.8"
 edition = "2021"
 description = "qing-zip native Windows desktop services and archive jobs"
 license = "MIT"

@@ -177,7 +177,7 @@ def blocked(w, first):
 def dismiss(w, count=1):
     w.key(wc.VK_ESCAPE)
     w.wait_for(f"队列已暂停  ·  等待 {count} 项")
-    w.wait_for("清空等待项", Access.BUTTON)
+    w.wait_for("管理队列", Access.BUTTON)
 
 
 def extracted(directory):
@@ -211,6 +211,78 @@ def queue_skip(exe, root, out, result):
                   exit_cancelled=True, interrupted_invocation_stayed_open=True)
 
 
+def queue_remove(exe, root, out, result):
+    first, other, existing = collision(root)
+    directory = first.parent
+    drop = directory/"丙.zip"
+    last = directory/"丁.zip"
+    drop.write_bytes(archive({"removed.txt": b"must never appear"}))
+    last.write_bytes(archive({"last.txt": b"last"}))
+    sources = (first, other, existing, drop, last)
+    before = [proof(f) for f in sources]
+    args = ["--extract-here", first, other, drop, last]
+    with launch(exe, args, root/"profile", out, result) as w:
+        blocked(w, first)
+        dismiss(w, 3)
+        w.button("管理队列", Access.BUTTON)
+        w.wait_for(f"移出 2 · {drop.name}  —  {drop}")
+        w.shot("01-queue")
+        w.key(wc.VK_ESCAPE)
+        w.wait_for("队列已暂停  ·  等待 3 项")
+        w.button("管理队列", Access.BUTTON)
+        w.button(f"移出 2 · {drop.name}  —  {drop}")
+        w.wait_for("队列已暂停  ·  等待 2 项")
+        w.button("管理队列", Access.BUTTON)
+        w.wait_for(f"移出 1 · {other.name}  —  {other}")
+        w.wait_for(f"移出 2 · {last.name}  —  {last}")
+        w.key(wc.VK_ESCAPE)
+        w.button("跳过并继续")
+        extracted(directory)
+        until(lambda: (directory/"last.txt").read_bytes() == b"last", "Last archive lost")
+        w.wait_for("查看结果")
+        w.shot("02-finished")
+    require([proof(f) for f in sources] == before, "An original or conflict changed")
+    require(set(directory.iterdir()) == {*sources, directory/SECOND, directory/"last.txt"},
+            "Removed archive ran or an unexpected file was created")
+    result.update(removed=1, extracted=2, sources_intact=True)
+
+
+def queue_keyboard(exe, root, out, result):
+    first, other, existing = collision(root)
+    waiting = [other]
+    for i in range(2, 13):
+        path = first.parent/f"项目{i:02}"/other.name
+        path.parent.mkdir()
+        path.write_bytes(archive({f"item{i}.txt": bytes([i])}))
+        waiting.append(path)
+    before = {p: proof(p) for p in (first, existing, *waiting)}
+    with launch(exe, ["--extract-here", first, *waiting], root/"profile", out, result) as w:
+        blocked(w, first)
+        dismiss(w, len(waiting))
+        w.button("管理队列", Access.BUTTON)
+        w.key(wc.VK_END)
+        w.key(wc.VK_UP)
+        w.wait_for(f"移出 12 · {other.name}  —  {waiting[-1]}")
+        w.shot("01-end")
+        w.key(wc.VK_RETURN)
+        w.wait_for("队列已暂停  ·  等待 11 项")
+        w.button("管理队列", Access.BUTTON)
+        w.key(wc.VK_END)
+        w.key(wc.VK_UP)
+        w.wait_for(f"移出 11 · {other.name}  —  {waiting[-2]}")
+        w.absent(f"移出 12 · {other.name}  —  {waiting[-1]}")
+        w.key(wc.VK_HOME)
+        w.wait_for(f"移出 1 · {other.name}  —  {other}")
+        w.shot("02-home")
+        w.key(wc.VK_END)
+        w.key(wc.VK_RETURN)
+        w.absent("管理队列")
+        w.wait_for("详情", Access.BUTTON)
+    require({p: proof(p) for p in first.parent.rglob("*") if p.is_file()} == before,
+            "Keyboard action changed a source or unexpectedly started an extraction")
+    result.update(same_name=len(waiting), removed=1, cleared=11, sources_intact=True)
+
+
 def queue_clear(exe, root, out, result):
     first, other, existing = collision(root)
     third = other.parent/"丙.zip"
@@ -221,6 +293,7 @@ def queue_clear(exe, root, out, result):
         blocked(w, first)
         dismiss(w, 2)
         w.shot("01-two")
+        w.button("管理队列", Access.BUTTON)
         w.button("清空等待项")
         w.absent("跳过并继续")
         w.absent("清空等待项")
@@ -300,8 +373,9 @@ def stale(exe, root, out, result, *, source):
         blocked(w, first)
         w.shot("02-stale")
         dismiss(w)
-        w.button("清空等待项")
-        w.absent("清空等待项")
+        w.button("管理队列", Access.BUTTON)
+        w.button(f"移出 1 · {other.name}  —  {other}")
+        w.absent("管理队列")
     require({p.name: proof(p) for p in first.parent.iterdir()} == updated,
             "A stale confirmation was allowed to publish files")
     result.update(changed="archive" if source else "target", rejected=True, published=0)
@@ -402,8 +476,9 @@ def active(exe, root, out, result, *, cancel):
         w.shot("02-interrupted")
         require(not (directory/SECOND).exists(), "A waiting archive started before permission")
         if cancel:
-            w.button("清空等待项")
-            w.absent("清空等待项")
+            w.button("管理队列", Access.BUTTON)
+            w.button(f"移出 1 · {other.name}  —  {other}")
+            w.absent("管理队列")
         else:
             w.button("继续队列")
             extracted(directory)
@@ -506,7 +581,7 @@ def queue_cancel(exe, root, out, result):
 
 CASES = {fn.__name__: fn for fn in (
     mixed, limits, recent, rev_groups, file_launch, partial,
-    queue_skip, queue_clear, queue_rename, stale_target, stale_source,
+    queue_skip, queue_remove, queue_keyboard, queue_clear, queue_rename, stale_target, stale_source,
     queue_password, queue_deep, edited_destination, queue_pause, queue_cancel,
     smart_mixed, quick_default, multiple_conflicts,
 )}

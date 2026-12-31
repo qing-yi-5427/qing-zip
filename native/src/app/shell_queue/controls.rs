@@ -2,11 +2,30 @@
 //! reopens its normal review sheet, including the exact conflict or password
 //! flow. A deep session is continued from the original job, never relaunched.
 use super::{Command, Hold, Phase, Queue, Update};
-use crate::app::{Action, Job, Work};
+use crate::app::{Action, Job, Menu, Work};
 use gpui::{prelude::*, *};
 use qing_zip::ui::{Kind, row, space, sub};
 
 impl Queue {
+    pub(in crate::app) fn waiting_actions(&self, id: u64) -> impl Iterator<Item = (&str, Action)> {
+        let current =
+            matches!(self.phase, Phase::Running { job, .. } | Phase::Held { job, .. } if job == id);
+        self.waiting
+            .iter()
+            .enumerate()
+            .take(if current { self.len() } else { 0 })
+            .map(move |(index, request)| {
+                (
+                    request.path.as_str(),
+                    Action::Shell(self.command(id, Update::Remove(index))),
+                )
+            })
+    }
+
+    pub(in crate::app) fn clear_action(&self, id: u64) -> Action {
+        Action::Shell(self.command(id, Update::Clear))
+    }
+
     pub(in crate::app) fn summary(&self, id: u64) -> Option<String> {
         let count = self.len();
         let message = match self.phase {
@@ -47,7 +66,13 @@ impl Work {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.shell || self.form.is_some() || self.closing || !self.shell_queue.apply(command) {
+        if !self.shell || self.form.is_some() || self.closing {
+            return;
+        }
+        if !self.shell_queue.apply(command) {
+            if matches!(command.update, Update::Remove(_) | Update::Clear) {
+                self.announce("队列已更新，未移出任何等待项。", cx);
+            }
             return;
         }
         w.focus(&self.root);
@@ -73,8 +98,9 @@ impl Work {
         let action = |update| Action::Shell(q.command(id, update));
         let mut footer = row().w_full().gap(px(6.));
         let details = |cx: &mut Context<Self>| self.plain(cx, Action::Task(id), "info", "详情");
-        let clear =
-            |cx: &mut Context<Self>| self.plain(cx, action(Update::Clear), "", "清空等待项");
+        let manage = |cx: &mut Context<Self>| {
+            self.plain(cx, Action::Menu(Menu::Waiting(id)), "", "管理队列")
+        };
         match q.phase {
             Phase::Running {
                 job: current,
@@ -89,7 +115,7 @@ impl Work {
                     };
                     footer = footer.child(self.plain(cx, action(change), "", text));
                 }
-                footer = footer.child(clear(cx)).child(self.button(
+                footer = footer.child(manage(cx)).child(self.button(
                     cx,
                     Action::Cancel(id),
                     "",
@@ -110,7 +136,7 @@ impl Work {
                 };
                 footer = footer.child(review).child(space());
                 if waiting {
-                    footer = footer.child(clear(cx));
+                    footer = footer.child(manage(cx));
                 } else if !job.output.is_empty() {
                     footer = footer.child(self.plain(cx, Action::ShowOutput(id), "", "查看结果"));
                 }

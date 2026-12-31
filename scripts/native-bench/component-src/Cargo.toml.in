@@ -1,6 +1,6 @@
 [package]
 name = "qing-zip-cli-component"
-version = "0.20.7"
+version = "0.20.8"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -14,7 +14,7 @@ name = "qzip"
 path = "src/main.rs"
 
 [dependencies]
-qzip-core = { package = "qzip-rs", path = "../src/qzip-rs", version = "=0.20.7" }
+qzip-core = { package = "qzip-rs", path = "../src/qzip-rs", version = "=0.20.8" }
 sha2 = "=0.11.1"
 
 # Keep the same SHA intrinsic settings as the engine for debug checks.

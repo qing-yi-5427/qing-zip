@@ -279,3 +279,45 @@ fn a_late_cancel_cannot_hold_the_queue_on_a_retired_session() {
         assert_eq!(queue.next(), Some(request("second")));
     }
 }
+
+#[test]
+fn removal_is_bound_to_the_displayed_job_and_queue_revision() {
+    let mut q = running();
+    q.enqueue([request("third"), request("fourth")]);
+    let stale = q.command(7, Update::Remove(1));
+    q.enqueue([request("later")]);
+    assert!(!q.apply(stale));
+    assert!(!q.apply(q.command(8, Update::Remove(0))));
+    assert!(!q.apply(q.command(7, Update::Remove(4))));
+    let remove = q.command(7, Update::Remove(1));
+    assert!(q.apply(remove));
+    assert!(!q.apply(remove));
+    assert!(q.next().is_none());
+    q.finished(7, Outcome::Complete);
+    for name in ["second", "fourth", "later"] {
+        assert_eq!(q.next(), Some(request(name)));
+    }
+    assert!(q.is_empty() && !q.may_close());
+}
+
+#[test]
+fn removal_cannot_transfer_defaults_approval_or_discard_a_session() {
+    let mut q = Queue::for_settings(false);
+    q.enqueue([request("first"), request("approved")]);
+    q.resolve_defaults(q.defaults_review().unwrap(), true);
+    assert_eq!(q.next(), Some(request("first")));
+    q.started(1);
+    q.enqueue([request("new"), request("later")]);
+    assert!(q.apply(q.command(1, Update::Remove(2))));
+    assert_eq!(q.approved_defaults, Some(1));
+    assert!(q.apply(q.command(1, Update::Remove(0))));
+    q.finished(1, Outcome::Complete);
+    assert!(q.next().is_none());
+    assert_eq!(q.defaults_review().unwrap().count, 1);
+
+    let mut q = running();
+    q.finished(7, Outcome::Session);
+    assert!(q.apply(q.command(7, Update::Remove(0))));
+    assert!(q.is_empty() && q.held(7));
+    assert_eq!(q.session, Some(7));
+}

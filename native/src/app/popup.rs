@@ -20,6 +20,7 @@ pub(super) enum Menu {
     Choice(&'static str),
     Select,
     Toolbar,
+    Waiting(u64),
 }
 
 pub(super) struct Popup {
@@ -53,6 +54,7 @@ struct Item {
     symbol: &'static str,
     name: String,
     hint: &'static str,
+    source: Option<String>,
     action: Action,
     check: Option<bool>,
     divider: bool,
@@ -62,6 +64,7 @@ fn item(action: Action, symbol: &'static str, name: impl Into<String>, hint: &'s
         symbol,
         name: name.into(),
         hint,
+        source: None,
         action,
         check: None,
         divider: false,
@@ -335,6 +338,21 @@ impl Work {
                     .group(),
                 );
             }
+            Menu::Waiting(id) => {
+                for (index, (source, action)) in self.shell_queue.waiting_actions(id).enumerate() {
+                    let path = std::path::Path::new(source);
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let mut entry =
+                        item(action, "close", format!("移出 {} · {name}", index + 1), "");
+                    entry.source = Some(source.into());
+                    items.push(entry);
+                }
+                if items.len() > 1 {
+                    items.push(
+                        item(self.shell_queue.clear_action(id), "", "清空等待项", "").group(),
+                    );
+                }
+            }
             Menu::Toolbar => {
                 for (mode, name) in [
                     ("standard", "标准"),
@@ -387,7 +405,7 @@ impl Work {
         cx: &mut Context<Self>,
     ) {
         let owner = match &kind {
-            Menu::Main | Menu::Recent(_) | Menu::Choice(_) => None,
+            Menu::Main | Menu::Recent(_) | Menu::Choice(_) | Menu::Waiting(_) => None,
             _ => self.tab().map(Tab::target),
         };
         let align_right = matches!(

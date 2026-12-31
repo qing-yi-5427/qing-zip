@@ -112,25 +112,40 @@ def exercise(case, exe, root, out, result):
             w.wait_for("队列已暂停  ·  等待 1 项")
             w.wait_for("处理会话", Access.BUTTON)
             w.shot("03-paused")
-            if case == "exit_changed":
+            if case in ("exit_changed", "menu_changed"):
                 c = samples / "C.zip"
                 c.write_bytes(archive({"later.txt": b"third"}))
                 sources.append(c)
                 before[c.name] = proof(c)
                 app.check(w.hwnd)
-                win32gui.PostMessage(w.hwnd, wc.WM_CLOSE, 0, 0)
-                w.wait_for("解压队列尚未完成")
-                send(w, c, out, result)
-                w.wait_for("等待 2 项")
-                w.button("清空等待项并退出", Access.BUTTON)
-                w.wait_for("刚收到新的解压请求。请核对更新后的队列，再确认是否退出。")
-                w.wait_for("还有 2 个压缩包尚未处理。退出后将清空等待项，原包保留。")
-                w.shot("04-recheck")
-                w.key(wc.VK_ESCAPE)
-                w.wait_for("队列已暂停  ·  等待 2 项")
-                result["later_delivery_retained"] = True
-            w.button("清空等待项", Access.BUTTON)
-            w.absent("清空等待项")
+                if case == "menu_changed":
+                    w.button("管理队列", Access.BUTTON)
+                    target = f"移出 1 · {b.name}  —  {b}"
+                    w.wait_for(target)
+                    send(w, c, out, result)
+                    w.wait_for("队列已暂停  ·  等待 2 项")
+                    w.button(target)
+                    w.wait_for("队列已更新，未移出任何等待项。")
+                    w.wait_for("队列已暂停  ·  等待 2 项")
+                    result["later_delivery_retained"] = True
+                else:
+                    win32gui.PostMessage(w.hwnd, wc.WM_CLOSE, 0, 0)
+                    w.wait_for("解压队列尚未完成")
+                    send(w, c, out, result)
+                    w.wait_for("等待 2 项")
+                    w.button("清空等待项并退出", Access.BUTTON)
+                    w.wait_for("刚收到新的解压请求。请核对更新后的队列，再确认是否退出。")
+                    w.wait_for("还有 2 个压缩包尚未处理。退出后将清空等待项，原包保留。")
+                    w.shot("04-recheck")
+                    w.key(wc.VK_ESCAPE)
+                    w.wait_for("队列已暂停  ·  等待 2 项")
+                    result["later_delivery_retained"] = True
+            w.button("管理队列", Access.BUTTON)
+            if case in ("exit_changed", "menu_changed"):
+                w.button("清空等待项")
+            else:
+                w.button(f"移出 1 · {b.name}  —  {b}")
+            w.absent("管理队列")
             w.button("处理会话", Access.BUTTON)
             w.wait_for("继续深度解压")
             cancel(w, "05-cancelled")
@@ -150,4 +165,4 @@ def exercise(case, exe, root, out, result):
 
 if __name__ == "__main__":
     raise SystemExit(main({k: protected(partial(exercise, k))
-                           for k in ("resume", "clear", "exit_changed", "encodings")}))
+                           for k in ("resume", "clear", "exit_changed", "menu_changed", "encodings")}))
