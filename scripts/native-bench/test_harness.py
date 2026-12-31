@@ -20,6 +20,11 @@ from verify import count_matches, count_text, validate_tree
 
 
 class ParityCoverage(unittest.TestCase):
+    def test_windows_archive_line_endings_keep_the_same_inventory(self):
+        with mock.patch.dict(os.environ, GIT_CONFIG_COUNT="1",
+                             GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="true"):
+            self.assertEqual(inventory.inventory(inventory.sources()), self.scope)
+
     @classmethod
     def setUpClass(cls):
         cls.scope = inventory.inventory(inventory.sources())

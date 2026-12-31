@@ -25,7 +25,9 @@ def sources():
     payload = subprocess.check_output(
         ["git", "archive", "--format=zip", BASE, *SCOPES], cwd=ROOT)
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        return {name: archive.read(name).decode("utf-8-sig")
+        # Git for Windows may materialize CRLF in a text archive. The baseline
+        # line anchors and source line numbers should not depend on checkout settings.
+        return {name: archive.read(name).decode("utf-8-sig").replace("\r\n", "\n")
                 for name in archive.namelist()
                 if name.endswith((".rs", ".js", ".cjs", ".html", ".yml", ".py",
                                   ".ps1", ".css", ".nsi", ".cpp", ".h", ".def"))}
