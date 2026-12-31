@@ -32,7 +32,9 @@ static_assert(sizeof(QzSelectedHost) == 88 && offsetof(QzSelectedHost, trace) ==
 static_assert(sizeof(QzSelectedRequest) == 40);
 static_assert(sizeof(QzSelectedReceipt) == 240 && offsetof(QzSelectedReceipt, reason) == 48);
 
-namespace {
+// MSVC embeds a path-dependent discriminator for anonymous types in RTTI.
+// Keep bridge type identities stable across independent source checkouts.
+namespace qzip_nana_bridge {
 constexpr uint32_t NONE = UINT32_MAX;
 constexpr uint32_t MAX_VOLUMES = 1024, MAX_ITEMS = 100000;
 constexpr uint64_t MAX_MANIFEST_UNITS = 8ull * 1024 * 1024;
@@ -1130,7 +1132,8 @@ void extract_parallel(Runtime &runtime, IInArchive *first, const VolumeMap &map,
   run(0);
 }
 void reason(QzSelectedReceipt &r, const char *s) { strncpy_s(r.reason, sizeof(r.reason), s, _TRUNCATE); }
-} // namespace
+} // namespace qzip_nana_bridge
+using namespace qzip_nana_bridge;
 
 static HRESULT extract_selected_impl(const QzSelectedRequest *request, QzSelectedReceipt *receipt, const wchar_t *password, uint32_t units, uint32_t thread_limit, bool verification = false, uint32_t cp_present = 0, uint32_t codepage = 0, bool reuse = false, bool direct = false, uint32_t parallel = 0) {
   if (!receipt) return E_POINTER;

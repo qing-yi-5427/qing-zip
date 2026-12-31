@@ -12,7 +12,7 @@ void emit_listing_property(IInArchive *arc, void *context, QzListingPropertyFn e
   switch (v.vt) {
     case VT_EMPTY: break;
     case VT_UI4: case VT_UI8: out.type = 1; out.number = number(v); break;
-    case VT_BOOL: out.type = 2; out.number = boolean(v); break;
+    case VT_BOOL: out.type = 2; out.number = qzip_nana_bridge::boolean(v); break;
     case VT_BSTR: {
       const UINT length = SysStringLen(v.bstrVal);
       if (length > 32767 || (length && !v.bstrVal)) fail("oversized listing property");
