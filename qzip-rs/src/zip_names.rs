@@ -54,22 +54,29 @@ impl Encoding {
 }
 
 pub(crate) fn detect(path: &str) -> Encoding {
+    detect_controlled(Path::new(path), None)
+}
+
+pub(crate) fn detect_controlled(
+    path: &Path,
+    ctl: Option<&crate::engine::JobControl>,
+) -> Encoding {
     // The first volume alone cannot describe a split central directory.
     // zip_volume_view probes the exact captured parts once they are pinned.
-    let path = Path::new(path);
     if path.extension().is_some_and(|ext| ext == "001")
         && path.file_stem().and_then(|s| Path::new(s).extension()).is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
     {
         return Encoding::Unspecified;
     }
-    crate::engine_stream::open_source_leaf(path)
-        .ok()
-        .and_then(|mut file| scan(&mut file).ok())
-        .unwrap_or_default()
-}
-
-fn scan(file: &mut File) -> std::io::Result<Encoding> {
-    scan_directory(file, file.metadata()?.len())
+    let Ok(mut file) = crate::engine_stream::open_source_leaf(path) else {
+        return Encoding::Unspecified;
+    };
+    if let Some(ctl) = ctl {
+        // Reuse the cancellable reader for both passes over a large directory.
+        return detect_parts(&mut [(path.to_owned(), file)], ctl);
+    }
+    let Ok(meta) = file.metadata() else { return Encoding::Unspecified };
+    scan_directory(&mut file, meta.len()).unwrap_or_default()
 }
 
 // Seek across the original handles without rebuilding or buffering a ZIP.
@@ -396,6 +403,10 @@ mod tests {
             bytes.extend(comment);
             std::fs::write(&path, &bytes).unwrap();
             assert!(implicit_utf8_names(path.to_str().unwrap()), "zip64={zip64}");
+            let scan = crate::engine::JobControl::new();
+            assert_eq!(detect_controlled(&path, Some(&scan)), Encoding::Utf8);
+            scan.cancel();
+            assert_eq!(detect_controlled(&path, Some(&scan)), Encoding::Unspecified);
             // Force the directory and ZIP64 records to cross several chunks.
             let mut parts = bytes.chunks(13).enumerate().map(|(index, chunk)| {
                 let part = dir.path().join(format!("test-{zip64}.zip.{:03}", index + 1));

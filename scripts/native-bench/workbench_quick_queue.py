@@ -21,7 +21,7 @@ def send(w, sample, out, result):
         require(other is None, "Expected handoff instead of a second window")
     w.app.check(w.hwnd)
     require(w.app.windows() == [w.hwnd], "Primary lost ownership")
-    require(not list(sample.parent.rglob("plain.txt")), "Waiting item was released too early")
+    require(not list(sample.parent.rglob("*.txt")), "Waiting item was released too early")
 
 
 def exercise(case, exe, root, out, result):
@@ -31,6 +31,16 @@ def exercise(case, exe, root, out, result):
             "Expected a fresh disposable directory")
     samples, profile, a, b, original, known, before, primary = fixtures(exe, root, result)
     sources = [a, b, original]
+    if case == "encodings":
+        from workbench_quick_names import CASES, member
+        c = samples / "C.zip"
+        sources.append(c)
+        legacy = {}
+        for path, (encoding, name) in zip((b, c), CASES[1:3]):
+            path.write_bytes(member(encoding, name, False))
+            before[path.name] = proof(path)
+            legacy[name] = encoding.encode("ascii")
+        require(len(legacy) == 2, "Need two distinct legacy name fixtures")
     with private_app(exe, [KEEP, a], profile, primary) as app:
         w = Window(app, out, primary)
         until(lambda: pending(w) == "继续深度解压", "First archive did not pause")
@@ -44,7 +54,19 @@ def exercise(case, exe, root, out, result):
         require(w.wait_for("密码", Access.EDIT).focus, "Handoff moved input focus")
         w.shot("02-queued")
         require(not list(samples.rglob("private.txt")), "Unexpected private output")
-        if case == "resume":
+        if case == "encodings":
+            send(w, c, out, result)
+            w.wait_for("等待 2 项")
+            require(w.wait_for("密码", Access.EDIT).focus, "Second handoff moved input focus")
+            type_known(w, "密码", known)
+            w.button("继续或重新保存", Access.BUTTON)
+            until(lambda: len(list(samples.rglob("*.txt"))) == 3, "Queued ZIPs did not run")
+            w.wait_for("查看结果", Access.BUTTON)
+            w.absent("密码")
+            w.shot("03-complete")
+            result["manual_password_submissions"] = 1
+            expected = {"private.txt": TEXT, **legacy}
+        elif case == "resume":
             type_known(w, "密码", known)
             w.button("继续或重新保存", Access.BUTTON)
             until(lambda: len(list(samples.rglob("plain.txt"))) == 1, "Waiting ZIP did not run")
@@ -96,4 +118,4 @@ def exercise(case, exe, root, out, result):
 
 if __name__ == "__main__":
     raise SystemExit(main({k: protected(partial(exercise, k))
-                           for k in ("resume", "clear", "exit_changed")}))
+                           for k in ("resume", "clear", "exit_changed", "encodings")}))

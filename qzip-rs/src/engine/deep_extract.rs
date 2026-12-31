@@ -992,6 +992,15 @@ impl Session {
         // A resumed root can outlive the tab and the original path.
         #[cfg(windows)]
         let _reviewed = super::ReviewedInput::checked(&source.path,opts.reviewed_archive.as_deref(),ctl)?;
+        // Deep extraction calls the raw decoder, bypassing the ordinary
+        // extraction entry point. Detect names on each node's own options:
+        // never carry an inferred page into another root, child or retry.
+        // An explicit user choice still wins, as in ordinary extraction.
+        if opts.codepage.is_none() && matches!(source.kind, Kind::Archive) {
+            let names = crate::zip_names::detect_controlled(&source.path, Some(ctl));
+            ctl.check()?;
+            opts.codepage = names.codepage(&opts);
+        }
         let split_pins = self.plan.nodes[id]
             .parent
             .and_then(|_| open_exact_numbered_7z(&source.path, ctl));
