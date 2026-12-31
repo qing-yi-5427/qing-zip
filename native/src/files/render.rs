@@ -4,9 +4,47 @@ use transfer::conflict_label;
 pub(super) const TITLE_HEIGHT: f32 = 46.;
 
 fn progress_description(progress: &Progress) -> String {
-    activity::quantities(progress)
-        .or_else(|| activity::current(progress))
-        .unwrap_or_default()
+    // A count belongs to one phase. Keep it before the potentially long
+    // member name so a narrow window still distinguishes write from verify.
+    let phase = activity::phase(&progress.phase);
+    let current = activity::current(progress);
+    let quantities = activity::quantities(progress);
+    let mut parts = Vec::with_capacity(3);
+    if !progress.phase.is_empty() && phase != progress.phase {
+        parts.push(phase);
+    }
+    if let Some(count) = quantities.as_deref() {
+        parts.push(count);
+    }
+    if let Some(text) = current.as_deref()
+        && !parts.contains(&text)
+    {
+        parts.push(text);
+    }
+    parts.join("  ·  ")
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn transfer_progress_keeps_phase_counts_and_the_literal_member_name() {
+    let mut progress = Progress {
+        phase: "verifying-files".into(),
+        message: "report.txt".into(),
+        work: Some(qzip_core::engine::ProgressWork {
+            items_done: 2,
+            items_total: 3,
+            bytes_done: None,
+            bytes_total: None,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        progress_description(&progress),
+        "正在校验  ·  2 / 3 项  ·  report.txt"
+    );
+    progress.phase = "publishing-files".into();
+    assert!(progress_description(&progress).starts_with("写入结果"));
+    assert!(progress_description(&Progress::default()).is_empty());
 }
 
 pub(super) fn side(i: usize) -> &'static str {
@@ -208,11 +246,22 @@ impl Files {
         let mut status = row().gap(px(10.)).h(px(34.)).w_full();
         if let Some(job) = &self.running {
             let progress = &job.progress;
-            status = status
-                .child(label(job.label, t.ink).flex_none())
-                .child(sub(progress_description(progress), t).flex_1());
+            let detail = progress_description(progress);
             let cancelling = job.control.cancelling();
-            if !cancelling && let Some(percent) = activity::current_percent(progress) {
+            let percent = activity::current_percent(progress).filter(|_| !cancelling);
+            let mut spoken = format!("{}  {detail}", job.label);
+            if cancelling {
+                spoken.push_str("  正在取消");
+            } else if let Some(value) = percent {
+                spoken.push_str(&format!("  {value}%"));
+            }
+            status = status.child(label(job.label, t.ink).flex_none()).child(
+                sub(detail, t)
+                    .flex_1()
+                    .relative()
+                    .child(self.ax.text(spoken, accesskit::Role::Label)),
+            );
+            if let Some(percent) = percent {
                 status = status.child(label(format!("{percent}%"), t.accent).flex_none());
             }
             status = if cancelling {

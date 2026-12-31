@@ -303,6 +303,7 @@ mod tests {
     fn collision_message_preserves_original_partial_receipt() {
         let reason = "destination exists: D:\\folder\\test.txt；已复制2个文件，复制项目的源仍保留";
         let intent = Intent::Transfer {
+            description: String::new(),
             source: 0,
             moving: false,
             edited: None,
@@ -332,6 +333,7 @@ mod tests {
                 "input_atime":{"unconfirmed_sources":1, "summary":"访问时间未确认"}
             });
             let intent = Intent::Transfer {
+                description: String::new(),
                 source: 1,
                 moving: false,
                 edited: Some("target.zip".into()),
@@ -357,6 +359,7 @@ mod tests {
     fn workspace_skip_receipt_never_suppresses_an_unrelated_or_uncertain_refresh() {
         let check = |moving, edited: Option<&str>, value| {
             let intent = Intent::Transfer {
+                description: String::new(),
                 source: 0,
                 moving,
                 edited: edited.map(str::to_owned),
@@ -398,6 +401,7 @@ mod tests {
     fn cancellation_keeps_partial_output_and_retained_source_details_together() {
         let outcome = summarize(
             &Intent::Transfer {
+                description: String::new(),
                 source: 1,
                 moving: true,
                 edited: Some("archive.zip".into()),

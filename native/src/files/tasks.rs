@@ -46,6 +46,7 @@ impl Running {
 pub(super) enum Intent {
     Transfer {
         source: usize,
+        description: String,
         moving: bool,
         edited: Option<String>,
     },
@@ -273,7 +274,7 @@ impl Files {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (message, reveal, success, warn, archive_unchanged) = match result {
+        let (mut message, reveal, success, warn, archive_unchanged) = match result {
             Ok(Outcome::Inspected(link)) => return self.edit_target(*link, w, cx),
             Err(error) if matches!(intent, Intent::Inspected { .. }) => {
                 return self.error(error, cx);
@@ -286,6 +287,12 @@ impl Files {
             }) => (message, reveal, true, warning, archive_unchanged),
             Err(error) => (error, None, false, true, false),
         };
+        if let Intent::Transfer { description, .. } = &intent {
+            // Append only after the outcome has been classified. A file named
+            // "password" must not turn a cancellation into a password error.
+            message.push_str("\n本次请求\n");
+            message.push_str(description);
+        }
         let close = success || matches!(intent, Intent::Transfer { .. });
         if close && self.form.is_some() {
             self.form = None;
@@ -298,6 +305,7 @@ impl Files {
                 source,
                 moving,
                 edited,
+                ..
             } => {
                 if let Some(path) = &edited {
                     dispatch::archive_changed(path, cx);

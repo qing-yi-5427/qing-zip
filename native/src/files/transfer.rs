@@ -14,9 +14,28 @@ pub(super) struct Proposal {
     pub reviewed: Option<Arc<file_workspace::ReviewedTargets>>,
 }
 
+impl Proposal {
+    // Use logical addresses, never the private path of a nested working copy.
+    pub(super) fn description(&self) -> Vec<String> {
+        let mut lines = vec![
+            format!("来源  {}", caption(&self.source.address())),
+            format!("目标  {}", caption(&self.target.address())),
+            format!(
+                "共 {} 项，同名时{}",
+                self.source.selected_count(),
+                conflict_label(self.policy)
+            ),
+        ];
+        if let Some(name) = self.source.single_selection_name() {
+            lines.push(format!("项目  {}", caption(name)));
+        }
+        lines
+    }
+}
+
 enum Prepared {
     Confirm(Box<Proposal>),
-    Submit(Box<Request>),
+    Submit(Box<Request>, String),
 }
 
 pub(super) fn conflict_label(policy: &str) -> &'static str {
@@ -164,6 +183,7 @@ impl Files {
                     )?);
                     return Ok(Prepared::Confirm(plan));
                 }
+                let description = plan.description().join("\n");
                 workspace::prepare_transfer(
                     plan.source.endpoint(),
                     plan.target.endpoint(),
@@ -173,7 +193,7 @@ impl Files {
                     plan.reviewed,
                     || control.cancelling(),
                 )
-                .map(|request| Prepared::Submit(Box::new(request)))
+                .map(|request| Prepared::Submit(Box::new(request), description))
             },
             move |v, result, w, cx| {
                 let Some(preparing) = Running::finish(&mut v.running, id) else {
@@ -197,17 +217,18 @@ impl Files {
                         .detach();
                     return v.error(msg, cx);
                 }
-                let request = match result {
+                let (request, description) = match result {
                     Ok(Prepared::Confirm(plan)) => {
                         return v.show(Sheet::Confirm(plan), vec![], w, cx);
                     }
-                    Ok(Prepared::Submit(request)) => *request,
+                    Ok(Prepared::Submit(request, description)) => (*request, description),
                     Err(e) => return v.error(e, cx),
                 };
                 v.start(
                     request,
                     Intent::Transfer {
                         source: i,
+                        description,
                         moving,
                         edited,
                     },

@@ -520,6 +520,35 @@ mod tests {
     }
 
     #[test]
+    fn transfer_description_uses_the_selected_member_and_logical_archive_names() {
+        let mut source = archive();
+        source.password = Some("not-for-display".into());
+        assert!(source.browser.enter("folder/"));
+        source.browser.select(0, false, false);
+        let mut target = archive();
+        target.display_path = "接收.zip".into();
+        let proposal = super::super::transfer::Proposal {
+            index: 0,
+            epochs: [1, 1],
+            source: Place::Archive(source),
+            target: Place::Archive(target),
+            action: "复制压缩包内容",
+            moving: false,
+            policy: "skip",
+            reviewed: None,
+        };
+        assert_eq!(
+            proposal.description(),
+            [
+                "来源  工作台.zip / child.zip  /  folder",
+                "目标  接收.zip",
+                "共 1 项，同名时跳过",
+                "项目  a.txt",
+            ]
+        );
+    }
+
+    #[test]
     fn detached_pane_keeps_folder_and_shares_listing_without_importing_selection() {
         let mut work = archive();
         work.browser.enter("folder/");

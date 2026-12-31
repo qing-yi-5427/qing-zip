@@ -1,5 +1,4 @@
 use super::*;
-use transfer::conflict_label;
 
 fn link_kind(kind: LinkKind) -> &'static str {
     match kind {
@@ -248,20 +247,10 @@ impl Files {
                 ("操作详情", body, "", false)
             }
             Sheet::Confirm(plan) => {
-                let from = plan.source.address();
-                let to = plan.target.address();
-                let count = plan.source.selected_count();
                 let overwrite = plan.policy == "overwrite";
-                let mut body = col()
-                    .gap(px(9.))
-                    .child(self.description(&format!("来源  {from}")))
-                    .child(self.description(&format!("目标  {to}")))
-                    .child(self.description(&format!(
-                        "共 {count} 项，同名时{}",
-                        conflict_label(plan.policy)
-                    )));
-                if let Some(name) = plan.source.single_selection_name() {
-                    body = body.child(self.description(&format!("项目  {name}")));
+                let mut body = col().gap(px(9.));
+                for line in plan.description() {
+                    body = body.child(self.description(&line));
                 }
                 if plan.moving {
                     body = body.child(

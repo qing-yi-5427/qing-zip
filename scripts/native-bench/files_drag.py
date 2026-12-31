@@ -199,6 +199,9 @@ def interrupt_export(gui, folder, path, data):
     gui.click(*gui.access.point("详情", Access.BUTTON))
     gui.access.find("操作详情")
     lines = [item.name for item in gui.access.snapshot()]
+    require("本次请求" in lines and f"来源  {path}" in lines and f"目标  {folder}" in lines,
+            "Missing original transfer locations")
+    require(f"共 {len(data)} 项，同名时停止并提示" in lines, "Missing selection or policy")
     gui.snap("02-details")
     gui.key(wc.VK_ESCAPE)
     written = {p.name: p.read_bytes() for p in folder.iterdir() if p != path}
