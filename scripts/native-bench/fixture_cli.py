@@ -22,7 +22,7 @@ FIXTURES = ROOT / "qzip-rs/tests/fixtures"
 CANDIDATE = ROOT / "dist/candidate"
 OUT = ROOT / "evidence/compatibility"
 SAMPLES = {
-    "generated": "tiny.cab tiny.wim tiny.deb tiny.asar sample.txt.gz sample.txt.bz2 sample.txt.xz",
+    "generated": "tiny.cab tiny.wim tiny.deb tiny.asar sample.txt.gz joined.txt.gz damaged.txt.gz sample.txt.bz2 sample.txt.xz",
     "original-bandizip": "created.zipx created.lzh libarchive.iso split.zip created.iso",
     "disc": "deflate.daa method1.isz method2.isz method3.isz",
     "envelopes": "payload.txt.lz payload.uue payload.xxe",
@@ -76,7 +76,13 @@ def generated(path, work, row):
     """Independent writers. No mounting, installing or launching archive members."""
     payload = b"plain qing-zip fixture\n" * 31
     expected = {"sample.txt": payload}
-    if path.suffix in (".gz", ".bz2", ".xz"):
+    if path.name in ("joined.txt.gz", "damaged.txt.gz"):
+        stream = bytearray(gzip.compress(payload[:64], mtime=0) + gzip.compress(payload[64:], mtime=0))
+        if path.name == "damaged.txt.gz":
+            stream[-8] ^= 1  # Only the checksum of the last member is invalid.
+        path.write_bytes(stream)
+        expected = {path.stem: payload}
+    elif path.suffix in (".gz", ".bz2", ".xz"):
         writer = {".gz": gzip, ".bz2": bz2, ".xz": lzma}[path.suffix]
         path.write_bytes(writer.compress(payload))
     elif path.suffix in (".cab", ".wim"):
@@ -153,6 +159,13 @@ def trial(exe, folder, name, work, row):
             return json.loads(proc.stdout)
 
     try:
+        if name == "damaged.txt.gz":
+            invoke("test", expected=1)
+            rejected = work / "失败"
+            invoke("extract", rejected, expected=1)
+            require(not inventory(rejected), "A partial stream escaped on checksum failure")
+            row["rejected"] = True
+            return
         if name == "created.iso":
             # Known inconsistent image. Do not accept a successful verification.
             invoke("test", expected=1)
@@ -165,7 +178,14 @@ def trial(exe, folder, name, work, row):
         invoke("extract", full)
         files = inventory(full)
         row.update(outputs=files, listing=listing)
-        require({k: v[0] for k, v in files.items()} == listing, "Size or name mismatch")
+        if folder == "generated" and archive.suffix == ".gz":
+            # The final Gzip trailer gives only its own member size modulo 2^32.
+            # Unknown is never a declaration that the decoded output is empty.
+            require(len(entries) == 1 and entries[0]["size_known"] is False and
+                    listing == {archive.stem: 0}, "Unexpected Gzip size or filename")
+            row["unknown_size"] = True
+        else:
+            require({k: v[0] for k, v in files.items()} == listing, "Size or name mismatch")
         if folder == "generated":
             require(files == row["reference"], "Generated fixture names or bytes differ")
         reference = None
