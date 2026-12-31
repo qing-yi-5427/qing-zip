@@ -72,7 +72,7 @@ def background(exe, root, out, result):
         w.key(wc.VK_ESCAPE)
         # Read the new tree before issuing the next gesture. A late draft
         # completion can retire the previous UIA fragment during the first read.
-        Access.read_fragment(lambda: w.wait_for("任务", Access.BUTTON), record=result)
+        w.wait_for("任务", Access.BUTTON)
         w.button("任务", Access.BUTTON)
         history = time.monotonic()
         until(lambda: has(w, LABEL + "  ·  已完成"), "Repack not marked as completed",
