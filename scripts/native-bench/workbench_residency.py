@@ -50,7 +50,11 @@ def cycles(exe, root, out, result):
             close(w, name)
             until(lambda: not color_visible(w, shade), "Dismissed image remained visible")
             row["closed"] = job_memory(w.app)
+        # Separate dismissal animation and delayed texture disposal from
+        # sustained idle usage after all transient work has settled.
+        stationary("dismissal", 3)
         stationary("closed", 15)
+        stationary("settled", 30)
         w.shot("12-after-idle")
         require(not any(color_visible(w, shade) for shade in pictures.values()),
                 "Old image resurfaced while idle")
