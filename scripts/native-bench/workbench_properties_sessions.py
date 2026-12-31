@@ -24,8 +24,9 @@ import win32con as wc
 from host import digest, environment
 from native_images import release_cli
 from workbench import Access, ROOT, archive, launch, main, require, until
-from workbench_focus_windows import expect_focus
+from workbench_focus_windows import characters, expect_focus
 from workbench_many_results import stamps, tall
+from workbench_properties import archive_properties
 from workbench_protected_fields import metadata
 from workbench_sessions import tabs
 from workbench_tools import benchmark
@@ -188,7 +189,7 @@ def partial_header(exe, root, out, result):
     with launch(exe, [source], profile, out, result) as w:
         guard(w, profile)
         w.wait_for("note.txt", Access.ENTRY)
-        w.button("属性", Access.BUTTON)
+        w.button(*archive_properties(w))
         w.wait_for("压缩包路径  " + str(source))
         w.wait_for("已知大小  3 字节")
         w.wait_for(f"当前文件大小  {source.stat().st_size} 字节")
@@ -312,6 +313,9 @@ def cancel_switch(exe, root, out, result):
         w.button(a.name, Access.TAB)
         w.wait_for(selected, Access.ENTRY)
         w.button("工具箱", Access.BUTTON)
+        # On short displays the last row of tools starts below the viewport.
+        w.button("搜索工具", Access.EDIT)
+        characters(w, "搜索工具", "性能测试")
         benchmark(w, 20)  # existing one-thread, minimum-dictionary scenario
         w.button("转到后台", Access.BUTTON)
         w.button(b.name, Access.TAB)
