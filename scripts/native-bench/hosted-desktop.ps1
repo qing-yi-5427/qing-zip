@@ -167,7 +167,7 @@ elseif ($Group -eq 'types') {
   $plan = [ordered]@{ type_selection = 'volumes tar plain' }
 }
 elseif ($Group -eq 'repeated') {
-  $plan = [ordered]@{ repeated_tabs = 'repeated' }
+  $plan = [ordered]@{ repeated_tabs = 'small large' }
 }
 elseif ($Group -eq 'workspace') {
   # Private desktop, generated ZIPs, ordinary file replacements. Stop at
