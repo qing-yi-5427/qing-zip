@@ -83,8 +83,17 @@ impl Action {
         }
     }
 
+    fn use_hint(self, text: &str) -> bool {
+        // The archive root button collapses to an arrow in narrow windows.
+        text.is_empty() || matches!(self, Self::Pane(_, PaneCmd::LeaveArchive(_)))
+    }
+
     fn name(self, text: &str) -> String {
-        let label = if text.is_empty() { self.hint() } else { text };
+        let label = if self.use_hint(text) {
+            self.hint()
+        } else {
+            text
+        };
         match self {
             Self::Pane(i, _) | Self::Menu(Menu::Pane(i) | Menu::History(i) | Menu::Create(i)) => {
                 format!("{} {label}", side(i))
@@ -168,7 +177,7 @@ impl Files {
                     }
                 }
             }));
-        if !self.busy() && text.is_empty() && !action.hint().is_empty() {
+        if !self.busy() && action.use_hint(&text) && !action.hint().is_empty() {
             button = button.tooltip(move |_, cx| cx.new(|_| Hint(action.hint().into(), t)).into());
         }
         button.on_click(pointer_click(cx, move |v, e: &ClickEvent, w, cx| {

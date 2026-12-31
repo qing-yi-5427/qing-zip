@@ -10,6 +10,12 @@ impl Files {
         let active = i == self.active;
         let editing_allowed = self.form.is_none() && self.menu.is_none() && !self.busy();
         let cmd = |cmd| Action::Pane(i, cmd);
+        let parent = pane.parent_command();
+        let parent_label = if self.width >= 960. && matches!(parent, PaneCmd::LeaveArchive(_)) {
+            "回到本地"
+        } else {
+            ""
+        };
         let mut tools = row()
             .flex_none()
             .h(px(34.))
@@ -30,7 +36,7 @@ impl Files {
                     .when(!place.is_some_and(Place::can_forward), |e| e.opacity(0.4)),
             )
             .child(
-                self.button(cx, cmd(pane.parent_command()), "parent", "", Kind::Plain)
+                self.button(cx, cmd(parent), "parent", parent_label, Kind::Plain)
                     .when(
                         place.is_none_or(|p| p.local().is_some() && p.path().is_empty()),
                         |e| e.opacity(0.4),

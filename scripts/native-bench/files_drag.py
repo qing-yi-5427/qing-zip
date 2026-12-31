@@ -282,6 +282,25 @@ def copy_conflict(gui, folder, before):
     gui.access.find("右侧 结果文件已更改或无法确认，未定位。请核对目标文件夹。")
     require(not selected(), "Location selected a different file")
     gui.snap("04-replaced")
+    # Exercise both root button layouts with the same accessible shortcut.
+    label = "左侧 回到本地文件夹  Alt+↑"
+    for width, wide in ((980, True), (820, False)):
+        gui.input.resize(round(width * gui.scale), round(560 * gui.scale))
+
+        def resized():
+            for item in gui.access.snapshot():
+                if item.name == label and item.role == Access.BUTTON:
+                    left, _, right, _ = item.rect
+                    return abs(gui.size()[0] - width) < 2 and ((right-left) > 60*gui.scale) == wide
+            return False
+
+        until(gui.app, resized, "Archive root label layout")
+        gui.access.point("左侧 更多操作", Access.BUTTON)
+        gui.snap("05-wide" if wide else "06-compact")
+    gui.click(*gui.access.point(label, Access.BUTTON))
+    source = folder / "材料.zip"
+    gui.access.find(f"左侧 {source.name} {source.stat().st_size} B", Access.ENTRY)
+    gui.info["compact_root_return"] = True
     current = inventory(folder)
     require(saved.read_bytes() == b"other" and previous.read_bytes() == b"index"
             and all(current.get(k) == v for k, v in before.items())
