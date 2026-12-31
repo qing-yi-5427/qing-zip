@@ -15,7 +15,7 @@ import win32con as wc
 
 from creation_controls import begin, choose, choices, click, current, number, read_prefs, seed, settings
 from host import digest
-from workbench import Access, ROOT, TEXT, cached_observation, launch, main, require, until
+from workbench import Access, ROOT, TEXT, cached_observation, hosted_scratch, launch, main, require, until
 from workbench_created import CHECK, CHECKBOX, receipt
 from workbench_formats import SUFFIXES
 from workbench_many_results import put, stamps
@@ -453,14 +453,7 @@ def sheet(exe, source, profile, out, result):
 
 
 def run(exe, root, out, result, *, case):
-    hosted = (os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-              and os.environ.get("RUNNER_OS") == "Windows"
-              and os.environ.get("RUNNER_ARCH") == "X64"
-              and os.environ.get("QING_ZIP_ISOLATED") == "1"
-              and os.environ.get("GITHUB_WORKSPACE")
-              and os.path.samefile(os.environ["GITHUB_WORKSPACE"], ROOT)
-              and root.parent == ROOT / "evidence" / "scratch")
-    require((hosted or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve(strict=True) == root
             and root.is_relative_to((ROOT / "evidence").resolve(strict=True))
             and not any(root.iterdir()), "Use a new G: worktree evidence directory or hosted scratch fixture")

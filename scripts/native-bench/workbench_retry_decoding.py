@@ -8,7 +8,7 @@ import win32con as wc
 
 from browser import entries, only
 from creation_controls import seed
-from workbench import Access, ROOT, launch, main, require, until
+from workbench import Access, ROOT, hosted_scratch, launch, main, require, until
 from workbench_encodings import sample
 from workbench_encoding_extract import choose
 from workbench_interrupted_edit import (
@@ -18,9 +18,9 @@ from workbench_many_results import put, tall
 
 
 def retry_decoding(exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
-            and not any(root.iterdir()), "Use a fresh worktree G: evidence TEMP")
+            and not any(root.iterdir()), "Use a fresh G: worktree evidence TEMP or hosted scratch fixture")
     path, profile = root / "source.zip", root / "profile"
     seed(profile, overwrite="rename", sameFolder=False, deepExtract=False,
          openAfter=False, closeAfter=False, reduceMotion=True)

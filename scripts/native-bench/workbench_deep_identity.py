@@ -10,7 +10,7 @@ import re
 import win32con as wc
 
 from creation_controls import seed
-from workbench import Access, ROOT, archive, launch, main, require, same_archive, same_tree, until
+from workbench import Access, ROOT, archive, hosted_scratch, launch, main, require, same_archive, same_tree, until
 from workbench_batch import batch
 from workbench_deep_records import (ACTIVE, CONTINUE, END, LIMIT, LOCATION, OPEN, SKIP,
                                     entries, historical_rows, historical_summary)
@@ -23,9 +23,9 @@ PARENTS = ("east.zip", "west.zip")
 
 
 def fresh(exe, root, depth, **limits):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve(strict=True) == root and root.is_relative_to((ROOT / "evidence").resolve())
-            and str(root).isascii() and not any(root.iterdir()), "Expected an empty private G: TEMP")
+            and str(root).isascii() and not any(root.iterdir()), "Expected an empty G: worktree evidence TEMP or hosted scratch fixture")
     require(exe.is_relative_to(ROOT) and exe.name == "qing-zip.exe"
             and b"QING_ZIP_ISOLATED" in exe.read_bytes(), "Expected a local native test build")
     profile, recovery = root / "profile", root / "staged"
