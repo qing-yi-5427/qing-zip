@@ -1,6 +1,7 @@
 """Single deep sessions in a fresh private profile, regular ZIPs only."""
 from __future__ import annotations
 
+from functools import partial
 import hashlib
 import json
 import time
@@ -97,5 +98,77 @@ def limits(exe, root, out, result):
                   verified=hashlib.sha256(payload).hexdigest())
 
 
+def queued(end, exe, root, out, result):
+    """A rejected resume must keep the same live node and the remaining queue."""
+    from creation_controls import seed
+    from workbench_intake import proof
+
+    profile, inputs, staged = root/"profile", root/"inputs", root/"staged"
+    inputs.mkdir()
+    staged.mkdir()
+    seed(profile, sameFolder=True, deepExtract=True, overwrite="rename", reduceMotion=True,
+         openAfter=False, closeAfter=False, deepLimits=dict(depth=1, recovery_directory=str(staged)))
+    source, removed, later = [inputs/name for name in ("nested.zip", "drop.zip", "later.zip")]
+    inner = archive({"final.txt": b"first"})
+    source.write_bytes(archive({"second.zip": archive({"third.zip": inner})}))
+    removed.write_bytes(archive({"removed.txt": b"never"}))
+    later.write_bytes(archive({"later.txt": b"last"}))
+    before = {p: proof(p) for p in (source, removed, later)}
+    expected = {"later/later.txt": b"last"}
+    if not end:
+        expected["nested/final.txt"] = b"first"
+
+    def check():
+        require(all(proof(p) == mark for p, mark in before.items()), "Archive changed")
+        require(not list(inputs.rglob("*.txt")), "Early publication")
+
+    with launch(exe, ["--quick-extract-keep", source, removed, later], profile, out, result) as w:
+        for step, name in [(2, "second.zip"), (3, "third.zip")]:
+            w.wait_for("待处理  " + name)
+            check()
+            w.button("继续或重新保存", Access.BUTTON)
+            w.wait_for("返回待处理会话", Access.BUTTON)
+            w.shot(f"rejected-{step}")
+            check()
+            reach(w, "返回待处理会话", Access.BUTTON)
+            w.wait_for("待处理  " + name)
+            if step == 2:
+                w.key(wc.VK_ESCAPE)
+                w.wait_for("返回待处理会话", Access.BUTTON)
+                w.key(wc.VK_ESCAPE)
+                w.wait_for("队列已暂停  ·  等待 2 项")
+                w.button("管理队列", Access.BUTTON)
+                w.button(f"移出 1 · {removed.name}  —  {removed}")
+                w.wait_for("队列已暂停  ·  等待 1 项")
+                w.button("继续会话", Access.BUTTON)
+                w.wait_for("待处理  " + name)
+            elif end:
+                reach(w, "结束会话", Access.BUTTON)
+                w.wait_for("结束深度解压")
+                w.button("结束会话", Access.BUTTON)
+                w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
+                w.shot("ended")
+                check()
+                w.key(wc.VK_ESCAPE)
+                w.wait_for("继续队列", Access.BUTTON)
+                check()
+                w.button("继续队列", Access.BUTTON)
+                break
+            adjust(w, step)
+        until(lambda: len(list(inputs.rglob("*.txt"))) == len(expected), "Queue did not continue", 15)
+        w.wait_for("查看结果", Access.BUTTON)
+        w.shot("completed")
+    files = {p.relative_to(inputs).as_posix(): p.read_bytes() for p in inputs.rglob("*")
+             if p.is_file() and p not in before}
+    require(files == expected, f"Unexpected output {list(files)}")
+    require(all(proof(p) == mark for p, mark in before.items()), "Archive changed")
+    require(len(list(staged.glob("deep-*"))) == int(end), "Unexpected recovery folder count")
+    if end:
+        paths = list(staged.rglob("third.zip"))
+        require(len(paths) == 1 and paths[0].read_bytes() == inner, "Pending archive changed")
+    result.update(rejections=2, outputs=list(files), originals=3, removed=1, ended=end)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main({"limits": limits}))
+    raise SystemExit(main({"limits": limits, "queue_resume": partial(queued, False),
+                           "queue_end": partial(queued, True)}))

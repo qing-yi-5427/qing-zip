@@ -123,7 +123,7 @@ def exercise(case, exe, root, out, result):
                     target = f"移出 1 · {b.name}  —  {b}"
                     w.wait_for(target)
                     send(w, c, out, result)
-                    w.wait_for("队列已暂停  ·  等待 2 项")
+                    # The open menu owns the accessible view until activation.
                     w.button(target)
                     w.wait_for("队列已更新，未移出任何等待项。")
                     w.wait_for("队列已暂停  ·  等待 2 项")
