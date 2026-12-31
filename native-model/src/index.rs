@@ -60,6 +60,8 @@ pub(crate) struct Branch {
 
 pub(crate) struct Index {
     pub(crate) entries: Arc<Vec<Entry>>,
+    // Empty for canonical listings. Allocate the offset table only when a
+    // member actually needs another spelling for display and selection.
     aliases: Vec<Option<Box<str>>>,
     nodes: Vec<Node>,
     directories: Vec<Directory>,
@@ -132,26 +134,33 @@ impl Index {
 
     pub(crate) fn member(&self, offset: usize) -> Option<(&str, &Entry)> {
         let entry = self.entries.get(offset)?;
-        let name = self.aliases.get(offset)?.as_deref().unwrap_or(&entry.name);
+        let name = self.spelling(offset, entry);
         Some((name, entry))
     }
 
     pub(crate) fn archive_members(&self) -> impl Iterator<Item = (&str, &Entry)> {
         self.entries
             .iter()
-            .zip(&self.aliases)
-            .map(|(entry, alias)| (alias.as_deref().unwrap_or(&entry.name), entry))
+            .enumerate()
+            .map(|(offset, entry)| (self.spelling(offset, entry), entry))
+    }
+
+    fn spelling<'a>(&'a self, offset: usize, entry: &'a Entry) -> &'a str {
+        self.aliases.get(offset).and_then(Option::as_deref).unwrap_or(&entry.name)
     }
 
     pub(crate) fn build(entries: Arc<Vec<Entry>>) -> Self {
         let mut summary = Summary::default();
-        let aliases: Vec<_> = entries
-            .iter()
-            .map(|entry| {
-                summary.record(entry);
-                alias(entry)
-            })
-            .collect();
+        let mut aliases = Vec::new();
+        for (offset, entry) in entries.iter().enumerate() {
+            summary.record(entry);
+            if let Some(name) = alias(entry) {
+                if aliases.is_empty() {
+                    aliases.resize_with(entries.len(), || None);
+                }
+                aliases[offset] = Some(name);
+            }
+        }
         let mut nodes = Vec::with_capacity(entries.len() + 1);
         nodes.push(Node::default());
         let mut directories = vec![Directory::default()];
@@ -161,7 +170,8 @@ impl Index {
         let mut ambiguous = false;
         let mut protected = Vec::new();
         for (owner, entry) in entries.iter().enumerate() {
-            let name = aliases[owner].as_deref().unwrap_or(&entry.name);
+            let alternate = aliases.get(owner).and_then(Option::as_deref);
+            let name = alternate.unwrap_or(&entry.name);
             if name.is_empty() {
                 if entry.encrypted {
                     mark_protected(&mut protected, &nodes, 0);
@@ -171,7 +181,7 @@ impl Index {
                 }
                 continue;
             }
-            if aliases[owner].is_some()
+            if alternate.is_some()
                 && (entry.name.starts_with(['/', '\\'])
                     || entry.name.contains("//")
                     || entry.name.contains("\\\\")
@@ -305,9 +315,7 @@ impl Index {
             return "";
         }
         let node = &self.nodes[id];
-        let name = self.aliases[node.owner]
-            .as_deref()
-            .unwrap_or(&self.entries[node.owner].name);
+        let name = self.spelling(node.owner, &self.entries[node.owner]);
         &name[..node.end]
     }
 
@@ -373,7 +381,7 @@ impl Index {
     fn explicit(&self, id: usize) -> Option<&Entry> {
         let node = &self.nodes[id];
         let entry = &self.entries[node.owner];
-        let owner = self.aliases[node.owner].as_deref().unwrap_or(&entry.name);
+        let owner = self.spelling(node.owner, entry);
         (node.end == owner.len()).then_some(entry)
     }
 

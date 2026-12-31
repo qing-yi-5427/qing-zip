@@ -88,19 +88,32 @@ jobs:
         shell: pwsh
         run: |
           . ./scripts/native-env.ps1
-          $log = cargo test --locked --manifest-path native-model/Cargo.toml --lib -- local::snapshots::unverified_receipt_removes_only_its_selection_in_both_views --exact
+          # Synthetic in-memory pages only. No host directories are enumerated.
+          $log = cargo test --locked --manifest-path native-model/Cargo.toml --lib -- local::snapshots::
           $code = $LASTEXITCODE
           Write-Output $log
           if ($code) { exit $code }
-          if (($log | Out-String) -notmatch 'test result: ok\. 1 passed; 0 failed;') { throw 'Missing output selection test' }
-      - name: Compare archive type sorting and selection with exact name masks
+          foreach ($case in 'unverified_receipt_removes_only_its_selection_in_both_views',
+                            'checkbox_range_restores_mixed_rows_and_never_crosses_projections',
+                            'reveal_batch_is_atomic_across_pages_and_preserves_a_filtered_selection_on_error') {
+            if (($log | Out-String) -notlike "*local::snapshots::$case ... ok*") { throw "Missing $case" }
+          }
+      - name: Compare archive name masks, member paths and selection across projections
         shell: pwsh
         run: |
-          $log = cargo test --locked --manifest-path native-model/Cargo.toml --test archive -- selection_and_sort_agree_on_compound_types_without_reinterpreting_names masks_and_types_apply_to_visible_leaf_names_only --exact
+          $cases = @(
+            'selection_and_sort_agree_on_compound_types_without_reinterpreting_names'
+            'masks_and_types_apply_to_visible_leaf_names_only'
+            'member_offsets_cover_canonical_paths_and_late_aliases'
+            'member_offsets_share_entries_and_aliases_across_navigation'
+            'alias_ambiguity_is_visible_and_cannot_authorize_a_path_operation'
+            'narrowed_search_over_a_large_mixed_listing_restores_the_unfiltered_selection'
+          )
+          $log = cargo test --locked --manifest-path native-model/Cargo.toml --test archive -- @cases --exact
           $code = $LASTEXITCODE
           Write-Output $log
           if ($code) { exit $code }
-          if (($log | Out-String) -notmatch 'test result: ok\. 2 passed; 0 failed;') { throw 'Missing type selection tests' }
+          if (($log | Out-String) -notmatch 'test result: ok\. 6 passed; 0 failed;') { throw 'Missing archive projection tests' }
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |

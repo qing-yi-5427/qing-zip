@@ -37,6 +37,23 @@ fn names(view: &Browser) -> Vec<&str> {
 }
 
 #[test]
+fn member_offsets_cover_canonical_paths_and_late_aliases() {
+    for last in ["folder/c.txt", r".\folder\c.txt"] {
+        let members = Arc::new(vec![file("a.txt"), file("folder/b.txt"), file(last)]);
+        let view = Browser::new(members.clone());
+        let index = view.member_index();
+        let names = ["a.txt", "folder/b.txt", "folder/c.txt"];
+        assert_eq!(view.archive_members().map(|(key, _)| key).collect::<Vec<_>>(), names);
+        for (i, key) in names.into_iter().enumerate() {
+            let (name, entry) = index.get(i).unwrap();
+            assert_eq!(name, key);
+            assert!(std::ptr::eq(entry, &members[i]));
+        }
+        assert!(index.get(3).is_none());
+    }
+}
+
+#[test]
 fn member_offsets_share_entries_and_aliases_across_navigation() {
     let mut view = Browser::new(Arc::new(vec![
         file(r".\here\cover.jpg"),
