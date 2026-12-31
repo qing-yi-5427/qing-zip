@@ -163,6 +163,9 @@ elseif ($Group -eq 'startup') {
     artwork = 'light dark'
   }
 }
+elseif ($Group -eq 'types') {
+  $plan = [ordered]@{ type_selection = 'volumes tar plain' }
+}
 elseif ($Group -eq 'workspace') {
   # Private desktop, generated ZIPs, ordinary file replacements. Stop at
   # review and cancel for recovery folders. Never send to the Recycle Bin.
