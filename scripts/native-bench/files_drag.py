@@ -239,7 +239,33 @@ def interrupt_export(gui, folder, path, data):
     return written
 
 
-def run(exe, out, info, archive_pair=False, interrupt=False):
+def copy_conflict(gui, folder, before):
+    gui.click(*gui.access.point("停止并提示", Access.BUTTON))
+    gui.click(*gui.access.point("保留两份", Access.MENU))
+    gui.access.find("保留两份", Access.BUTTON)
+    drag(gui, "左侧", "索引.txt")
+    gui.access.find("共 1 项，同名时保留两份")
+    gui.click(*gui.access.point("确认复制", Access.BUTTON))
+    gui.access.find("详情", Access.BUTTON, timeout=15)
+    # Read the actual new entry, never predict a conflict suffix.
+    after = inventory(folder)
+    added = set(after) - set(before)
+    require(len(added) == 1 and all(after.get(k) == v for k, v in before.items()),
+            "Keep both modified existing data or returned extra files")
+    saved = folder / added.pop()
+    require(saved.parent == folder and saved.read_bytes() == b"index", "Wrong published content")
+    gui.access.find(f"已解压 1 个文件。  {saved.name}")
+    gui.snap("01-filename")
+    gui.click(*gui.access.point("详情", Access.BUTTON))
+    gui.access.find(f"保存到  {saved}")
+    gui.access.find("项目  索引.txt")
+    gui.snap("02-path")
+    gui.key(wc.VK_ESCAPE)
+    gui.info.update(saved_name=saved.name, originals_unchanged=True)
+    return after
+
+
+def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False):
     with temporary_data() as root:
         folder = root / "双栏"
         folder.mkdir()
@@ -254,6 +280,9 @@ def run(exe, out, info, archive_pair=False, interrupt=False):
             with zipfile.ZipFile(path, "x") as z:
                 z.writestr("其他.txt", b"keep")
                 z.writestr("索引.txt", b"index")
+        if keep_both:
+            (folder/"索引.txt").write_bytes(b"existing")
+            prior = inventory(folder)
         if archive_pair:
             target = folder / "接收.zip"
             with zipfile.ZipFile(target, "x") as z:
@@ -267,6 +296,8 @@ def run(exe, out, info, archive_pair=False, interrupt=False):
             try:
                 if interrupt:
                     written = interrupt_export(gui, folder, path, data)
+                elif keep_both:
+                    published = copy_conflict(gui, folder, prior)
                 elif archive_pair:
                     pair(gui, folder, path, target)
                 else:
@@ -278,6 +309,9 @@ def run(exe, out, info, archive_pair=False, interrupt=False):
             gui.check()
             win32gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
             until(app, lambda: hwnd not in app.windows(), "Close F6")
+        if keep_both:
+            require(inventory(folder) == published, "Output changed after closing")
+            return
         if interrupt:
             check = {p.name: p.read_bytes() for p in folder.iterdir() if p != path}
             require(check == written and digest(path) == info["original"], "Files changed after close")
@@ -305,6 +339,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", required=True, type=Path)
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--pair", action="store_true")
+    cases.add_argument("--keep-both", action="store_true")
     cases.add_argument("--interrupt", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
@@ -313,7 +348,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report, args.pair, args.interrupt)
+        run(exe, args.out, report, args.pair, args.interrupt, args.keep_both)
         report["complete"] = True
     finally:
         (args.out / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")

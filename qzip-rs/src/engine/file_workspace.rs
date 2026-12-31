@@ -711,6 +711,10 @@ struct PublishedCopy {
 }
 #[derive(Debug, Serialize)]
 pub struct Transfer {
+    /// Final path from the verified publication, including conflict renames.
+    /// Do not infer a path for partial, multi-item or internal staging work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published_file: Option<String>,
     pub copied: usize,
     pub copied_directories: usize,
     pub moved: usize,
@@ -863,6 +867,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             .ok_or("creation directory pin budget overflow")?);
     }
     let mut result = Transfer {
+        published_file: None,
         copied: 0,
         copied_directories: 0,
         moved: 0,
@@ -1329,6 +1334,13 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
         result.retained_sources.extend(paths.iter()
             .filter(|p| nodes.iter().enumerate().any(|(i,n)| n.path.starts_with(p) && !completed.contains(&i)))
             .map(|p| p.display().to_string()));
+    } else if capture.is_none() && ledger.is_none() && protection.is_none()
+        && nodes.len() == 1 && !nodes[0].directory
+        && result.copied == 1 && result.skipped == 0
+    {
+        if let [copy] = copies.as_slice() {
+            result.published_file = copy.path.to_str().map(str::to_owned);
+        }
     }
     Ok(result)
 }

@@ -146,6 +146,19 @@ fn completion_summary(value: &serde_json::Value, label: &str) -> String {
         } else {
             "复制"
         };
+        if files == 1
+            && value["skipped"] == 0
+            && matches!(label, "解压到另一侧" | "复制文件")
+            && let Some(path) = value["published_file"].as_str()
+            && std::path::Path::new(path).is_absolute()
+            && !leaf(path).is_empty()
+        {
+            return format!(
+                "已{action} 1 个文件。  {}\n保存到  {}",
+                caption(leaf(path)),
+                caption(path)
+            );
+        }
         return format!("已{action} {files} 个文件。");
     }
     if let Some(files) = files {
@@ -334,6 +347,23 @@ mod tests {
         ] {
             assert_eq!(transfer_cancellation(&detail), detail);
         }
+    }
+
+    #[test]
+    fn single_copy_uses_the_published_name_and_never_guesses_partial_results() {
+        let mut data = json!({"copied":1,"copied_directories":0,"moved":0,"skipped":0,
+            "published_file":r"D:\目标\旅行 (2).txt"});
+        let (message, warning) = completion_message(&data, "解压到另一侧");
+        assert!(!warning);
+        assert!(message.lines().next().unwrap().contains("旅行 (2).txt"));
+        assert!(message.contains(r"保存到  D:\目标\旅行 (2).txt"));
+        for key in ["copied_directories", "skipped", "moved", "copied"] {
+            let mut other = data.clone();
+            other[key] = json!(2);
+            assert!(!completion_message(&other, "复制文件").0.contains("旅行"));
+        }
+        data["published_file"] = json!("relative.txt");
+        assert_eq!(completion_message(&data, "复制文件").0, "已复制 1 个文件。");
     }
 
     #[test]

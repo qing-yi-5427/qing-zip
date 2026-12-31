@@ -435,6 +435,8 @@ jobs:
             }
           }
           if ($env:GROUP -eq 'refresh') {
+            python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/keep-both --keep-both
+            if ($LASTEXITCODE) { throw 'Keep-both receipt did not match the actual output' }
             $plan = [ordered]@{
               parent_refresh = 'comment rename_member'
               updates = 'add update fresh scoped'
