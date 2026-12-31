@@ -20,6 +20,9 @@ def scenario(exe, root, action, flags):
         with zipfile.ZipFile(target, "x") as z:
             z.writestr("report.txt", b"old")
             z.writestr("keep.txt", b"unrelated")
+    if action == "extract" and "--overwrite" in flags:
+        dest.mkdir()
+        (dest / "report.txt").write_bytes(b"existing")
     before = inventory(root)
     profile = root.parent / (root.name + "-profile")
     profile.mkdir()
@@ -33,7 +36,12 @@ def scenario(exe, root, action, flags):
     elif action == "delete":
         args.append("report.txt")
     args.extend(flags)
-    p = subprocess.run(args, cwd=root, env=env, capture_output=True, stdin=subprocess.DEVNULL,
+    payload = None
+    if action == "json":
+        args = [exe, "json"]
+        payload = json.dumps(dict(operation="add", path=str(target), inputs=[str(source / "report.txt")],
+                                  options=flags)).encode()
+    p = subprocess.run(args, cwd=root, env=env, capture_output=True, input=payload or b"",
                        timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
     after = inventory(root)
     result = dict(action=action, flags=flags, code=p.returncode, unchanged=before == after,
@@ -45,6 +53,13 @@ def scenario(exe, root, action, flags):
     if action == "extract" and flags == ["--include", "report.txt"]:
         result["passed"] = (p.returncode == 0 and (dest/"report.txt").read_bytes() == b"old"
                             and set(after)-set(before) == {"chosen/report.txt"}
+                            and all(after[k] == v for k, v in before.items()))
+    elif action == "add" and not flags:
+        with zipfile.ZipFile(target) as z:
+            result["passed"] = (p.returncode == 0 and sorted(z.namelist()) == ["keep.txt", "report.txt"]
+                                and z.read("report.txt") == b"revised" and z.read("keep.txt") == b"unrelated")
+    elif action == "extract" and flags == ["--overwrite", "skip"]:
+        result["passed"] = (p.returncode == 0 and (dest / "keep.txt").read_bytes() == b"unrelated"
                             and all(after[k] == v for k, v in before.items()))
     else:
         result["passed"] = p.returncode == 1 and before == after and result["stderr"] and not result["stdout"]
@@ -64,6 +79,11 @@ def main():
     plan += [("add", ["--overwrite", policy]) for policy in ("skip", "error", "rename")]
     plan += [("extract", flags) for flags in (["--include", ""], ["--include", "missing.txt"],
                                               ["--include", "report.txt", "--include", "missing.txt"])]
+    plan += [("add", []), ("add", ["--smart"]), ("create", ["--overwrite", "overwrite"]),
+             ("extract", ["--overwrite", "skip"]), ("extract", ["--overwrite", "unknown"]),
+             ("extract", ["--overwrite", "skip", "--overwrite", "overwrite"]),
+             ("extract", ["--include", "report.txt", "--include", ""])]
+    plan += [("json", {"overwrite": "skip"}), ("json", {"selected": ["other.txt"]})]
     cases = []
     with tempfile.TemporaryDirectory(prefix="qing-scope-") as scratch:
         for i, (action, flags) in enumerate(plan):

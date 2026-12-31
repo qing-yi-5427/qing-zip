@@ -1545,7 +1545,9 @@ impl Session {
             || self.plan.nodes.iter().any(|n| n.state == State::Skipped)
             || self.publish_error.is_some()
             || undiscovered_sources > 0;
-        let mut summary = if !pending.is_empty() {
+        let mut summary = if matches!(pending.as_slice(), [node] if node.reason == super::ReviewedInput::STALE) {
+            format!("已保存 {} 个文件。原包版本无法确认，请结束会话并重新选择原包。", self.publication.len())
+        } else if !pending.is_empty() {
             format!(
                 "已处理 {} 个压缩包，已保存 {} 个文件；{} 项等待重试或保留。未保存的已校验结果保留在恢复目录。",
                 self.plan

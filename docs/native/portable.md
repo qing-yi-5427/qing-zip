@@ -22,6 +22,21 @@
 4. 先在“设置 → 资源管理器右键菜单”检查“保留初始压缩包”。曾明确选择成功后回收时，右键一键解压全部成功并通过复核后可能直接回收原包，不再询问。希望保留原包时，请先开启保留选项。
 5. 用副本做一次创建、检查和解压，再决定是否切换日常使用的打开方式。若改用安装版，向导中未勾选的已有入口仍会保留。遇到无法确认版本的提示，请保留旧目录并核对安装来源。
 
+## 命令行
+
+在程序目录打开 PowerShell，按需修改路径。以下命令分别新建 ZIP、查看清单、校验和只解压一项。
+
+```powershell
+.\qzip.exe create .\share.zip .\report.txt .\notes.txt
+.\qzip.exe list .\share.zip
+.\qzip.exe test .\share.zip
+.\qzip.exe extract .\share.zip .\out --include report.txt --overwrite skip
+```
+
+- 按清单中的完整包内路径填写 `--include`，多项可重复。它只适用于 `extract` 和 `salvage-zip`。清单里 `size_known` 为 `false` 表示大小未知。
+- `extract` 遇到同名文件默认报错。可用一次 `--overwrite` 选择 `skip` 跳过、`rename` 保留两份或 `overwrite` 覆盖。
+- **`add` 会更新包内同名文件**，不支持 `--overwrite`。仅打包部分文件时，请给 `create` 或 `add` 传入具体文件路径，传目录会包含其内容。含空格的路径请加引号。
+
 ## 核验文件
 
 在保存压缩包的目录中打开 PowerShell，比较下列命令显示的 SHA-256 与同名 `.sha256` 文件及可信来源提供的摘要。

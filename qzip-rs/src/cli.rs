@@ -37,8 +37,10 @@ Options: --method NAME, --encryption NAME, --dictionary-bytes N,
   --store-mtime / --no-store-mtime, --store-ctime / --no-store-ctime,
   --store-atime / --no-store-atime, --archive-time default|latest, --preserve-input-atime,
   --password-stdin, --password-id ID, --level N (method-dependent), --threads N,
-         --volume BYTES, --codepage N, --overwrite error|skip|rename|overwrite,
-         --store, --include ENTRY (repeatable); -- ends option parsing.
+  --volume BYTES, --codepage N, --store. Use -- to end option parsing.
+  extract: --smart, --overwrite error|skip|rename|overwrite (once, default error)
+  extract and salvage-zip: --include ENTRY (repeatable)
+  add updates matching entries. It does not accept --overwrite or --include.
 ";
 
 pub fn run_cli() -> u8 {
@@ -305,6 +307,13 @@ fn cmd_json(args: &[String]) -> Result<(), String> {
 
 fn print_operation(request: operations::Request) -> Result<(), String> {
     use std::io::{BufWriter, Write};
+    // JSON callers can supply the same extraction-only fields. Preserve the
+    // shared request defaults while rejecting an unsupported write scope.
+    if matches!(request.operation.as_str(), "create" | "add" | "delete" | "rename")
+        && (request.smart || !request.options.selected.is_empty() || request.options.overwrite != "error")
+    {
+        return Err(format!("{} does not support extraction options", request.operation));
+    }
     let response = operations::execute_request(request)?;
     let mut out = BufWriter::with_capacity(64 * 1024, std::io::stdout().lock());
     serde_json::to_writer_pretty(&mut out, &response).map_err(|e| e.to_string())?;
@@ -313,12 +322,17 @@ fn print_operation(request: operations::Request) -> Result<(), String> {
 
 fn cmd_operation(args: &[String]) -> Result<(), String> {
     let mut r = operations::Request { operation: args[0].clone(), ..Default::default() };
+    let mut overwrite_seen = false;
     let mut pos = Vec::new(); let mut i=1; let mut literal=false;
     while i<args.len() {
         let a=&args[i];
         if !literal && a=="--" { literal=true; i+=1; continue; }
         if !literal && a.starts_with("--") {
             match a.as_str() {
+                "--include" | "--overwrite" if !matches!(r.operation.as_str(), "extract" | "salvage-zip") => {
+                    return Err(format!("{} does not support {a}", r.operation));
+                }
+                "--smart" if r.operation != "extract" => return Err("--smart requires extract".into()),
                 "--store" => r.options.level=Some(0),
                 "--solid" => r.options.solid=Some(true),
                 "--no-solid" => r.options.solid=Some(false),
@@ -346,7 +360,20 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                         "--threads"=>r.options.threads=Some(v.parse().map_err(|_|"invalid threads")?),
                         "--level"=>r.options.level=Some(v.parse().map_err(|_|"invalid level")?),
                         "--volume"=>r.options.volume_bytes=Some(v.parse().map_err(|_|"volume must be bytes")?),
-                        "--include"=>r.options.selected.push(v.clone()), "--overwrite"=>r.options.overwrite=v.clone(),
+                        "--include" if v.is_empty() => return Err("--include requires a nonempty entry".into()),
+                        "--include" => r.options.selected.push(v.clone()),
+                        "--overwrite" => {
+                            if overwrite_seen {
+                                return Err("specify --overwrite only once".into());
+                            }
+                            if !matches!(v.as_str(), "error" | "skip" | "rename" | "overwrite")
+                                || (r.operation == "salvage-zip" && v != "error")
+                            {
+                                return Err(format!("invalid --overwrite policy for {}", r.operation));
+                            }
+                            overwrite_seen = true;
+                            r.options.overwrite = v.clone();
+                        }
                         "--name"=>r.name=v.clone(), "--label"=>r.label=v.clone(),
                         _=>unreachable!(),
                     }

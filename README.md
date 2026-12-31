@@ -54,6 +54,21 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\qing-zip-0.20.14-portable.zip'
 - **分批添加**　在“选择处理方式”中继续拖入或粘贴文件。重复来源沿用已选操作，新文件按顺序排在末尾。识别追加文件时按 Esc，只取消这一批。
 - **命令行解压**　路径含空格时请加引号，例如 `qzip extract sample.zip "My Files"`。多余的位置参数会让命令停止，不会写入目标目录。
 
+## 命令行
+
+在程序目录打开 PowerShell，按需修改路径。以下命令分别新建 ZIP、查看清单、校验和只解压一项。
+
+```powershell
+.\qzip.exe create .\share.zip .\report.txt .\notes.txt
+.\qzip.exe list .\share.zip
+.\qzip.exe test .\share.zip
+.\qzip.exe extract .\share.zip .\out --include report.txt --overwrite skip
+```
+
+- 按清单中的完整包内路径填写 `--include`，多项可重复。它只适用于 `extract` 和 `salvage-zip`。清单里 `size_known` 为 `false` 表示大小未知。
+- `extract` 遇到同名文件默认报错。可用一次 `--overwrite` 选择 `skip` 跳过、`rename` 保留两份或 `overwrite` 覆盖。
+- **`add` 会更新包内同名文件**，不支持 `--overwrite`。仅打包部分文件时，请给 `create` 或 `add` 传入具体文件路径，传目录会包含其内容。含空格的路径请加引号。
+
 ## 进阶使用和问题反馈
 
 - [解压位置与选择范围](https://github.com/qing-yi-5427/qing-zip/blob/v0.20.14/docs/native/extraction-location.md) · [深度解压](https://github.com/qing-yi-5427/qing-zip/blob/v0.20.14/docs/deep-extraction.md) · [批量与恢复](https://github.com/qing-yi-5427/qing-zip/blob/v0.20.14/docs/native/batch.md)
