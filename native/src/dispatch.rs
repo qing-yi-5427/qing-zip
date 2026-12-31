@@ -8,15 +8,15 @@ mod verification;
 use verification::drive;
 pub mod volumes;
 use async_channel::{Receiver, Sender};
-use qzip_core::{
-    engine::Progress,
-    operations::{OperationResponse, Request},
-};
 use qing_desktop::{
     jobs::{self, ArchiveListing},
     startup_listing,
 };
 use qing_model::Browser;
+use qzip_core::{
+    engine::Progress,
+    operations::{OperationResponse, Request},
+};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 pub struct Ticket {
     pub request: Request,
     pub recycle: bool,
+    pub shell_sources: Option<qing_desktop::deep_extract::ReviewedSources>,
     pub remember: bool,
     pub claim_startup: bool,
     pub verify_created: bool,
@@ -134,6 +135,18 @@ pub fn check_extraction_context(ticket: &Ticket) -> Result<(), String> {
     Ok(())
 }
 
+fn start_service(ticket: Ticket) -> Result<u64, String> {
+    let mut request = ticket.request;
+    if let Some(sources) = ticket.shell_sources {
+        if !ticket.recycle || request.operation != "deep-extract" || !request.inputs.is_empty() {
+            return Err("快捷解压请求已变化，请重新选择原包。".into());
+        }
+        request.inputs.push(request.path.clone());
+        return qing_desktop::start_reviewed_deep_operation(request, sources, ticket.remember);
+    }
+    qing_desktop::start_operation(request, Some(ticket.recycle), Some(ticket.remember), None)
+}
+
 pub fn run(ticket: Ticket) -> Result<(Control, Receiver<Event>), String> {
     check_extraction_context(&ticket)?;
     spawn_waiter(move |control, events| drive(ticket, control, events))
@@ -152,12 +165,7 @@ pub fn submit_extraction(ticket: Ticket) -> Result<(Control, Receiver<Event>), S
     }
     let (reply, admission) = std::sync::mpsc::sync_channel(1);
     let live = spawn_waiter(move |ctl, events| {
-        let started = qing_desktop::start_operation(
-            ticket.request,
-            Some(ticket.recycle),
-            Some(ticket.remember),
-            None,
-        );
+        let started = start_service(ticket);
         match started {
             Err(e) => {
                 let _ = reply.send(Err(e.clone()));
@@ -267,22 +275,22 @@ fn execute(
             ..Failure::from("已取消".to_owned())
         }));
     }
-    let req = ticket.request;
+    let req = &ticket.request;
     let list = req.operation == "list";
     let id = if matches!(req.operation.as_str(), "nested-save" | "external-save") {
         let review = ticket
             .writeback
             .ok_or_else(|| fail("请重新核对写回范围。".into()))?;
-        qing_desktop::jobs::start_reviewed_writeback(req, review)
+        qing_desktop::jobs::start_reviewed_writeback(ticket.request, review)
     } else if ticket.claim_startup
         && list
         && req.options.password.is_none()
         && req.options.codepage.is_none()
         && req.password_id.is_none()
     {
-        startup_listing::start_queued_archive_listing(req.path, None)
+        startup_listing::start_queued_archive_listing(ticket.request.path, None)
     } else {
-        qing_desktop::start_operation(req, Some(ticket.recycle), Some(ticket.remember), None)
+        start_service(ticket)
     }
     .map_err(fail)?;
     await_job(id, list, ctl, events, phase)

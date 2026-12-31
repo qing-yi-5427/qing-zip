@@ -19,7 +19,7 @@ pub fn start_operation(
     jobs::start_desktop_operation(request, recycle_after.unwrap_or(false))
 }
 
-/// Only the multi-root deep confirmation flow supplies a reviewed source set.
+/// Batch confirmation and queued Explorer recycle requests bind the original sources.
 /// Resume keeps the session's existing guards and can never add consent.
 pub fn start_reviewed_deep_operation(
     mut request: qzip_core::operations::Request,

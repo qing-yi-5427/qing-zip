@@ -4,6 +4,7 @@
 use qzip_core::engine::{JobControl, ReviewedInput};
 use std::path::Path;
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReviewedSources(Vec<(String, String)>);
 
 impl ReviewedSources {
@@ -46,6 +47,32 @@ impl ReviewedSources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_replacement_after_queueing_is_rejected_with_the_worker_guard_held() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("queued.zip");
+        let input = root.path().join("entry.txt");
+        std::fs::write(&input, b"entry").unwrap();
+        let path = file.display().to_string();
+        crate::create_zip(path.clone(), vec![input.display().to_string()]).unwrap();
+        let ctl = JobControl::new();
+        let queued = ReviewedSources::capture([path.as_str()], &ctl).unwrap();
+        let request = qzip_core::operations::Request {
+            inputs: vec![path],
+            ..Default::default()
+        };
+        let original = root.path().join("first.zip");
+        std::fs::rename(&file, &original).unwrap();
+        std::fs::copy(&original, &file).unwrap();
+        let guards = super::super::acquire_sources(&request).unwrap();
+        assert!(queued.verify(&request.inputs, &ctl).is_err());
+        drop(guards);
+        assert_eq!(
+            std::fs::read(original).unwrap(),
+            std::fs::read(file).unwrap()
+        );
+    }
 
     #[test]
     fn group_review_rejects_reordered_missing_or_replaced_inputs_before_dispatch() {

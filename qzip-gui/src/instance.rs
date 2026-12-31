@@ -30,6 +30,9 @@ pub struct ShellExtraction {
     pub smart: bool,
     pub quick: bool,
     pub keep_initial: bool,
+    // Local evidence only. Never accept an identity or approval over IPC.
+    #[serde(skip)]
+    pub reviewed: Option<crate::deep_extract::ReviewedSources>,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum StartupMode {
@@ -177,7 +180,20 @@ fn extraction_requests(paths: Vec<String>, mode: StartupMode) -> Vec<ShellExtrac
                 .map_err(|reason| alert(format!("无法再次核对解压来源。{reason}")))
                 .ok()?;
             let dest = Path::new(&path).parent()?.to_string_lossy().into_owned();
+            // Capture before entering either queue, outside the pending lock.
+            // A delayed worker must not treat a replacement as the original.
+            let reviewed = if keep_initial {
+                None
+            } else {
+                let control = qzip_core::engine::JobControl::new();
+                Some(
+                    crate::deep_extract::ReviewedSources::capture([path.as_str()], &control)
+                        .map_err(|reason| alert(format!("未加入快捷解压队列。{reason}")))
+                        .ok()?,
+                )
+            };
             Some(ShellExtraction {
+                reviewed,
                 path,
                 dest,
                 smart,
@@ -204,13 +220,17 @@ fn queue_from(args: Vec<String>, cwd: &Path, origin: Origin) -> Option<String> {
     }
     if mode != StartupMode::Open && selected.len() > SHELL_LIMIT {
         let protected = if mode == StartupMode::QuickExtractKeep {
-            let mut pending = PENDING_EXTRACTIONS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pending = PENDING_EXTRACTIONS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             shell::preserve_oversized(&mut pending, selected, cwd)
         } else {
             0
         };
         if protected > 0 {
-            alert(format!("一次最多接收 128 项。未新增这批任务，已有 {protected} 项改为保留原包。"));
+            alert(format!(
+                "一次最多接收 128 项。未新增这批任务，已有 {protected} 项改为保留原包。"
+            ));
         } else {
             alert(EXTRACT_LIMIT);
         }

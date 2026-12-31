@@ -55,6 +55,40 @@ fn excess_shell_selections_are_atomic() {
     );
 }
 #[test]
+fn shell_extraction_queue_keeps_the_first_original_until_keep_overrides_it() {
+    let _guard = serial();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("queued.zip");
+    let capture = |mode| {
+        let mut requests = extraction_requests(vec![path.display().to_string()], mode);
+        assert_eq!(requests.len(), 1);
+        requests.pop().unwrap()
+    };
+    std::fs::write(&path, b"first").unwrap();
+    let first = capture(StartupMode::QuickExtract);
+    assert!(first.reviewed.is_some());
+    assert!(serde_json::to_value(&first)
+        .unwrap()
+        .get("reviewed")
+        .is_none());
+    std::fs::rename(&path, root.path().join("original.zip")).unwrap();
+    std::fs::write(&path, b"first").unwrap();
+    let replacement = capture(StartupMode::QuickExtract);
+    assert_ne!(first.reviewed, replacement.reviewed);
+    let mut queue = std::collections::VecDeque::from([first.clone()]);
+    queue_extractions(&mut queue, [replacement.clone()]);
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].reviewed, first.reviewed);
+    queue_extractions(
+        &mut queue,
+        [capture(StartupMode::QuickExtractKeep), replacement],
+    );
+    assert_eq!(queue.len(), 1);
+    assert!(queue[0].keep_initial && queue[0].reviewed.is_none());
+    assert_eq!(std::fs::read(&path).unwrap(), b"first");
+}
+
+#[test]
 fn shell_extraction_queue_retains_mode_destination_and_deduplicates() {
     let _guard = serial();
     let root = tempfile::tempdir().unwrap();

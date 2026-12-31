@@ -41,6 +41,7 @@ pub(super) fn draft(ticket: &mut Ticket, intent: &Intent) -> Option<Ticket> {
     }
     saved.claim_startup = false;
     saved.recycle = false;
+    saved.shell_sources = None;
     saved.remember = false;
     Some(saved)
 }

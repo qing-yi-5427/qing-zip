@@ -149,10 +149,14 @@ fn ticket(shell: instance::ShellExtraction, prefs: &Preferences) -> Ticket {
     // complete, currently enabled Explorer registration and explicit setting.
     ticket.recycle = shell.quick
         && !shell.keep_initial
+        && shell.reviewed.is_some()
         && !isolated()
         && prefs.overwrite != "skip"
         && desktop::associations::quick_menu::quick_extraction_settings()
             .is_ok_and(|v| v.enabled && !v.keep_initial);
+    if ticket.recycle {
+        ticket.shell_sources = shell.reviewed;
+    }
     ticket
 }
 
@@ -172,6 +176,7 @@ impl Work {
         let mut task = ticket(shell, &self.prefs);
         if !self.store.loaded {
             task.recycle = false;
+            task.shell_sources = None;
         }
         self.start(task, self.shell_intent(), w, cx)
     }
@@ -196,6 +201,7 @@ mod tests {
             smart: true,
             quick: true,
             keep_initial: true,
+            reviewed: None,
         }
     }
     #[test]

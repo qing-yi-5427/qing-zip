@@ -23,6 +23,11 @@ pub fn same_path(left: &str, right: &str) -> bool {
 }
 
 impl ShellExtraction {
+    pub fn preserve_original(&mut self) {
+        self.keep_initial = true;
+        self.reviewed = None;
+    }
+
     fn same_operation(&self, other: &Self) -> bool {
         self.smart == other.smart
             && self.quick == other.quick
@@ -90,7 +95,7 @@ pub(super) fn enqueue(
         {
             found = true;
             if !prior.keep_initial && item.keep_initial {
-                prior.keep_initial = true;
+                prior.preserve_original();
                 protected += 1;
             }
         }
@@ -126,7 +131,7 @@ pub(super) fn preserve_oversized(
         };
         for prior in pending.iter_mut().filter(|item| eligible(item)) {
             if same_path(&prior.path, source) && same_path(&prior.dest, dest) {
-                prior.keep_initial = true;
+                prior.preserve_original();
                 protected += 1;
             }
         }
@@ -158,7 +163,7 @@ pub fn queue_extractions(
                 .skip(first)
                 .filter(|prior| prior.same_operation(&item))
             {
-                prior.keep_initial = true;
+                prior.preserve_original();
             }
         }
     }
@@ -175,6 +180,7 @@ mod tests {
             smart: true,
             quick: true,
             keep_initial,
+            reviewed: None,
         }
     }
 

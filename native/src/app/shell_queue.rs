@@ -175,7 +175,7 @@ impl Queue {
         let mut request = self.waiting.pop_front()?;
         if let Some(count) = &mut self.approved_defaults {
             *count -= 1;
-            request.keep_initial = true;
+            request.preserve_original();
         }
         Some(request)
     }

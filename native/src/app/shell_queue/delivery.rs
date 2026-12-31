@@ -74,6 +74,7 @@ mod tests {
             quick: true,
             smart: true,
             keep_initial: true,
+            reviewed: None,
         }
     }
 
