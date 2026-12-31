@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      portable_sha256:
+        description: Verify the latest stable x64 portable in an isolated desktop instead of rebuilding (trusted SHA-256)
+        type: string
+        default: ''
       package:
         description: Build an x64 candidate with sources and checksums
         type: boolean
@@ -15,6 +19,7 @@ permissions:
 
 jobs:
   public-regressions:
+    if: github.event_name != 'workflow_dispatch' || !inputs.portable_sha256 || inputs.package
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -261,3 +266,59 @@ jobs:
             dist/candidate/qing-zip-*.zip
             dist/candidate/qing-zip-*.exe
             dist/candidate/qing-zip-*.sha256
+
+  published-file-workspace:
+    if: github.event_name == 'workflow_dispatch' && inputs.portable_sha256 != ''
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QING_ZIP_ISOLATED: '1'
+      PORTABLE_PIN: ${{ inputs.portable_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify published portable bytes before extracting
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
+              $env:PORTABLE_PIN -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected a hosted x64 runner and trusted SHA-256' }
+          $repo = 'qing-yi-5427/qing-zip'
+          $tag = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unexpected public version' }
+          $file = "qing-zip-$($tag.Substring(1))-portable.zip"
+          $zip = Join-Path $env:RUNNER_TEMP $file
+          curl.exe -fsSL --retry 2 "https://github.com/$repo/releases/download/$tag/$file" -o $zip
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $zip).Hash -ne $env:PORTABLE_PIN) { throw 'Different portable ZIP' }
+          New-Item -ItemType Directory evidence | Out-Null
+          @{tag=$tag;sha256=$env:PORTABLE_PIN;source=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID} |
+            ConvertTo-Json | Set-Content evidence/package.json
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'published')
+          python -m pip install --only-binary=:all: pywin32==312 Pillow==12.2.0 websockets==15.0.1
+          if ($LASTEXITCODE) { throw 'Missing UI test dependencies' }
+      - name: Test ordinary ZIP transfers, conflicts, returning to local, and cancellation
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'published/qing-zip.exe'
+          $failed = @()
+          foreach ($case in 'pair','local','interrupt') {
+            $flags = @()
+            if ($case -ne 'local') { $flags += "--$case" }
+            python scripts/native-bench/files_drag.py --candidate $exe --out "evidence/$case" @flags
+            if ($LASTEXITCODE -or !(Get-Content "evidence/$case/receipt.json" -Raw | ConvertFrom-Json).complete) {
+              $failed += $case
+            }
+          }
+          if ($failed.Count) { throw "Incomplete transfer cases $failed" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: published-file-workspace
+          retention-days: 7
+          if-no-files-found: warn
+          path: evidence/
