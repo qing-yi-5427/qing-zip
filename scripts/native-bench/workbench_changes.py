@@ -132,6 +132,7 @@ def long_comment(exe, root, out, result):
         w.button("保存")
         until(lambda: comment_body(sample)[1].endswith(b" OK"), "Append after wrapping failed")
         w.wait_for(DOCUMENT, Access.ENTRY)
+        w.shot("03-list")
     before, raw = comment_body(sample)
     require(before == body and raw == (lines + " OK").encode(), "Soft wraps changed stored content")
     same_archive(sample, CONTENTS)

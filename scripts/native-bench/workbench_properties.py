@@ -34,13 +34,22 @@ def zip_report(w, size):
           "The ZIP format header is missing")
 
 
+def archive_properties(w):
+    # Small windows collapse the archive toolbar. The selection menu also
+    # offers properties but refers to individual entries, not the archive.
+    if any(i.role == Access.BUTTON and i.name == "属性" for i in w.ax.snapshot()):
+        return "属性", Access.BUTTON
+    w.button("压缩包更多操作", Access.BUTTON)
+    return "压缩包属性", Access.MENU
+
+
 def archive_and_history(exe, root, out, result):
     source = bundle(root)
     before = hashes([source])
     size = source.stat().st_size
     with launch(exe, [source], root/"profile", out, result) as w:
         w.button("a.txt", Access.ENTRY)
-        w.button("属性", Access.BUTTON)
+        w.button(*archive_properties(w))
         summary(w, source)
         zip_report(w, size)
         w.shot("01-whole")
@@ -71,7 +80,7 @@ def changed_source(exe, root, out, result):
         require(source.parent == replacement.parent == root and source != replacement,
                 "Unexpected replacement location")
         replacement.replace(source)
-        w.button("属性", Access.BUTTON)
+        w.button(*archive_properties(w))
         summary(w, source)
         until(lambda: any("压缩包已变化或无法确认版本" in i.name for i in w.ax.snapshot()),
               "A replacement must not supply properties for the old listing")
@@ -82,7 +91,7 @@ def changed_source(exe, root, out, result):
         w.button("压缩包更多操作", Access.BUTTON)
         w.button("刷新", Access.MENU)
         only(w, "new.txt")
-        w.button("属性", Access.BUTTON)
+        w.button(*archive_properties(w))
         w.wait_for("文件  1 个文件，0 个显式文件夹")
         w.wait_for(f"已知大小  {len(b'replacement')} 字节")
         zip_report(w, len(expected))
@@ -190,7 +199,7 @@ def offset(exe, root, out, result):
     same_archive(source, contents)
     with launch(exe, [source], root/"profile", out, result) as w:
         w.wait_for("part.txt", Access.ENTRY)
-        w.button("属性", Access.BUTTON)
+        w.button(*archive_properties(w))
         zip_report(w, len(preamble) + len(body))
         w.wait_for(f"物理大小  {len(body)} 字节")
         scroll_to_line(w, f"偏移  {len(preamble)} 字节", "01-offset")
@@ -205,7 +214,7 @@ def dismiss(exe, root, out, result):
     before = hashes([source])
     with launch(exe, [source], root/"profile", out, result) as w:
         w.wait_for("a.txt", Access.ENTRY)
-        x, y = w.ax.point("属性", Access.BUTTON)
+        x, y = w.ax.point(*archive_properties(w))
         # Queue Esc immediately behind the click. Sleeping for a normal
         # screenshot would let a small archive finish before dismissal.
         w.input.click(x, y)
