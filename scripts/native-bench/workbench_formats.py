@@ -5,6 +5,7 @@ requested suffix. SFX is read as data, never invoked. Extraction is to memory.
 """
 from __future__ import annotations
 
+import time
 from functools import partial
 from io import BytesIO
 import tarfile
@@ -82,7 +83,12 @@ def created(exe, root, out, result, *, fmt, method=None):
             choose(w, "方法", method)
         require(current(w, "格式") == fmt.upper(), "Format changed")
         w.shot("01-settings")
-        complete(w)
+        # Record slow ISO starts separately from integrity. Windows IMAPI
+        # startup can outlast the ten-second ordinary archive threshold.
+        start = time.monotonic()
+        complete(w, timeout=45 if fmt == "iso" else 10)
+        result["creation_ms"] = round((time.monotonic() - start) * 1000, 2)
+        result["over_ten_seconds"] = result["creation_ms"] > 10000
         w.shot("02-output")
     target = root / (source.name + SUFFIXES[fmt])
     require({p.name for p in root.iterdir()} == {source.name, target.name, "profile"},

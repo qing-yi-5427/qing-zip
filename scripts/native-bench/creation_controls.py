@@ -139,10 +139,10 @@ def number(w, label, value, *, previous=""):
     time.sleep(.045)
 
 
-def complete(w):
+def complete(w, *, timeout=10):
     w.button("开始压缩", Access.BUTTON)
     # The independent shell window stays open on its result page. The
     # workbench returns to the home page with a completed task row.
     until(lambda: any(item.name == "查看结果" or
                       (item.name.startswith("创建压缩包  ·  ") and item.name.endswith("  ·  已完成"))
-                      for item in w.ax.snapshot()), "No completed creation task", timeout=10)
+                      for item in w.ax.snapshot()), "No completed creation task", timeout=timeout)
