@@ -7,7 +7,6 @@ Independently verify all decoded names, content and CRCs after each operation.
 from __future__ import annotations
 
 import hashlib
-import time
 import zipfile
 from io import BytesIO
 
@@ -51,13 +50,6 @@ def inspect(path, codec, expected):
 
 def automatic(w, count):
     until(lambda: len(entries(w)) == count, "Initial ZIP listing did not settle")
-    # The initial listing can be published before the first fit-to-screen
-    # resize. Require the toolbar to settle before sending a pointer click.
-    def stable_menu():
-        before = w.ax.point("压缩包更多操作", Access.BUTTON)
-        time.sleep(max(.2, w.functional_delay))
-        return before == w.ax.point("压缩包更多操作", Access.BUTTON)
-    until(stable_menu, "Unstable archive toolbar")
     names = [name for name, _ in entries(w)]
     require(len(names) == count, "Unstable ZIP listing")
     return names

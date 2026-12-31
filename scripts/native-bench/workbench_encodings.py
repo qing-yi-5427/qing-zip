@@ -6,6 +6,7 @@ password operation, clipboard interaction or shell integration.
 from __future__ import annotations
 
 import hashlib
+import time
 import zipfile
 
 import win32con as wc
@@ -49,6 +50,14 @@ def sample(path, codec, stem, count):
 
 
 def open_settings(w):
+    # A refreshed listing can precede the resized toolbar's UIA bounds,
+    # especially after changing code pages on a narrow display.
+    def stable_menu():
+        before = w.ax.point("压缩包更多操作", Access.BUTTON)
+        time.sleep(max(.25, w.functional_delay))
+        return before == w.ax.point("压缩包更多操作", Access.BUTTON)
+
+    until(stable_menu, "Unstable archive toolbar")
     w.button("压缩包更多操作", Access.BUTTON)
     w.button("文件名编码…", Access.MENU)
     w.wait_for("条目 1", Access.ENTRY)

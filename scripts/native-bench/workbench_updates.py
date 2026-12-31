@@ -7,7 +7,7 @@ import win32con as wc
 
 from creation_controls import read_prefs
 from host import digest
-from workbench import Access, TEXT, launch, main, require, same_archive, until
+from workbench import Access, TEXT, launch, main, require, same_archive
 from workbench_add import begin, source
 
 STAMP = (2022, 7, 11, 12, 0, 0)
@@ -54,8 +54,10 @@ def policy(exe, root, out, result, mode):
         w.button("尽量保留来源文件的访问时间")
         w.shot("01-mode")
         w.button("添加并替换" if mode == "add" else "更新", Access.BUTTON)
-        until(lambda: same_archive(sample, expected), f"Unexpected archive update in {mode}")
+        # Repeatedly opening the ZIP while ReplaceFileW is pending can
+        # itself prevent the commit. Read only after the UI acknowledges it.
         w.wait_for("压缩包已按所选方式更新。")
+        same_archive(sample, expected)
         names = [n.name for n in w.ax.snapshot()]
         require(any(n.startswith("状态  部分完成") for n in names) and
                 any("访问时间" in n and "尽力保护" in n for n in names),
@@ -121,8 +123,8 @@ def scoped(exe, root, out, result):
         w.button("添加", Access.BUTTON)
         source(w, path)
         w.button("添加并替换", Access.BUTTON)
-        until(lambda: same_archive(sample, expected), "Wrong addition target")
         w.wait_for("B/draft.txt", Access.ENTRY)
+        same_archive(sample, expected)
         w.shot("02-updated")
     require(path.read_bytes() == expected["B/draft.txt"], "Source changed")
     result.update(cancel_preserved=True, target="B/", neighbours_preserved=True,
