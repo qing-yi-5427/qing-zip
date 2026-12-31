@@ -34,7 +34,11 @@ fn failure_message(reason: String, intent: &Intent) -> String {
     {
         return format!("{NAME_CONFLICT}\n{reason}");
     }
+    // A path in the detailed receipt can itself contain “密码” or “password”.
+    // Do not obscure a cancellation or a published-but-unverified target.
     if matches!(intent, Intent::Transfer { .. })
+        && !reason.starts_with("已取消")
+        && !reason.starts_with("已写入 ")
         && (reason.contains("密码") || reason.to_ascii_lowercase().contains("password"))
     {
         return format!("请在对应压缩包的“密码与文件名编码”中核对密码，再重试。\n{reason}");
@@ -260,6 +264,15 @@ pub(super) fn summarize(
             } else {
                 String::new()
             };
+            let simple_cancel = error.cancelled
+                && matches!(intent, Intent::Transfer { .. })
+                && matches!(
+                    error.message.as_str(),
+                    "operation cancelled" | "源压缩包：operation cancelled"
+                );
+            if simple_cancel {
+                message.push_str("请核对目标位置。\n");
+            }
             message.push_str(&error.message);
             if let Some(retained) = error.progress.partial_output {
                 message.push('\n');
@@ -294,6 +307,12 @@ mod tests {
             moving: false,
             edited: None,
         };
+        for receipt in [
+            "已取消操作。已写入 1 个文件。\n待核对：D:\\password.txt",
+            "已写入 1 个文件，其中 1 个未能确认完整性。\n待核对：密码.txt",
+        ] {
+            assert_eq!(failure_message(receipt.into(), &intent), receipt);
+        }
         let message = failure_message(reason.into(), &intent);
         assert!(message.starts_with("目标已有同名项目"));
         assert!(message.ends_with(reason));

@@ -986,6 +986,9 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             encrypted_roots.push(node.path.clone());
         }
     }
+    // Publication and the final read-back are separate events. Cancellation
+    // can leave a committed destination even when it has no verified receipt.
+    let mut awaiting_verification: Option<PathBuf> = None;
     let operation = (|| -> Result<(), String> {
         for (node_index, node) in nodes.iter_mut().enumerate() {
             ctl.check()?;
@@ -1174,8 +1177,8 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 node.handle=Some(prepared.source().try_clone().map_err(|e|e.to_string())?);
                 let expected_digest=prepared.digest();
                 let output=prepared.publish_reviewed(&target,replace,&ctl,approved)?;
+                awaiting_verification = Some(target.clone());
                 if let Some(ledger)=ledger.as_mut(){ledger.committed(&node.path,&target);}
-                result.copied+=1;
                 let id=directory_identity(&output)?;
                 if let Some(ledger)=ledger.as_mut(){ledger.proof(&node.path,crate::deep_publication_state::Proof{identity:id,digest:expected_digest,encrypted:true});}
                 drop(output);
@@ -1184,6 +1187,8 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 super::file_workspace_efs::verify_published(&pin,expected_digest,&ctl)?;
                 published.push(pin);
                 if let Some(ledger)=ledger.as_mut(){ledger.confirmed(&node.path);}
+                awaiting_verification = None;
+                result.copied += 1;
                 if moving {result.retained_reasons.push(format!("{}：EFS副本已验证，跨卷来源保留",node.path.display()));}
                 // EFS key/stream proofs are intentionally not sent to the
                 // ordinary BackupRead cross-volume source deletion finalizer.
@@ -1214,9 +1219,18 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 let guarded = PublishProof { proof: &proof, approved, control: &ctl };
                 temp.inner
                     .commit_local_streams(&target, replace, &guarded)
-                    .map(|file| (file, expected)).map_err(|e|format!("发布文件：{e}"))
+                    .map(|file| {
+                        awaiting_verification = Some(target.clone());
+                        (file, expected)
+                    }).map_err(|e|format!("发布文件：{e}"))
             }).map_err(|e|format!("准备或写入输出文件：{e}"))?;
             if let Some(ledger)=ledger.as_mut(){ledger.committed(&node.path,&target);}
+            #[cfg(test)]
+            AFTER_FILE_COMMIT.with(|hook| {
+                if let Some(run) = hook.borrow_mut().take() {
+                    run();
+                }
+            });
             let published_identity = directory_identity(&output)?;
             if let Some(ledger)=ledger.as_mut(){ledger.proof(&node.path,crate::deep_publication_state::Proof{identity:published_identity,digest:expected,encrypted:false});}
             drop(output);
@@ -1229,6 +1243,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 digest: expected, created_directory: false, unmerged_target_digest: None });}
             published.push(published_pin);
             if let Some(ledger)=ledger.as_mut(){ledger.confirmed(&node.path);}
+            awaiting_verification = None;
             result.copied += 1;
         }
         for (directory,index,digest) in encrypted_directories.iter().rev(){
@@ -1246,6 +1261,18 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
         Ok(())
     })();
     if let Err(error) = operation {
+        if let Some(path) = awaiting_verification {
+            return Err(format!(
+                "已写入 {} 个文件，其中 1 个未能确认完整性。请核对目标文件。\n待核对：{}\n{}个文件复验通过，已复制{}个目录，已原子移动{}项；复制项目的源仍保留。\n{error}",
+                result.copied + 1, path.display(), result.copied, result.copied_directories, result.moved
+            ));
+        }
+        if ctl.cancelled.load(Ordering::SeqCst) && error.ends_with("operation cancelled") {
+            return Err(format!(
+                "已取消操作。已复制 {} 个文件、{} 个目录，已移动 {} 项。\n复制项目的源仍保留。\n{error}",
+                result.copied, result.copied_directories, result.moved
+            ));
+        }
         return Err(format!(
             "{error}；已复制{}个文件、{}个目录，已原子移动{}项；复制项目的源仍保留",
             result.copied, result.copied_directories, result.moved
@@ -1375,6 +1402,7 @@ thread_local! {
  static BEFORE_TRANSACTION_DELETE:std::cell::RefCell<Option<Box<dyn FnOnce()>>>=const {std::cell::RefCell::new(None)};
  static BEFORE_TRANSACTION_COMMIT:std::cell::RefCell<Option<Box<dyn FnOnce()>>>=const {std::cell::RefCell::new(None)};
  static BEFORE_DIRECTORY_COMMIT:std::cell::RefCell<Option<Box<dyn FnOnce()>>>=const {std::cell::RefCell::new(None)};
+ static AFTER_FILE_COMMIT:std::cell::RefCell<Option<Box<dyn FnOnce()>>>=const {std::cell::RefCell::new(None)};
  static AFTER_DIRECTORY_COMMIT:std::cell::RefCell<Option<Box<dyn FnOnce()>>>=const {std::cell::RefCell::new(None)};
  static COPY_BASELINE:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
  static COPY_PAYLOAD_BYTES:std::cell::Cell<Option<(u64,u64)>>=const {std::cell::Cell::new(None)};
@@ -1388,6 +1416,33 @@ thread_local! {
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn cancelled_after_commit_identifies_unverified_file_and_keeps_source() {
+        let fixture = tempfile::tempdir().unwrap();
+        let destination = fixture.path().join("destination");
+        fs::create_dir(&destination).unwrap();
+        let source = fixture.path().join("item.txt");
+        fs::write(&source, b"ordinary bytes").unwrap();
+        let ctl = JobControl::new();
+        let cancel = ctl.clone();
+        AFTER_FILE_COMMIT.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || { cancel.cancel(); }));
+        });
+        let error = transfer(
+            &[source.display().to_string()],
+            destination.to_str().unwrap(),
+            false,
+            &EngineOptions { control: Some(ctl), ..Default::default() },
+        ).unwrap_err();
+        let target = destination.join("item.txt");
+        assert_eq!(fs::read(source).unwrap(), b"ordinary bytes");
+        assert_eq!(fs::read(&target).unwrap(), b"ordinary bytes");
+        assert!(error.contains("已写入 1 个文件，其中 1 个未能确认完整性"), "{error}");
+        assert!(error.contains(&target.display().to_string()), "{error}");
+        assert!(error.contains("0个文件复验通过"), "{error}");
+        assert!(error.contains("operation cancelled"), "{error}");
+    }
+
     #[test]
     fn ordinary_local_copy_verifies_private_and_published_payload() {
         let fixture = tempfile::Builder::new().prefix("qing-zip-normal-copy-").tempdir().unwrap();

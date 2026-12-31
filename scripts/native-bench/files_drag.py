@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import json
+import re
 import time
 import zipfile
 
@@ -171,15 +172,53 @@ def pair(gui, folder, source, target):
                     skipped=True, partial=True)
 
 
-def run(exe, out, info, archive_pair=False):
+def interrupt_export(gui, folder, path, data):
+    """Cancel only after a real destination exists. Check the count against disk."""
+    before = digest(path)
+    gui.access.find("左侧全选")
+    gui.click(*gui.access.point("左侧全选"))
+    gui.access.find("左侧取消选择")
+    drag(gui, "左侧", "doc-0000.txt")
+    gui.input.click(*gui.access.point("确认复制", Access.BUTTON))
+    first = folder/"doc-0000.txt"
+    until(gui.app, first.is_file, "No published file before cancellation", timeout=60)
+    gui.input.click(*gui.access.point("取消", Access.BUTTON))
+    gui.access.find("详情", Access.BUTTON, timeout=30)
+    gui.snap("01-cancelled")
+    gui.click(*gui.access.point("详情", Access.BUTTON))
+    gui.access.find("操作详情")
+    lines = [item.name for item in gui.access.snapshot()]
+    gui.snap("02-details")
+    gui.key(wc.VK_ESCAPE)
+    written = {p.name: p.read_bytes() for p in folder.iterdir() if p != path}
+    require(0 < len(written) < len(data) and digest(path) == before, "No partial cancellation")
+    require(all(data.get(name) == body for name, body in written.items()), "Invalid output")
+    summary = next((s for s in lines if s.startswith("已取消操作。")), "")
+    count = re.search(r"已(?:写入|复制) *(\d+) *个文件", summary)
+    require(count and int(count[1]) == len(written), f"Wrong receipt for {len(written)} files: {summary}")
+    pending = [s.removeprefix("待核对：") for s in lines if s.startswith("待核对：")]
+    require(len(pending) == int("未能确认完整性" in summary), "Missing or extra verification detail")
+    for target in pending:
+        require(Path(target) in {folder/name for name in written}, "Wrong verification target")
+    gui.info.update(original=before, files=len(written), pending=pending, summary=summary)
+    return written
+
+
+def run(exe, out, info, archive_pair=False, interrupt=False):
     with temporary_data() as root:
         folder = root / "双栏"
         folder.mkdir()
         path = folder / "材料.zip"
-        (folder / "新增.txt").write_bytes(b"add this")
-        with zipfile.ZipFile(path, "x") as z:
-            z.writestr("其他.txt", b"keep")
-            z.writestr("索引.txt", b"index")
+        if interrupt:
+            data = {f"doc-{i:04}.txt": f"item {i}:".encode()*350 for i in range(2200)}
+            with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
+                for name, body in data.items():
+                    z.writestr(name, body)
+        else:
+            (folder / "新增.txt").write_bytes(b"add this")
+            with zipfile.ZipFile(path, "x") as z:
+                z.writestr("其他.txt", b"keep")
+                z.writestr("索引.txt", b"index")
         if archive_pair:
             target = folder / "接收.zip"
             with zipfile.ZipFile(target, "x") as z:
@@ -191,7 +230,9 @@ def run(exe, out, info, archive_pair=False):
             hwnd = app.hwnd(15, lambda h: h != main and win32gui.GetWindowText(h) == TITLE)
             gui = Driver(app, hwnd, out, info)
             try:
-                if archive_pair:
+                if interrupt:
+                    written = interrupt_export(gui, folder, path, data)
+                elif archive_pair:
                     pair(gui, folder, path, target)
                 else:
                     exercise(gui, folder, path)
@@ -202,6 +243,10 @@ def run(exe, out, info, archive_pair=False):
             gui.check()
             win32gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
             until(app, lambda: hwnd not in app.windows(), "Close F6")
+        if interrupt:
+            check = {p.name: p.read_bytes() for p in folder.iterdir() if p != path}
+            require(check == written and digest(path) == info["original"], "Files changed after close")
+            return
         if archive_pair:
             require(digest(path) == before and set(folder.iterdir()) == {
                 target, path, folder / "新增.txt"}, "Unexpected ZIP or folder change")
@@ -223,7 +268,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--pair", action="store_true")
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--pair", action="store_true")
+    cases.add_argument("--interrupt", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -231,7 +278,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report, args.pair)
+        run(exe, args.out, report, args.pair, args.interrupt)
         report["complete"] = True
     finally:
         (args.out / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")

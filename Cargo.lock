@@ -3454,7 +3454,7 @@ dependencies = [
 
 [[package]]
 name = "qzip-rs"
-version = "0.20.8"
+version = "0.20.9"
 dependencies = [
  "aescrypt-rs",
  "blake3",
@@ -3879,7 +3879,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "qing-desktop"
-version = "0.20.8"
+version = "0.20.9"
 dependencies = [
  "encoding_rs",
  "image",
@@ -3896,7 +3896,7 @@ dependencies = [
 
 [[package]]
 name = "qing-model"
-version = "0.20.8"
+version = "0.20.9"
 dependencies = [
  "chrono",
  "memchr",
@@ -3908,7 +3908,7 @@ dependencies = [
 
 [[package]]
 name = "qing-zip"
-version = "0.20.8"
+version = "0.20.9"
 dependencies = [
  "accesskit",
  "accesskit_windows",
