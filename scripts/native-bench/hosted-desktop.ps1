@@ -14,6 +14,8 @@ $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
 if ($Group -eq 'localcopy') {
   python scripts/native-bench/files_local.py --candidate $exe --out evidence/compatibility/local-copy
   if ($LASTEXITCODE) { throw 'Local copy and location verification failed' }
+  python scripts/native-bench/files_local.py --candidate $exe --changed --out evidence/compatibility/changed-source
+  if ($LASTEXITCODE) { throw 'A changed source was not safely rejected' }
   return
 }
 if ($Group -eq 'threads') {

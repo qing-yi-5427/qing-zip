@@ -1,6 +1,7 @@
 """Locate a local copy in a filtered folder. A different folder must not inherit it."""
 import argparse
 import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -15,7 +16,7 @@ from inputs import WindowInput
 from native_access import Access
 
 
-def exercise(gui):
+def exercise(gui, changed):
     def button(label):
         gui.click(*gui.access.point(label, Access.BUTTON))
 
@@ -38,6 +39,25 @@ def exercise(gui):
     gui.snap("01-source")
     drag(gui, "左侧", "report.txt")
     gui.access.find("复制文件")
+    if changed:
+        # Write in place during confirmation and restore the original size
+        # and last-write timestamp. Never replace or move a destination.
+        before = changed.stat()
+        changed.write_bytes(b"edited")
+        os.utime(changed, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = changed.stat()
+        require((before.st_ino, before.st_size, before.st_mtime_ns) ==
+                (after.st_ino, after.st_size, after.st_mtime_ns), "Invalid edit fixture")
+        button("确认复制")
+        output = changed.parent / "接收" / changed.name
+        def terminal():
+            return output.exists() or any("来源" in i.name and "变化" in i.name
+                                          for i in gui.access.snapshot())
+        until(gui.app, terminal, "No stale-source decision", timeout=12)
+        gui.info["edited_source_copied"] = output.exists()
+        gui.snap("02-decision")
+        require(not output.exists(), "Copied content edited after opening the confirmation")
+        return
     button("确认复制")
     gui.access.find("已复制 1 个文件。  report.txt", timeout=15)
     gui.access.find("右侧 report.txt 6 B", Access.ENTRY)
@@ -63,7 +83,7 @@ def exercise(gui):
     gui.info.update(filter_cleared=True, other_folder_excluded=True, reentry_located=True)
 
 
-def run(exe, out, info):
+def run(exe, out, info, changed):
     with temporary_data() as root:
         folder = root / "local"
         dst = folder / "接收"
@@ -80,7 +100,7 @@ def run(exe, out, info):
             hwnd = app.hwnd(15, lambda h: h != main and win32gui.GetWindowText(h) == TITLE)
             gui = Driver(app, hwnd, out, info)
             try:
-                exercise(gui)
+                exercise(gui, folder / "report.txt" if changed else None)
             except Exception:
                 gui.snap("failure")
                 print([item.name for item in gui.access.snapshot()][:48])
@@ -89,6 +109,13 @@ def run(exe, out, info):
             win32gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
             until(app, lambda: hwnd not in app.windows(), "Close F6")
         after = inventory(folder)
+        if changed:
+            require((folder / "report.txt").read_bytes() == b"edited"
+                    and set(after) == set(before)
+                    and all(after[k] == v for k, v in before.items() if k != "report.txt"),
+                    "Confirmation affected other files")
+            info["change_retained"] = True
+            return
         require((dst/"report.txt").read_bytes() == b"report" and
                 set(after) - set(before) == {"接收/report.txt"} and
                 all(after.get(k) == v for k, v in before.items()), "Unexpected output inventory")
@@ -99,6 +126,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--changed", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -106,7 +134,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report)
+        run(exe, args.out, report, args.changed)
         report["complete"] = True
     finally:
         (args.out/"receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")
