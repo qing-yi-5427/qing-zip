@@ -13,10 +13,14 @@ from throughput import check_tree, check_zip, cli_binding, create, invoke, refer
 
 
 def corpus(root, group):
+    if group == "direct":
+        return reference("single", root)
     if group in ("small", "mixed", "single"):
         return reference(group, root)
     count, size = {"one": (1, 4096), "few": (4, 4096), "random2": (16, 128 * 1024),
-                   "blocks": (8, 1024 * 1024)}[group]
+                   "blocks": (8, 1024 * 1024), "direct4k": (1, 4096),
+                   "128k": (4, 32768), "256k": (8, 32768), "512k": (16, 32768),
+                   "1m": (16, 65536), "many": (128, 512)}[group]
     expected = {}
     rng = random.Random(812)
     (root / "payload").mkdir(parents=True)
@@ -35,10 +39,16 @@ def measure(cli, out):
                   driver=digest(Path(__file__)), scope="Level 5 ZIP. No cache flush. Whole CLI job.")
     with temporary_data() as root:
         env = environment(root / "profile", False, None)
-        for case in ("one", "few", "random2", "small", "blocks", "single", "mixed"):
+        for case in ("direct4k", "one", "few", "many", "128k", "256k", "512k", "1m",
+                     "random2", "small", "blocks", "single", "direct", "mixed"):
             source = root / case
             expected = corpus(source, case)
             size = sum(v[0] for v in expected.values())
+            input_path, members = source / "payload", expected
+            if case in ("direct4k", "direct"):
+                [(name, metadata)] = expected.items()
+                input_path = source / name
+                members = {input_path.name: metadata}
             for path in [*source.rglob("*"), source]:
                 os.utime(path, (1755473400, 1755473400))
             check_tree(source, expected)
@@ -47,11 +57,11 @@ def measure(cli, out):
                 for threads in order:
                     with tempfile.TemporaryDirectory(dir=root) as work:
                         archive = Path(work) / "test.zip"
-                        args = create(archive, source / "payload")
+                        args = create(archive, input_path)
                         if threads != "auto":
                             args += ["--threads", threads]
                         sample = invoke(cli, args, Path(work), env, size)
-                        check_zip(archive, expected)
+                        check_zip(archive, members)
                         rows.append(dict(case=case, rep=n, threads=threads, files=len(expected),
                                          size=size, compressed=archive.stat().st_size,
                                          archive_sha256=digest(archive), measurement=sample))
