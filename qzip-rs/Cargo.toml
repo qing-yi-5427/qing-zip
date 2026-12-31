@@ -1,6 +1,6 @@
 [package]
 name = "qzip-rs"
-version = "0.20.5"
+version = "0.20.6"
 edition = "2021"
 description = "qing-zip native toolkit: packages and archives"
 license = "MIT"
