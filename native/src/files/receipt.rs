@@ -96,10 +96,11 @@ fn completion_message(value: &serde_json::Value, label: &str) -> (String, bool) 
         "操作未能全部确认，请查看详情并核对结果。".to_owned()
     };
     let mut lines = vec![first];
-    if value["summary"].as_str().is_none_or(str::is_empty)
-        && retained == 0
-        && value["copied"].as_u64().is_some_and(|n| n > 0)
-    {
+    let moved = value["moved"].as_u64().unwrap_or_default();
+    let copied = value["copied"].as_u64();
+    let folders = value["copied_directories"].as_u64().unwrap_or_default();
+    let completed = moved > 0 || copied.is_some_and(|files| files > 0 || folders > 0);
+    if value["summary"].as_str().is_none_or(str::is_empty) && retained == 0 && completed {
         lines.push(completion_summary(value, label));
     }
     for line in notes.lines() {
@@ -624,6 +625,25 @@ mod tests {
                 assert!(message.contains("saved.txt") && message.contains("dir"));
             }
         }
+    }
+
+    #[test]
+    fn mixed_skip_receipts_keep_success_counts_without_repeating_retained_moves() {
+        let mut result = json!({"copied":0,"copied_directories":0,"skipped":1,"moved":2});
+        let (text, warning) = completion_message(&result, "移动文件");
+        assert!(warning);
+        assert_eq!(text, "已跳过 1 项。\n已移动 2 项。");
+        result["retained_sources"] = json!(["a"]);
+        let (text, _) = completion_message(&result, "移动文件");
+        assert_eq!(text.matches("已移动 2 项").count(), 1);
+        result["retained_sources"] = json!([]);
+        result["moved"] = json!(0);
+        assert_eq!(completion_message(&result, "移动文件").0, "已跳过 1 项。");
+        result["copied_directories"] = json!(2);
+        assert_eq!(
+            completion_message(&result, "复制文件").0,
+            "已跳过 1 项。\n已处理 0 个文件和 2 个文件夹。"
+        );
     }
 
     #[test]
