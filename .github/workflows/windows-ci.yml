@@ -83,7 +83,7 @@ jobs:
           $config = python -c "import sys; sys.path.insert(0,'scripts'); import native_gpui as g; g.prepare(); print(g.CONFIG)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_PROFILE_TEST_DEBUG = '0'
-          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::navigation::tab::tests::a_stale_refresh_never_matches_a_new_view_or_a_reopened_path app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::popup::tests::waiting_sources_ app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
+          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::navigation::tab::tests::a_stale_refresh_never_matches_a_new_view_or_a_reopened_path app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::forms::details::continuation::tests:: app::popup::tests::waiting_sources_ app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
       - name: Check in-memory browser selections after a receipt loses its original file
         shell: pwsh
         run: |

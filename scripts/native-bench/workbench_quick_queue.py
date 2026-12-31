@@ -157,8 +157,18 @@ def exercise(case, exe, root, out, result):
             require(result["revision_warning"], "Missing revision warning")
             # A pending session can offer an empty password field for every
             # failure reason. End it without retrying or capturing the editor.
+            result["expired_sheet"] = any(i.name == "结束会话…" for i in w.ax.snapshot())
             result["session_pending"] = pending(w) == "继续深度解压"
-            if result["session_pending"]:
+            if result["expired_sheet"]:
+                w.absent("密码")
+                w.absent("继续或重新保存")
+                w.absent("跳过选中项")
+                w.shot("03-expired")
+                w.button("结束会话…", Access.BUTTON)
+                w.wait_for("结束深度解压")
+                w.button("结束会话", Access.BUTTON)
+                w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
+            elif result["session_pending"]:
                 reach(w, "结束会话", Access.BUTTON)
                 w.wait_for("结束深度解压")
                 w.button("结束会话", Access.BUTTON)

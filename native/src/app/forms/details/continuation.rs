@@ -12,10 +12,27 @@ pub(super) fn pending_row(node: &Value) -> (String, String) {
     )
 }
 
+// The pinned revision cannot be replaced by changing a password, a limit
+// or an overwrite policy. Keep all ordinary and mixed sessions resumable.
+pub(super) fn expired_source(receipt: &Value) -> Option<&Value> {
+    let [node] = receipt["pending"].as_array()?.as_slice() else {
+        return None;
+    };
+    (node["reason"].as_str()? == qzip_core::engine::ReviewedInput::STALE).then_some(node)
+}
+
 impl Work {
     pub(super) fn deep_session_controls(&self, form: &mut Form, job: &Job, cx: &mut App) {
         let receipt = &job.receipt;
         let deep = job.deep.as_deref();
+        if let Some(node) = expired_source(receipt) {
+            form.section("压缩包已变化或无法确认版本");
+            form.pair("待处理", caption(node["name"].as_str().unwrap_or_default()));
+            form.note("已停止解压。请结束本次会话，核对原包后重新选择。");
+            form.submit = "结束会话…".into();
+            form.cancel = "关闭".into();
+            return;
+        }
         form.section("继续深度解压");
         let pending = receipt["pending"].as_array().filter(|a| !a.is_empty());
         if let Some(nodes) = pending {
@@ -87,6 +104,23 @@ impl Work {
 #[cfg(test)]
 mod tests {
     use super::{Form, FormType, Palette, Scheme, WindowAppearance};
+
+    #[test]
+    fn only_an_exact_single_expired_revision_blocks_retry() {
+        use serde_json::json;
+        let stale = qzip_core::engine::ReviewedInput::STALE;
+        let node = json!({"name":"B.zip", "reason":stale});
+        assert!(super::expired_source(&json!({"pending":[node]})).is_some());
+        for report in [
+            json!({}),
+            json!({"pending":[]}),
+            json!({"pending":[node, {"reason":"需要密码"}]}),
+            json!({"pending":[{"name":stale, "reason":"需要密码"}]}),
+            json!({"pending":[{"reason":format!("前缀{stale}")}]}),
+        ] {
+            assert!(super::expired_source(&report).is_none());
+        }
+    }
 
     fn draft(kind: FormType) -> Form {
         let palette = Palette::resolve(Scheme::Light, WindowAppearance::Light);

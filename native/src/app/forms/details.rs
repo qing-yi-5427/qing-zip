@@ -493,7 +493,12 @@ impl Work {
             return Err(REFRESH_HINT.into());
         }
         if job.active_session().is_some() {
-            return self.job_action("deep-resume", w, cx);
+            let action = if continuation::expired_source(&job.receipt).is_some() {
+                "deep-end"
+            } else {
+                "deep-resume"
+            };
+            return self.job_action(action, w, cx);
         }
         if job.operation == "add" {
             return self.restore_add(id, w, cx);
@@ -632,6 +637,9 @@ impl Work {
                 self.show(confirm, w, cx);
             }
             "deep-resume" | "deep-skip" | "deep-end" => {
+                if key != "deep-end" && continuation::expired_source(v).is_some() {
+                    return Err("压缩包已变化，请结束会话并重新选择。".into());
+                }
                 let session = job
                     .active_session()
                     .ok_or("该节点已处理，请在最新任务中继续。")?;
