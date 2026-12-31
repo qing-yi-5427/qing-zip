@@ -288,7 +288,16 @@ def endpoints(exe, root, out, result, count):
         before = job_memory(w.app)
         for i in range(124):
             key, wanted = (wc.VK_END, last) if i % 2 == 0 else (wc.VK_HOME, first)
+            # An interleaved UIA query on the unchanged selection provides
+            # the observer baseline. Do not subtract it from input latency.
             time.sleep(.2 if i < 4 else .05)
+            control_start = time.perf_counter()
+            idle_items = w.ax.snapshot()
+            control_ms = 1000*(time.perf_counter()-control_start)
+            expected = first if i % 2 == 0 else last
+            require([node.name for node in idle_items if node.focus] == [expected],
+                    "Focus did not persist between keyboard actions")
+            time.sleep(.05)
             start = w.input.key(key)
             polls = 0
             while True:
@@ -304,7 +313,7 @@ def endpoints(exe, root, out, result, count):
                             0 <= top < bottom <= 560*w.input.scale):
                         break
                 time.sleep(.004)
-            rows.append(dict(index=i, target=wanted, polls=polls,
+            rows.append(dict(index=i, target=wanted, polls=polls, control_ms=round(control_ms, 3),
                              elapsed_ms=round(1000*(end-start), 3),
                              read_ms=round(1000*(end-read), 3)))
             if i >= 122:
