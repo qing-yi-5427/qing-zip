@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      deep_desktop:
+        description: Run ordinary deep extraction and session checks on the pinned candidate instead of timings
+        type: boolean
+        default: false
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
         type: string
@@ -341,7 +345,42 @@ jobs:
           if ($LASTEXITCODE) { throw 'Baseline mismatch' }
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
+      - name: Exercise batch and recovery flows in an isolated desktop
+        if: inputs.deep_desktop
+        shell: pwsh
+        run: |
+          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
+          $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+          $plan = [ordered]@{
+            batch = 'integrity conflict skipped'
+            batch_deep = 'limited containers reserve republish partial_publish'
+            deep_session = 'limits queue_resume queue_end'
+            deep_scope = 'selection folder all'
+            deep_exit = 'quick_resume quick_exit main_resume main_exit'
+            deep_root_limit = 'root_limit volume_family occupied'
+            deep_tail = 'tail'
+            deep_attention = 'search'
+          }
+          $failed = @()
+          foreach ($suite in $plan.Keys) {
+            $cases = $plan[$suite].Split(' ')
+            $out = "evidence/compatibility/$suite"
+            python "scripts/native-bench/workbench_$suite.py" --exe $exe --out $out --cases @cases
+            if ($LASTEXITCODE -or !(Test-Path "$out/workbench.json")) {
+              $failed += $suite
+              continue
+            }
+            $receipt = Get-Content "$out/workbench.json" -Raw | ConvertFrom-Json -AsHashtable
+            if ($receipt.hash -ne $record.files.'qing-zip.exe' -or $receipt.cases.Count -ne $cases.Count) { throw 'Mismatched suite' }
+            foreach ($case in $cases) {
+              if ($receipt.cases[$case].status -ne 'passed') { $failed += "$suite/$case" }
+            }
+          }
+          if ($failed.Count) { throw "Incomplete archive checks $failed" }
       - name: Check both directions with independent tools and verify output bytes
+        if: inputs.deep_desktop == false
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
@@ -353,6 +392,7 @@ jobs:
           python scripts/native-bench/compare_cli.py --release dist/baseline --candidate $exe --pin $pin --out evidence/compatibility/commands
           if ($LASTEXITCODE) { throw 'Incomplete CLI checks' }
       - name: Record paired CLI timing with no cache flush
+        if: inputs.deep_desktop == false
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
