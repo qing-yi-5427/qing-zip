@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rebuild]
+        options: [compatibility, deep, desktop, files, rebuild]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -385,7 +385,7 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: inputs.candidate_checks == 'deep' || inputs.candidate_checks == 'desktop'
+        if: contains(fromJSON('["deep","desktop","files"]'), inputs.candidate_checks)
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
@@ -403,6 +403,17 @@ jobs:
             deep_root_limit = 'root_limit volume_family occupied'
             deep_tail = 'tail'
             deep_attention = 'search'
+          }
+          if ($env:GROUP -eq 'files') {
+            $plan = [ordered]@{
+              recovery = 'zip_repair zip_retry selection reject_broken'
+              save_as = 'standard conflict replaced nested directory_claim split chain'
+              selection_burst = 'details tiles header toolbar totals'
+              preview_tabs = 'tabs'
+              preview_extract = 'nested custom image mixed'
+              preview_password = 'navigation'
+              reopen_password = 'outer inner'
+            }
           }
           if ($env:GROUP -eq 'desktop') {
             $runtimes = @(Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue)
