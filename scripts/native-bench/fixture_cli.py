@@ -3,7 +3,6 @@
 Windows Actions only. Copy fixtures to a private profile, never launch extracted
 files, and retain only hashes, counts and exit codes in the workflow artifact.
 """
-import gzip
 import hashlib
 import json
 import os
@@ -45,6 +44,25 @@ def sha(path):
 def inventory(folder):
     return {p.relative_to(folder).as_posix(): (p.stat().st_size, sha(p))
             for p in folder.rglob("*") if p.is_file()}
+
+
+def verify_pma(archive, output):
+    # Single-member PMarc fixtures have a level-0 header. Each carries its
+    # own CRC-16. PM0's CP/M-padded gzip is not the MSX-DOS PM2 text file.
+    source = archive.read_bytes()
+    data = output.read_bytes()
+    end = source[0] + 2
+    require(source[20] == 0 and source[2:5] == b"-pm" and end == 24 + source[21],
+            "Unexpected PMarc header")
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0xA001 if crc & 1 else 0)
+    require(crc == int.from_bytes(source[end-2:end], "little"), "PMarc member checksum differs")
+    if source[2:7] == b"-pm0-":
+        require(source[end:end+len(data)] == data, "Stored bytes including padding changed")
+    return f"{crc:04x}"
 
 
 def trial(exe, folder, name, work, row):
@@ -97,11 +115,9 @@ def trial(exe, folder, name, work, row):
         if folder == "zpaq":
             expected = row["expected"] = hashlib.sha256(b"Open Archive ZPAQ fixture\n").hexdigest()
             require(files["hello.txt"][1] == expected, "Different ZPAQ text")
-        if name == "test_archives_pmarc124_pm0.pma":
-            with gzip.open(full/"GPL-2.GZ", "rb") as member:
-                raw = member.read(18177)
-            require(len(raw) == 18176, "Wrong PM0 reference size")
-            row["expanded"] = hashlib.sha256(raw).hexdigest()
+        if folder == "pma":
+            require(len(files) == 1, "Unexpected PMarc file count")
+            row["member_crc"] = verify_pma(archive, full / next(iter(files)))
         one = work / "单项"
         selected = max(entries, key=lambda e: e["size"])["name"]
         row["selected"] = selected
@@ -148,9 +164,6 @@ def main():
             first, *others = (cases["korean/" + name]["outputs"] for name in group)
             if not all(files == first for files in others):
                 failed.append("Different EGG and ALZ outputs " + str(group))
-        if (cases["pma/test_archives_pmarc124_pm0.pma"]["expanded"] !=
-                cases["pma/test_archives_pmarc2_pm2.pma"]["outputs"]["GPL-2"][1]):
-            failed.append("PM0 and PM2 text disagree")
     report.update(complete=not failed, failed=failed)
     (OUT/"fixtures.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf8")
     require(not failed, f"Incomplete compatibility checks: {failed}")
