@@ -25,7 +25,10 @@ impl Work {
         }
         body = body.child(self.pathbar(tab, width, cx));
         if tab.stale || tab.numbered() {
-            let message = if tab.stale {
+            let refreshing = self.refreshing_directory(tab);
+            let message = if refreshing {
+                "正在刷新目录…".to_owned()
+            } else if tab.stale {
                 "归档已变更，刷新后再操作".to_owned()
             } else {
                 navigation::numbered_notice(tab.data.listing.details.conflicts.len())
@@ -38,23 +41,32 @@ impl Work {
                     .h(px(36.))
                     .gap(px(8.))
                     .flex_none()
-                    .child(icon("info", 15., t.gold))
+                    .child(icon(
+                        "info",
+                        15.,
+                        if refreshing { t.accent } else { t.gold },
+                    ))
                     .child(self.ax.text(message.clone(), accesskit::Role::Label))
-                    .child(label(message, t.gold))
+                    .child(label(
+                        message,
+                        if refreshing { t.secondary } else { t.gold },
+                    ))
                     .child(space())
-                    .child(
-                        self.plain(
-                            cx,
-                            if tab.stale {
-                                Action::Refresh
-                            } else {
-                                Action::Properties
-                            },
-                            "",
-                            if tab.stale { "刷新" } else { "查看详情" },
+                    .when(!refreshing, |bar| {
+                        bar.child(
+                            self.plain(
+                                cx,
+                                if tab.stale {
+                                    Action::Refresh
+                                } else {
+                                    Action::Properties
+                                },
+                                "",
+                                if tab.stale { "刷新" } else { "查看详情" },
+                            )
+                            .h(px(28.)),
                         )
-                        .h(px(28.)),
-                    ),
+                    }),
             );
         }
         if b.is_empty() {

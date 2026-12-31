@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -83,7 +83,7 @@ jobs:
           $config = python -c "import sys; sys.path.insert(0,'scripts'); import native_gpui as g; g.prepare(); print(g.CONFIG)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_PROFILE_TEST_DEBUG = '0'
-          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
+          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::navigation::tab::tests::a_stale_refresh_never_matches_a_new_view_or_a_reopened_path app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |
@@ -405,7 +405,7 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: contains(fromJSON('["deep","desktop","rename","migration","files","formats","names","iso"]'), inputs.candidate_checks)
+        if: contains(fromJSON('["deep","desktop","rename","migration","files","formats","names","iso","refresh"]'), inputs.candidate_checks)
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
@@ -423,6 +423,14 @@ jobs:
             deep_root_limit = 'root_limit volume_family occupied'
             deep_tail = 'tail'
             deep_attention = 'search'
+          }
+          if ($env:GROUP -eq 'refresh') {
+            $plan = [ordered]@{
+              parent_refresh = 'comment rename_member'
+              updates = 'add update fresh scoped'
+              properties = 'changed_source changed_before_test changed_after_test'
+              focus = 'typing rename_draft fields'
+            }
           }
           if ($env:GROUP -eq 'iso') {
             $plan = [ordered]@{ formats = 'iso iso_cancel' }

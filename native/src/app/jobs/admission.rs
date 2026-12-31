@@ -228,6 +228,10 @@ impl Work {
         self.jobs.push(Job {
             origin,
             open_choice,
+            refreshing: match &intent {
+                Intent::Browse(opening) => opening.refresh,
+                _ => None,
+            },
             from_tool_search: false,
             recovery_source: self.recovery_source(&intent, &path),
             repack: matches!(intent, Intent::Repack),

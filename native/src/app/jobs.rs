@@ -86,6 +86,8 @@ pub(super) struct Job {
     // Spans both stages of a nested open. A second user request may
     // join an in-flight listing and claim its result before it arrives.
     open_choice: Option<navigation::Choice>,
+    // Bound to the tab and revision that this listing can actually replace.
+    refreshing: Option<(u64, u64)>,
     pub from_tool_search: bool,
     pub recovery_source: RecoverySource,
     pub repack: bool,
@@ -111,6 +113,18 @@ pub(super) struct Job {
     start: Instant,
     elapsed: Option<Duration>,
 }
+impl Work {
+    pub(super) fn refreshing_directory(&self, tab: &Tab) -> bool {
+        tab.stale
+            && self.jobs.iter().rev().any(|job| {
+                job.running()
+                    && job
+                        .refreshing
+                        .is_some_and(|(id, epoch)| tab.matches_listing(id, epoch, &job.path))
+            })
+    }
+}
+
 impl Job {
     pub fn running(&self) -> bool {
         self.control.is_some()
