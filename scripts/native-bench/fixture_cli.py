@@ -84,13 +84,17 @@ def generated(path, work, row):
         source.write_bytes(payload)
         if path.suffix == ".cab":
             tool = Path(os.environ["SystemRoot"]) / "System32/makecab.exe"
-            args = [source.name, path]
+            args = [source.name, path.name]
         else:
             tool = Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe"
             args = ["a", "-twim", path, source.name]
         row["writer"] = [tool.name, sha(tool)]
         subprocess.run([tool, *args], cwd=work, check=True, capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        if path.suffix == ".cab":
+            # makecab takes its output using the system ANSI code page.
+            # Put the finished CAB in a Unicode directory only after writing it.
+            (work / path.name).rename(path)
         require(source.read_bytes() == payload, "Writer changed input")
     elif path.suffix == ".asar":
         expected["章节/详情.txt"] = b"nested"
@@ -160,8 +164,8 @@ def trial(exe, folder, name, work, row):
         full = work / "全部"
         invoke("extract", full)
         files = inventory(full)
+        row.update(outputs=files, listing=listing)
         require({k: v[0] for k, v in files.items()} == listing, "Size or name mismatch")
-        row.update(outputs=files)
         if folder == "generated":
             require(files == row["reference"], "Generated fixture names or bytes differ")
         reference = None
