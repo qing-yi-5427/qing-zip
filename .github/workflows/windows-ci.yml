@@ -78,6 +78,8 @@ jobs:
         shell: pwsh
         run: |
           $cases = @(
+            'cli_setup_validates_paths_and_content_before_reading'
+            'cli_json_rejects_oversize_before_dispatching_valid_prefix'
             'cli_smart_and_selected_extraction_are_real'
             'cli_smart_extraction_reports_the_retained_top_level_directory'
             'cli_auto_rename_reserves_actual_extraction_paths'

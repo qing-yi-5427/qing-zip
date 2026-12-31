@@ -30,7 +30,7 @@ USAGE:
   qzip vault-list | vault-put <id> --label <label> --password-stdin | vault-delete <id>
   qzip shell-enable|shell-disable <qing-zip.exe>
   qzip capabilities
-  qzip json [request.json]                  (otherwise read JSON from stdin)
+  qzip json [request.json]                  (otherwise read JSON from stdin, up to 16 MiB)
 
 Options: --method NAME, --encryption NAME, --dictionary-bytes N,
   --solid / --no-solid, --header-encryption / --no-header-encryption,
@@ -44,9 +44,16 @@ Options: --method NAME, --encryption NAME, --dictionary-bytes N,
 pub fn run_cli() -> u8 {
     #[cfg(feature = "output-phase-profile")]
     let _output_report = qzip_core::output_profile::Report;
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("error: command arguments must be valid Unicode");
+        return 1;
+    };
     #[cfg(nana_selected_worker)]
-    if std::env::args().nth(1).as_deref() == Some("--full-archive-worker") {
+    if args.first().map(String::as_str) == Some("--full-archive-worker") {
         return qzip_core::engine::selected_worker::run_full_child();
     }
     #[cfg(nana_selected_worker)]
@@ -83,14 +90,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "setup" => {
             let policy = qzip_core::machine_policy::scope();
             if policy.restricted() { return Err("Setup-package inspection uses an independent parser and is unavailable under NanaZip machine format policy".into()); }
-            let rest = &args[1..];
-            match rest.first().map(|s| s.as_str()) {
-                Some("info") => cmd_setup_info(&rest[1..]),
-                Some("list") => cmd_setup_list(&rest[1..]),
-                Some("extract") => cmd_setup_extract(&rest[1..]),
-                Some("plan") => cmd_setup_plan(&rest[1..]),
-                _ => Err(format!("unknown setup subcommand\n{USAGE}")),
-            }
+            cmd_setup(&args[1..])
         }
         "list" | "extract" | "create" | "test" | "add" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "checksum" | "checksum-algorithms" | "capabilities" | "vault-list" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => cmd_operation(args),
         "json" => cmd_json(&args[1..]),
@@ -102,8 +102,55 @@ fn read_file(path: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-fn cmd_setup_info(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("setup info needs <setup.exe>")?;
+#[derive(Clone, Copy, PartialEq)]
+enum SetupContent {
+    Payload,
+    Ui,
+    All,
+}
+
+fn cmd_setup(args: &[String]) -> Result<(), String> {
+    let command = args.first().map(String::as_str).unwrap_or_default();
+    let count = match command {
+        "extract" => 2,
+        "info" | "list" | "plan" => 1,
+        _ => return Err(format!("unknown setup subcommand\n{USAGE}")),
+    };
+    let mut literal = false;
+    let mut paths = Vec::with_capacity(count);
+    let mut content = SetupContent::Payload;
+    for arg in &args[1..] {
+        if !literal && arg == "--" {
+            literal = true;
+        } else if !literal && arg.starts_with("--") {
+            let requested = match (command, arg.as_str()) {
+                ("extract" | "list", "--ui") => SetupContent::Ui,
+                ("extract", "--all") => SetupContent::All,
+                _ => return Err(format!("setup {command}: unsupported option {arg}")),
+            };
+            if content != SetupContent::Payload {
+                return Err(format!("setup {command}: specify only one content option"));
+            }
+            content = requested;
+        } else if arg.is_empty() {
+            return Err(format!("setup {command}: empty path"));
+        } else {
+            paths.push(arg.as_str());
+        }
+    }
+    if paths.len() != count {
+        return Err(format!("setup {command}: expected {count} path argument(s)"));
+    }
+    match command {
+        "info" => cmd_setup_info(paths[0]),
+        "list" => cmd_setup_list(paths[0], content == SetupContent::Ui),
+        "extract" => cmd_setup_extract(paths[0], paths[1], content),
+        "plan" => cmd_setup_plan(paths[0]),
+        _ => unreachable!(),
+    }
+}
+
+fn cmd_setup_info(path: &str) -> Result<(), String> {
     let data = read_file(path)?;
     let pkg = setup::open(&data)?;
 
@@ -153,12 +200,7 @@ fn cmd_setup_info(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_setup_list(args: &[String]) -> Result<(), String> {
-    let path = args
-        .iter()
-        .find(|a| !a.starts_with("--"))
-        .ok_or("setup list needs <setup.exe>")?;
-    let ui = args.iter().any(|a| a == "--ui");
+fn cmd_setup_list(path: &str, ui: bool) -> Result<(), String> {
     let data = read_file(path)?;
     let pkg = setup::open(&data)?;
     if ui {
@@ -179,29 +221,21 @@ fn cmd_setup_list(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_setup_extract(args: &[String]) -> Result<(), String> {
-    let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    let (path, dest) = match pos.as_slice() {
-        [p, d] => (*p, *d),
-        _ => return Err("setup extract needs <setup.exe> <dest>".into()),
-    };
-    let ui_only = args.iter().any(|a| a == "--ui");
-    let all = args.iter().any(|a| a == "--all");
+fn cmd_setup_extract(path: &str, dest: &str, content: SetupContent) -> Result<(), String> {
     let data = read_file(path)?;
     let pkg = setup::open(&data)?;
     let mut n = 0;
-    if ui_only || all {
+    if content != SetupContent::Payload {
         n += setup::extract_ui(&pkg, &format!("{dest}/ui"))?;
     }
-    if !ui_only || all {
+    if content != SetupContent::Ui {
         n += setup::extract_payload(&pkg, &format!("{dest}/payload"))?;
     }
     println!("extracted {n} files under {dest}");
     Ok(())
 }
 
-fn cmd_setup_plan(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("setup plan needs <setup.exe>")?;
+fn cmd_setup_plan(path: &str) -> Result<(), String> {
     let data = read_file(path)?;
     let pkg = setup::open(&data)?;
     for e in &pkg.ui_entries {
@@ -253,7 +287,18 @@ fn cmd_json(args: &[String]) -> Result<(), String> {
         return Err("json accepts at most one request file".into());
     }
     let text = if let Some(path) = args.first() { fs::read_to_string(path).map_err(|e|e.to_string())? }
-        else { let mut s=String::new(); std::io::stdin().take(16*1024*1024).read_to_string(&mut s).map_err(|e|e.to_string())?; s };
+        else {
+            // A complete request followed by padding can fit exactly in the prefix.
+            // Never dispatch it without checking for more input.
+            const LIMIT: usize = 16 * 1024 * 1024;
+            let mut bytes = Vec::new();
+            std::io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            if bytes.len() > LIMIT {
+                return Err("JSON stdin exceeds 16 MiB".into());
+            }
+            String::from_utf8(bytes).map_err(|_| "JSON stdin must be UTF-8")?
+        };
     let request = serde_json::from_str(&text).map_err(|e|format!("invalid request: {e}"))?;
     print_operation(request)
 }

@@ -65,6 +65,61 @@ fn cli_recovery_finds_only_valid_encrypted_passwords() {
 }
 
 #[test]
+fn cli_setup_validates_paths_and_content_before_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let check = |args: &[&str], message: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_qzip"))
+            .current_dir(dir.path())
+            .env("LOCALAPPDATA", dir.path().join("profile"))
+            .arg("setup")
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert!(output.stdout.is_empty());
+    };
+    for command in ["info", "plan", "list"] {
+        check(&[command, "missing.exe", "extra"], "expected 1 path");
+        check(&[command, "--all", "missing.exe"], "unsupported option");
+    }
+    check(&["extract", "missing.exe", "out", "--uI"], "unsupported option");
+    check(&["extract", "missing.exe", "out", "--ui", "--all"], "only one content");
+    check(&["extract", "--all", "--all", "missing.exe", "out"], "only one content");
+    check(&["extract", "missing.exe", ""], "empty path");
+    check(&["extract", "missing.exe", "My", "Files"], "expected 2 path");
+    // Valid combinations must reach the file reader, including literal flag-like names.
+    check(&["list", "--ui", "--", "--all"], "error: --all:");
+    check(&["extract", "--ui", "--", "--test.exe", "My Files"], "error: --test.exe:");
+    check(&["extract", "missing.exe", "out", "--all"], "error: missing.exe:");
+    assert!(!dir.path().join("out").exists());
+    assert!(!dir.path().join("My").exists());
+}
+
+#[test]
+fn cli_json_rejects_oversize_before_dispatching_valid_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input.txt");
+    let archive = dir.path().join("out.zip");
+    fs::write(&input, b"original").unwrap();
+    let mut request = serde_json::to_vec(&json!({
+        "operation":"create", "path":archive, "inputs":[input]
+    })).unwrap();
+    request.resize(16 * 1024 * 1024, b' ');
+    request.push(b'!');
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qzip"))
+        .arg("json").current_dir(dir.path()).env("LOCALAPPDATA", dir.path().join("profile"))
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(&request).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exceeds 16 MiB"));
+    assert!(!archive.exists());
+    assert_eq!(fs::read(input).unwrap(), b"original");
+}
+
+#[test]
 fn cli_smart_and_selected_extraction_are_real() {
     let t=tempfile::tempdir().unwrap(); let p=t.path(); let a=p.join("a.txt"); let b=p.join("b.txt");
     fs::write(&a,b"a").unwrap(); fs::write(&b,b"b").unwrap(); let archive=p.join("bundle.zip");
