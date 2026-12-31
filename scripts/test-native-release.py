@@ -101,7 +101,7 @@ class Configuration(unittest.TestCase):
 
     def test_packaged_build_remaps_paths_and_keeps_reviewed_flags(self):
         home = ROOT / "本地 缓存"
-        with patch.dict(os.environ, {"CARGO_HOME": str(home)}):
+        with patch.object(os, "environ", {**os.environ, "CARGO_HOME": str(home)}):
             env = distribution_env()
             flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
             expected = check_hardening()
@@ -109,7 +109,7 @@ class Configuration(unittest.TestCase):
             self.assertIn("--cfg=qing_packaged", flags)
             self.assertLess(flags.index(f"--remap-path-prefix={ROOT}=/qing-zip"),
                             flags.index(f"--remap-path-prefix={home}=/cargo"))
-            with patch.dict(os.environ, {"CARGO_ENCODED_RUSTFLAGS": "override"}):
+            with patch.object(os, "environ", {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "override"}):
                 with self.assertRaisesRegex(ValueError, "override"):
                     distribution_env()
 
