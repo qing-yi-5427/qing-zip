@@ -119,6 +119,36 @@ fn cli_json_rejects_oversize_before_dispatching_valid_prefix() {
     assert_eq!(fs::read(input).unwrap(), b"original");
 }
 
+#[cfg(windows)]
+#[test]
+fn cli_skip_directory_only_move_reports_untouched_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = root.join("source");
+    let dest = root.join("dest");
+    let existing = dest.join("source");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&existing).unwrap();
+    fs::write(existing.join("original.txt"), b"keep").unwrap();
+    for nested in [false, true] {
+        if nested {
+            fs::create_dir(source.join("empty")).unwrap();
+        }
+        let result = call(root, json!({
+            "operation":"fs-move", "inputs":[source], "dest":dest,
+            "options":{"overwrite":"skip"}
+        })).unwrap();
+        assert_eq!(result["skipped"], 1);
+        assert_eq!(result["moved"], 0);
+        assert_eq!(result["copied"], 0);
+        assert_eq!(result["copied_directories"], 0);
+        assert!(source.is_dir());
+        assert_eq!(source.join("empty").is_dir(), nested);
+        assert!(!existing.join("empty").exists());
+        assert_eq!(fs::read(existing.join("original.txt")).unwrap(), b"keep");
+    }
+}
+
 #[test]
 fn cli_smart_and_selected_extraction_are_real() {
     let t=tempfile::tempdir().unwrap(); let p=t.path(); let a=p.join("a.txt"); let b=p.join("b.txt");

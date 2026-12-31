@@ -897,10 +897,13 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                         guards.check(p)
                     })?
                 else {
+                    // Count skipped files as before, but a directory-only tree
+                    // must still report that the selected root was skipped.
                     result.skipped += nodes
                         .iter()
                         .filter(|n| n.path.starts_with(path) && !n.directory)
-                        .count();
+                        .count()
+                        .max(1);
                     nodes.retain(|n| !n.path.starts_with(path));
                     continue;
                 };
