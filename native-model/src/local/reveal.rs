@@ -28,25 +28,63 @@ impl LocalBrowser {
         current: impl Fn() -> bool,
         load: impl FnOnce(&mut Self) -> Result<bool, String>,
     ) -> Result<(), &'static str> {
+        self.reveal_batch_with(std::slice::from_ref(item), current, load)
+    }
+
+    pub fn reveal_outputs_while(
+        &mut self,
+        items: &[LocalEntry],
+        current: impl Fn() -> bool,
+    ) -> Result<(), &'static str> {
+        self.reveal_batch_with(items, current, Self::load_more)
+    }
+
+    pub(super) fn reveal_batch_with(
+        &mut self,
+        items: &[LocalEntry],
+        current: impl Fn() -> bool,
+        load: impl FnOnce(&mut Self) -> Result<bool, String>,
+    ) -> Result<(), &'static str> {
         if !current() {
             return Err(STOPPED);
         }
         if self.failed()
             || self.path().is_empty()
-            || item.linked
-            || item.revision.is_empty()
-            || Path::new(&item.path).parent() != Some(Path::new(self.path()))
+            || items.is_empty()
+            || items.len() > qzip_core::engine::file_workspace::MAX_LOCATE_FILES
         {
             return Err(CHANGED);
         }
+        let mut expected = std::collections::HashMap::with_capacity(items.len());
+        for item in items {
+            if item.linked
+                || item.revision.is_empty()
+                || Path::new(&item.path).parent() != Some(Path::new(self.path()))
+                || expected.insert(item.path.as_str(), item).is_some()
+            {
+                return Err(CHANGED);
+            }
+        }
         let matches_receipt = |view: &Self| {
-            view.loaded_rows().find(|r| r.path == item.path).map(|r| {
-                !r.linked
-                    && r.name == item.name
-                    && r.is_dir == item.is_dir
-                    && r.size == item.size
-                    && r.revision == item.revision
-            })
+            let mut matched = 0;
+            for row in view.loaded_rows() {
+                let Some(item) = expected.get(row.path.as_str()) else {
+                    continue;
+                };
+                if row.linked
+                    || row.name != item.name
+                    || row.is_dir != item.is_dir
+                    || row.size != item.size
+                    || row.revision != item.revision
+                {
+                    return Some(false);
+                }
+                matched += 1;
+                if matched == items.len() {
+                    return Some(true);
+                }
+            }
+            None
         };
         let mut next = self.clone();
         let mut found = matches_receipt(self);
@@ -63,8 +101,22 @@ impl LocalBrowser {
         match found {
             Some(true) => {
                 next.search("", Scope::Folder);
-                let index = next.position(&item.path).ok_or(CHANGED)?;
-                next.select(index, false, false);
+                let indices: Vec<_> = next
+                    .ids()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, &id)| {
+                        let path = next.source.contents.get(id).path.as_str();
+                        expected.contains_key(path).then_some(index)
+                    })
+                    .take(items.len())
+                    .collect();
+                if indices.len() != items.len() || !current() {
+                    return Err(CHANGED);
+                }
+                for (i, &index) in indices.iter().rev().enumerate() {
+                    next.select(index, i != 0, false);
+                }
                 *self = next;
                 Ok(())
             }

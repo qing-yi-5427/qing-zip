@@ -22,7 +22,7 @@ pub(super) use review::PublishProof;
 #[path = "file_workspace_streams.rs"]
 mod stream_inventory;
 pub use stream_inventory::{list_streams, StreamInventory,StreamInfo,export_streams,StreamExportItem,StreamExportReport};
-pub use stamp::{directory_stamp, inspect_publication, DirectoryStamp, MANUAL_REFRESH_ONLY};
+pub use stamp::{directory_stamp, inspect_publications, DirectoryStamp, MANUAL_REFRESH_ONLY};
 use sha2::{Digest, Sha256};
 #[path = "file_workspace_preserved.rs"]
 mod preserved;
@@ -725,8 +725,19 @@ struct PublishedCopy {
     created_directory: bool,
     unmerged_target_digest: Option<[u8;32]>,
 }
+/// Optional UI hints only. Keep both the number of open handles and the
+/// serialized result bounded, independently of the size of the transfer.
+pub const MAX_LOCATE_FILES: usize = 32;
+#[derive(Debug, Serialize)]
+pub struct PublishedFile {
+    path: String,
+    revision: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Transfer {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub published_files: Vec<PublishedFile>,
     /// Final path from the verified publication, including conflict renames.
     /// Do not infer a path for partial, multi-item or internal staging work.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -901,6 +912,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
     let mut result = Transfer {
         published_file: None,
         published_revision: None,
+        published_files: Vec::new(),
         copied: 0,
         copied_directories: 0,
         moved: 0,
@@ -1398,6 +1410,20 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 }
             }
         }
+    } else if capture.is_none() && ledger.is_none() && protection.is_none()
+        && (2..=MAX_LOCATE_FILES).contains(&nodes.len())
+        && result.copied == nodes.len() && result.skipped == 0
+        && copies.len() == nodes.len() && published.len() == nodes.len()
+        && nodes.iter().all(|node| !node.directory)
+    {
+        let mut budget = 16_384usize;
+        result.published_files = copies.iter().zip(&published).map(|(copy, pin)| {
+            let path = copy.path.to_str()?;
+            budget = budget.checked_sub(path.len())?;
+            if directory_identity(pin).ok()? != copy.target_id { return None; }
+            let (_, revision) = stamp::publication(&copy.path)?;
+            Some(PublishedFile { path: path.to_owned(), revision })
+        }).collect::<Option<Vec<_>>>().unwrap_or_default();
     }
     Ok(result)
 }

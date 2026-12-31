@@ -21,14 +21,18 @@ pub(super) fn publication(path: &Path) -> Option<(fs::Metadata, String)> {
 
 /// Read-only, on the navigation worker. Keep the name pinned through row
 /// matching, but never keep the file open between user gestures.
-pub fn inspect_publication<T>(
-    path: &Path,
-    expected: &str,
-    inspect: impl FnOnce(u64, String) -> T,
+pub fn inspect_publications<T>(
+    files: &[(&Path, &str)],
+    inspect: impl FnOnce(Vec<Option<(u64, String)>>) -> T,
 ) -> Option<T> {
-    let _pin = crate::engine_stream::pin(path).ok()?;
-    let (metadata, actual) = publication(path)?;
-    (actual == expected).then(|| inspect(metadata.len(), entry_revision(&metadata)))
+    if files.is_empty() || files.len() > MAX_LOCATE_FILES { return None; }
+    let mut pins = Vec::with_capacity(files.len());
+    let rows = files.iter().map(|&(path, expected)| {
+        pins.push(crate::engine_stream::pin(path).ok()?);
+        let (metadata, actual) = publication(path)?;
+        (actual == expected).then(|| (metadata.len(), entry_revision(&metadata)))
+    }).collect();
+    Some(inspect(rows))
 }
 
 pub fn directory_stamp(path:&str,names:&[String])->Result<DirectoryStamp,String>{

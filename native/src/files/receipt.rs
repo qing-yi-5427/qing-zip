@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn output_locator_requires_a_single_verified_copy_to_the_opposite_pane() {
+    fn output_locator_requires_a_verified_copy_to_the_opposite_pane() {
         let mut request = Intent::Transfer {
             source: 1,
             description: String::new(),
@@ -395,6 +395,14 @@ mod tests {
             let mut changed = receipt.clone();
             changed[key] = json!(2);
             assert!(super::Published::confirmed(&request, "复制文件", &changed).is_none());
+        }
+        let mut batch = json!({"copied":2,"copied_directories":0,"moved":0,"skipped":0,
+            "published_files":[{"path":r"D:\目标\a.txt","revision":"a".repeat(64)},
+                               {"path":r"D:\目标\b.txt","revision":"b".repeat(64)}]});
+        assert!(super::Published::confirmed(&request, "复制文件", &batch).is_some());
+        for path in [r"D:\目标\a.txt", r"D:\其他\b.txt", "b.txt"] {
+            batch["published_files"][1]["path"] = json!(path);
+            assert!(super::Published::confirmed(&request, "复制文件", &batch).is_none());
         }
         if let Intent::Transfer { moving, .. } = &mut request {
             *moving = true;

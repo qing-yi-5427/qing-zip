@@ -376,7 +376,56 @@ def measure_transfer(gui, folder, name):
     gui.snap("03-complete")
 
 
-def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, progress=False):
+def locate_batch(gui, folder, before):
+    gui.click(*gui.access.point("停止并提示", Access.BUTTON))
+    gui.click(*gui.access.point("保留两份", Access.MENU))
+    gui.access.find("保留两份", Access.BUTTON)
+    gui.click(*gui.access.point("左侧全选"))
+    gui.access.find("左侧取消选择")
+    drag(gui, "左侧", "其他.txt")
+    gui.access.find("共 2 项，同名时保留两份")
+    gui.click(*gui.access.point("确认复制", Access.BUTTON))
+    gui.access.find("已解压 2 个文件。", timeout=15)
+    gui.access.find("定位结果", Access.BUTTON)
+    actual = inventory(folder)
+    added = set(actual) - set(before)
+    require(len(added) == 2 and "其他.txt" in added and
+            all(actual.get(k) == v for k, v in before.items()), "Unexpected copy results")
+    renamed = folder / (added - {"其他.txt"}).pop()
+    require(renamed.read_bytes() == b"index" and (folder/"其他.txt").read_bytes() == b"keep",
+            "Incorrect outputs")
+    gui.click(*gui.access.point("右侧 搜索  Ctrl+F", Access.BUTTON))
+    gui.input.text("新增")
+    gui.access.find("右侧，1 项，已选 0 项")
+    gui.key(wc.VK_RETURN)
+    gui.snap("01-filter")
+    gui.click(*gui.access.point("定位结果", Access.BUTTON))
+    gui.access.find("右侧，5 项，已选 2 项")
+    gui.snap("02-selected")
+    # An unrelated selection must survive failed revalidation of either member.
+    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    stamp = renamed.stat().st_mtime_ns
+    prior = folder/"保留副本.txt"
+    renamed.rename(prior)
+    with renamed.open("xb") as file:
+        file.write(b"other")
+    os.utime(renamed, ns=(renamed.stat().st_atime_ns, stamp))
+    require(renamed.stat().st_mtime_ns == stamp, "Bad replacement timestamp")
+    changed = inventory(folder)
+    gui.click(*gui.access.point("定位结果", Access.BUTTON))
+    gui.access.find("右侧 结果文件已更改或无法确认，未定位。请核对目标文件夹。")
+    gui.access.find("右侧，6 项，已选 1 项")
+    require(any(i.name == "右侧 新增.txt 8 B" and i.focus for i in gui.access.snapshot()),
+            "Partial location discarded the independent selection")
+    gui.snap("03-invalid")
+    require(inventory(folder) == changed and prior.read_bytes() == b"index",
+            "Invalid location changed data")
+    gui.info.update(batch_located=True, renamed=renamed.name, stale_batch_refused=True)
+    return changed
+
+
+def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, progress=False,
+        batch=False):
     with temporary_data() as root:
         folder = root / "双栏"
         folder.mkdir()
@@ -401,7 +450,7 @@ def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, pr
             with zipfile.ZipFile(path, "x") as z:
                 z.writestr("其他.txt", b"keep")
                 z.writestr("索引.txt", b"index")
-        if keep_both:
+        if keep_both or batch:
             (folder/"索引.txt").write_bytes(b"existing")
             prior = inventory(folder)
         if archive_pair:
@@ -419,6 +468,8 @@ def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, pr
                     measure_transfer(gui, folder, member)
                 elif interrupt:
                     written = interrupt_export(gui, folder, path, data)
+                elif batch:
+                    published = locate_batch(gui, folder, prior)
                 elif keep_both:
                     published = copy_conflict(gui, folder, prior)
                 elif archive_pair:
@@ -440,7 +491,7 @@ def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, pr
             require(actual == expected.hexdigest(), "Published bytes differ")
             info.update(verified_sha256=actual, source_unchanged=True)
             return
-        if keep_both:
+        if keep_both or batch:
             require(inventory(folder) == published, "Output changed after closing")
             return
         if interrupt:
@@ -473,6 +524,7 @@ if __name__ == "__main__":
     cases.add_argument("--keep-both", action="store_true")
     cases.add_argument("--interrupt", action="store_true")
     cases.add_argument("--progress", action="store_true")
+    parser.add_argument("--batch", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -480,7 +532,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report, args.pair, args.interrupt, args.keep_both, args.progress)
+        run(exe, args.out, report, args.pair, args.interrupt, args.keep_both, args.progress, args.batch)
         report["complete"] = True
     finally:
         (args.out / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")

@@ -158,6 +158,22 @@ fn no_read(_: &mut LocalBrowser) -> Result<bool, String> {
 }
 
 #[test]
+fn reveal_batch_is_atomic_across_pages_and_preserves_a_filtered_selection_on_error() {
+    let mut view = paged(3);
+    let mut bad = receipt("a.txt");
+    bad.revision.push('0');
+    for items in [[bad, receipt("b.txt")], [receipt("a.txt"), receipt("a.txt")]] {
+        assert!(view.reveal_batch_with(&items, || true, no_read).is_err());
+        assert_eq!(view.query(), "b.txt");
+        assert_eq!(view.selected_paths(), [r"X:\virtual\b.txt"]);
+    }
+    let batch = [receipt("c.txt"), receipt("a.txt")];
+    view.reveal_batch_with(&batch, || true, |v| append(v, "c.txt")).unwrap();
+    assert_eq!(view.selected_paths(), [r"X:\virtual\a.txt", r"X:\virtual\c.txt"]);
+    assert_eq!(view.cursor(), Some(0));
+}
+
+#[test]
 fn reveal_requires_the_complete_receipt_even_for_a_hidden_loaded_row() {
     let mut view = paged(3);
     for field in 0..6 {

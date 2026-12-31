@@ -40,6 +40,8 @@ if ($Group -eq 'localcopy') {
     }
   }
   if ($failures) { throw "Folder checks failed $failures" }
+  python scripts/native-bench/files_drag.py --candidate $exe --batch --out evidence/compatibility/multiple-copy
+  if ($LASTEXITCODE) { throw 'Batch location failed' }
   return
 }
 if ($Group -eq 'threads') {
