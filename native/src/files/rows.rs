@@ -161,6 +161,11 @@ impl Files {
                     .child(div().text_size(px(12.)).text_color(t.muted).child(text)),
             );
         }
+        let list = if interactive {
+            self.drop_list(list, i, cx)
+        } else {
+            list
+        };
         panel
             .child(content.child(list))
             .child(self.pane_status(i, cx))
@@ -430,6 +435,9 @@ impl Files {
                     selected,
                     keyboard && cursor,
                 ));
+            }
+            if interactive && !item.linked {
+                cell = self.drag_row(cell, i, n, cx);
             }
             cell = cell.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();

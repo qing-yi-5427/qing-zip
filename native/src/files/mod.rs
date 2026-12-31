@@ -2,6 +2,7 @@
 //! Neither GPUI lists nor background probes create filesystem operations.
 mod commands;
 mod dialogs;
+mod drag;
 mod header;
 mod keyboard;
 mod links;

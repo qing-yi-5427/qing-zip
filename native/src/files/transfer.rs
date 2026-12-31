@@ -44,7 +44,7 @@ impl Files {
             .to_owned()
     }
 
-    fn proposal(&self, moving: bool) -> Result<Box<Proposal>, String> {
+    pub(super) fn proposal(&self, moving: bool) -> Result<Box<Proposal>, String> {
         let i = self.active;
         let source = self.panes[i].ready()?.clone();
         let target = self.panes[1 - i].ready()?.clone();
@@ -79,7 +79,12 @@ impl Files {
         }))
     }
 
-    fn current_transfer(&self, index: usize, epochs: [u64; 2], policy: &str) -> Result<(), String> {
+    pub(super) fn current_transfer(
+        &self,
+        index: usize,
+        epochs: [u64; 2],
+        policy: &str,
+    ) -> Result<(), String> {
         for (pane, epoch) in self.panes.iter().zip(epochs) {
             pane.ready()?;
             if !pane.matches(epoch) || self.active != index || self.overwrite != policy {
@@ -96,7 +101,7 @@ impl Files {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut plan = if confirmed {
+        let plan = if confirmed {
             let Some(Sheet::Confirm(plan)) = self.form.as_ref().map(|f| &f.sheet) else {
                 return;
             };
@@ -113,6 +118,17 @@ impl Files {
                 Err(e) => return self.error(e, cx),
             }
         };
+        self.prepare_transfer(plan, confirmed, w, cx);
+    }
+
+    pub(super) fn prepare_transfer(
+        &mut self,
+        mut plan: Box<Proposal>,
+        confirmed: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let moving = plan.moving;
         let (i, epochs, action, policy) = (plan.index, plan.epochs, plan.action, plan.policy);
         let inspect = !confirmed && policy == "overwrite" && plan.target.local().is_some();
         if !confirmed && !inspect && (moving || policy == "overwrite") {

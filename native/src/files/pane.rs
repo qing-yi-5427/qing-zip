@@ -137,6 +137,13 @@ impl Place {
     pub fn selected_count(&self) -> usize {
         both!(self,b=>b.selection_len())
     }
+    pub fn single_selection_name(&self) -> Option<&str> {
+        if self.selected_count() != 1 {
+            return None;
+        }
+        let i = both!(self,b=>b.selected_indices().next())?;
+        self.item(i).map(|item| item.name)
+    }
     pub fn cursor(&self) -> Option<usize> {
         both!(self,b=>b.cursor())
     }

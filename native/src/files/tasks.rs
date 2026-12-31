@@ -304,6 +304,7 @@ impl Files {
                 }
                 // A failed/cancelled transfer may already have published part
                 // of its output. Refresh targets and both views of one archive.
+                let archive_folder = edited.as_deref().map(parent);
                 for i in 0..2 {
                     let same_archive = self.panes[i]
                         .location
@@ -311,7 +312,18 @@ impl Files {
                         .and_then(Place::archive)
                         .zip(edited.as_ref())
                         .is_some_and(|(a, path)| workspace::same_directory(&a.path, path));
-                    if i != source || moving || same_archive {
+                    // Adding a file to a ZIP in the same directory rewrites
+                    // a row in the source pane too. Refresh it immediately,
+                    // even with external change tracking disabled.
+                    let contains_archive = self.panes[i]
+                        .location
+                        .as_ref()
+                        .and_then(Place::local)
+                        .zip(archive_folder.as_deref())
+                        .is_some_and(|(b, dir)| {
+                            !dir.is_empty() && workspace::same_directory(b.path(), dir)
+                        });
+                    if i != source || moving || same_archive || contains_archive {
                         self.refresh(i, w, cx);
                     }
                 }

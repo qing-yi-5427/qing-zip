@@ -34,6 +34,14 @@ pub(super) fn page_rows(handle: &UniformListScrollHandle, row_height: f32) -> us
 impl Files {
     pub(super) fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
+        if cx.has_active_drag() {
+            if key == "escape" {
+                cx.stop_active_drag(w);
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         let m = event.keystroke.modifiers;
         if self.menu.is_some() {
             if !event.is_held || motion(key).is_some() {

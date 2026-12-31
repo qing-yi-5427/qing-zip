@@ -260,6 +260,9 @@ impl Files {
                         "共 {count} 项，同名时{}",
                         conflict_label(plan.policy)
                     )));
+                if let Some(name) = plan.source.single_selection_name() {
+                    body = body.child(self.description(&format!("项目  {name}")));
+                }
                 if plan.moving {
                     body = body.child(
                         self.description("移动会移除已成功迁移的来源项目，请确认目标位置。"),
@@ -294,10 +297,11 @@ impl Files {
                     body,
                     if plan.moving {
                         "确认移动"
-                    } else if plan
-                        .reviewed
-                        .as_ref()
-                        .is_some_and(|r| r.replacements() == 0)
+                    } else if !overwrite
+                        || plan
+                            .reviewed
+                            .as_ref()
+                            .is_some_and(|r| r.replacements() == 0)
                     {
                         "确认复制"
                     } else {
