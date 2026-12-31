@@ -118,7 +118,10 @@ elseif ($Group -eq 'names') {
   }
 }
 elseif ($Group -eq 'rename') {
-  $plan = [ordered]@{ focus = 'typing rename_draft fields' }
+  $plan = [ordered]@{
+    focus = 'typing rename_draft fields deep_names'
+    compact_errors = 'light dark'
+  }
 }
 elseif ($Group -eq 'files') {
   python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/copy-progress --progress

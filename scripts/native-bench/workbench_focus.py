@@ -211,6 +211,55 @@ def rename_draft(exe, root, out, result):
     result.update(original_unchanged_on_error=True, corrected_with_backspace=True)
 
 
+def deep_names(exe, root, out, result):
+    """Only ZIP member names are long. No extraction or external file paths."""
+    from workbench_compact_sizes import resize
+    from creation_controls import seed
+    from itertools import accumulate
+
+    profile = root / "profile"
+    seed(profile, theme="dark", reduceMotion=True)
+    steps = list(accumulate(f"第{i}层-" + "项目交接资料" * 6 + "/" for i in range(1, 9)))
+    item = steps[-1] + "完整文件名-" + "内部说明" * 18 + "-终稿.txt"
+    require(len(item) > 360, "Short member path")
+    sample = root / "交接.zip"
+    original = archive({item: b"nested", "root.txt": b"root"})
+    sample.write_bytes(original)
+    with launch(exe, [sample], profile, out, result) as w:
+        w.wait_for("root.txt", Access.ENTRY)
+        width, height = resize(w, (720, 490))
+        for path in steps:
+            w.button(path, Access.ENTRY)
+            w.key(wc.VK_RETURN)
+        w.button(item, Access.ENTRY)
+        w.shot("01-interior")
+        w.key(wc.VK_F2)
+        label = "包内完整名称"
+        require(w.wait_for(label, Access.EDIT).focus, "Rename input not focused")
+        w.shot("02-draft")
+        w.input.text("temporary.txt ")
+        w.key(wc.VK_RETURN)
+        until(lambda: any("末尾有空格" in i.name for i in w.ax.snapshot()),
+              "Trailing-space diagnostic not shown")
+        w.shot("03-validation")
+        field = w.wait_for(label, Access.EDIT)
+        require(field.focus and 0 <= field.rect[0] < field.rect[2] <= width
+                and w.wait_for(CLOSE).rect[3] <= field.rect[1] < field.rect[3]
+                <= w.wait_for("取消").rect[1] <= height, "Focused input is clipped")
+        w.key(wc.VK_ESCAPE)
+        w.absent(CLOSE)
+        w.wait_for(item, Access.ENTRY)
+        for index, path in enumerate(reversed(steps)):
+            w.key(wc.VK_BACK)
+            w.wait_for(path, Access.ENTRY)
+            if index in (0, 4, 7):
+                w.shot(f"04-up-{index}")
+        w.wait_for("root.txt", Access.ENTRY)
+    require(sample.read_bytes() == original, "Cancelled rename changed the archive")
+    result.update(levels=len(steps), characters=len(item), size=[width, height],
+                  keyboard_return=True, cancelled_without_write=True)
+
+
 def scrolling(exe, root, out, result):
     """A keyboard user must be able to see every stop in a short dialog."""
     path, _, original = sample(root)
@@ -328,4 +377,4 @@ def confirmation(exe, root, out, result):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, rename_draft, confirmation, automation, scrolling)}))
+    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, rename_draft, deep_names, confirmation, automation, scrolling)}))
