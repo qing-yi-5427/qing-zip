@@ -15,7 +15,7 @@ import win32gui
 from host import private_app
 from workbench import Access, ROOT, TEXT, Window, archive, main, require, until
 from workbench_compact_sizes import resize
-from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof
+from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof, reach
 from workbench_vault import checked, protected, type_known
 
 
@@ -151,10 +151,20 @@ def exercise(case, exe, root, out, result):
             until(lambda: any(samples.rglob("plain.txt")) or
                   any("已变化" in i.name or "已更改" in i.name for i in w.ax.snapshot()),
                   "No terminal output or failure notice", timeout=50)
-            w.absent("密码")
-            w.shot("03-replaced")
             result["replacement_extracted"] = any(samples.rglob("plain.txt"))
             require(not result["replacement_extracted"], "Queued replacement was extracted")
+            result["revision_warning"] = any("压缩包已变化" in i.name for i in w.ax.snapshot())
+            require(result["revision_warning"], "Missing revision warning")
+            # A pending session can offer an empty password field for every
+            # failure reason. End it without retrying or capturing the editor.
+            result["session_pending"] = pending(w) == "继续深度解压"
+            if result["session_pending"]:
+                reach(w, "结束会话", Access.BUTTON)
+                w.wait_for("结束深度解压")
+                w.button("结束会话", Access.BUTTON)
+                w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
+            w.absent("密码")
+            w.shot("03-replaced")
             expected = {"private.txt": TEXT}
         elif case == "resume":
             resize_prompt(w, result)
