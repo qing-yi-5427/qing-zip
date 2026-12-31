@@ -56,14 +56,19 @@ fn failure_message(reason: String, intent: &Intent) -> String {
     {
         return format!("{NAME_CONFLICT}\n{reason}");
     }
-    // A path in the detailed receipt can itself contain “密码” or “password”.
-    // Do not obscure a cancellation or a published-but-unverified target.
-    if matches!(intent, Intent::Transfer { .. })
-        && !reason.starts_with("已取消")
-        && !reason.starts_with("已写入 ")
-        && (reason.contains("密码") || reason.to_ascii_lowercase().contains("password"))
-    {
-        return format!("请在对应压缩包的“密码与文件名编码”中核对密码，再重试。\n{reason}");
+    // Match the engine diagnostic before appending output paths or details.
+    // A file named “密码.txt” says nothing about encryption.
+    if matches!(intent, Intent::Transfer { .. }) {
+        let (archive, diagnostic) = if let Some(raw) = reason.strip_prefix("源压缩包：") {
+            ("源压缩包", raw)
+        } else if let Some(raw) = reason.strip_prefix("目标压缩包：") {
+            ("目标压缩包", raw)
+        } else {
+            ("对应压缩包", reason.as_str())
+        };
+        if qzip_core::engine_password::password_error(diagnostic) {
+            return format!("请在{archive}的“密码与文件名编码”中核对密码，再重试。\n{reason}");
+        }
     }
     reason
 }
@@ -318,6 +323,7 @@ pub(super) fn summarize(
             } else {
                 message.push_str(&error.message);
             }
+            let mut message = failure_message(message, intent);
             if let Some(retained) = error.progress.partial_output {
                 message.push('\n');
                 message.push_str(&crate::ui::messages::partial_output(&retained));
@@ -330,7 +336,7 @@ pub(super) fn summarize(
                     message.push_str(&details);
                 }
             }
-            Err(failure_message(message, intent))
+            Err(message)
         }
     }
 }
@@ -390,6 +396,38 @@ mod tests {
         }
         data["published_file"] = json!("relative.txt");
         assert_eq!(completion_message(&data, "复制文件").0, "已复制 1 个文件。");
+    }
+
+    #[test]
+    fn transfer_password_guidance_needs_a_diagnostic_and_names_the_right_archive() {
+        let intent = Intent::Transfer {
+            description: String::new(),
+            source: 0,
+            moving: false,
+            edited: None,
+        };
+        for reason in [
+            r"源压缩包：file changed: D:\wrong password.txt",
+            r"目标压缩包：access denied: D:\密码\文档.zip",
+            "无法写入\n待核对：password required",
+            "已取消操作。源压缩包：密码错误",
+        ] {
+            assert_eq!(failure_message(reason.into(), &intent), reason);
+        }
+        for (reason, prefix) in [
+            (
+                "源压缩包：incorrect password or damaged encrypted archive",
+                "请在源压缩包",
+            ),
+            (
+                "目标压缩包：archive engine failed (2): ERROR: Wrong password",
+                "请在目标压缩包",
+            ),
+            ("密码错误", "请在对应压缩包"),
+        ] {
+            let text = failure_message(reason.into(), &intent);
+            assert!(text.starts_with(prefix) && text.ends_with(reason));
+        }
     }
 
     #[test]
