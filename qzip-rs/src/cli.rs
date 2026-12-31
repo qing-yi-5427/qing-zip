@@ -249,6 +249,9 @@ fn cmd_setup_plan(args: &[String]) -> Result<(), String> {
 
 fn cmd_json(args: &[String]) -> Result<(), String> {
     use std::io::Read;
+    if args.len() > 1 {
+        return Err("json accepts at most one request file".into());
+    }
     let text = if let Some(path) = args.first() { fs::read_to_string(path).map_err(|e|e.to_string())? }
         else { let mut s=String::new(); std::io::stdin().take(16*1024*1024).read_to_string(&mut s).map_err(|e|e.to_string())?; s };
     let request = serde_json::from_str(&text).map_err(|e|format!("invalid request: {e}"))?;
@@ -307,6 +310,20 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
             }
         } else { pos.push(a.clone()); }
         i+=1;
+    }
+    // Reject surplus paths before dispatch. An unquoted destination such
+    // as "My Files" must not publish an extraction into "My".
+    let maximum = match r.operation.as_str() {
+        "capabilities" | "checksum-algorithms" | "vault-list" => 0,
+        "list" | "test" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => 1,
+        "extract" | "repair" | "repair-rar" | "salvage-zip" | "preview" => 2,
+        _ => usize::MAX,
+    };
+    if pos.len() > maximum {
+        return Err(format!(
+            "{}: too many positional arguments (expected {maximum}); quote paths containing spaces",
+            r.operation
+        ));
     }
     match r.operation.as_str() {
         "capabilities"|"checksum-algorithms"|"vault-list"=>{},
