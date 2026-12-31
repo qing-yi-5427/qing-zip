@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import time
 import zipfile
 
 import win32con as wc
@@ -22,9 +23,9 @@ from inputs import WindowInput
 from native_access import Access
 
 
-def fixture(folder):
+def fixture(folder, total):
     folder.mkdir()
-    for i in range(1002):
+    for i in range(total - 1):
         (folder / f"folder-{i:04d}").mkdir()
     archive = folder / "paging.zip"
     with zipfile.ZipFile(archive, "x") as payload:
@@ -69,43 +70,54 @@ def load_next(gui, label, capture):
 
 
 def exercise(gui, folder, expected):
-    first = "右侧，已加载 1000 / 1003 项，已选 0 项"
+    total = len(expected)
+    target = f"folder-{total - 2:04d}"
+    first = f"右侧，已加载 1000 / {total} 项，已选 0 项"
     status(gui, first)
     gui.key(wc.VK_TAB)
     click(gui, "右侧 目录树")
     gui.access.find("右侧 继续加载 工作区", Access.BUTTON, timeout=3)
-    load_next(gui, "继续加载子目录", "01-tree-menu")
+    for offset in range(1000, total - 1, 1000):
+        load_next(gui, "继续加载子目录", f"01-tree-menu-{offset}")
+        if offset + 1000 < total - 1:
+            gui.key(wc.VK_END)
+            check_focus(gui, f"右侧 folder-{offset + 999:04d}", gui.access.api.UIA_TreeItemControlTypeId)
+            gui.key(wc.VK_LEFT)
+            check_focus(gui, "右侧 工作区", gui.access.api.UIA_TreeItemControlTypeId)
     status(gui, first)
     until(gui.app, lambda: not any(i.name == "右侧 继续加载 工作区"
                                     for i in gui.access.snapshot()), "Tree continuation", timeout=4)
     gui.key(wc.VK_END)
-    check_focus(gui, "右侧 folder-1001", gui.access.api.UIA_TreeItemControlTypeId)
+    check_focus(gui, f"右侧 {target}", gui.access.api.UIA_TreeItemControlTypeId)
     gui.snap("02-tree-last")
     click(gui, "右侧 目录树")
     gui.key(wc.VK_HOME)
     gui.key(wc.VK_END)
     check_focus(gui, "右侧 folder-0999", Access.ENTRY)
-    status(gui, "右侧，已加载 1000 / 1003 项，已选 1 项")
+    status(gui, f"右侧，已加载 1000 / {total} 项，已选 1 项")
 
     click(gui, "右侧 搜索  Ctrl+F")
-    gui.input.text("folder-1001")
-    status(gui, "右侧，匹配 0 项，已加载 1000 / 1003，已选 0 项")
+    gui.input.text(target)
+    status(gui, f"右侧，匹配 0 项，已加载 1000 / {total}，已选 0 项")
     gui.snap("03-filter-incomplete")
     gui.key(wc.VK_RETURN)
-    load_next(gui, "继续加载", "04-list-menu")
+    for offset in range(1000, total, 1000):
+        load_next(gui, "继续加载", f"04-list-menu-{offset}")
+        if offset + 1000 < total:
+            status(gui, f"右侧，匹配 0 项，已加载 {offset + 1000} / {total}，已选 0 项")
     status(gui, "右侧，1 项，已选 0 项")
     gui.key(wc.VK_HOME)
-    check_focus(gui, "右侧 folder-1001", Access.ENTRY)
+    check_focus(gui, f"右侧 {target}", Access.ENTRY)
     status(gui, "右侧，1 项，已选 1 项")
     gui.snap("05-filter-loaded")
     gui.key(wc.VK_RETURN)
     status(gui, "右侧，0 项，已选 0 项")
     gui.key(wc.VK_BACK)
     status(gui, "右侧，1 项，已选 0 项")
-    check_focus(gui, "右侧 folder-1001", Access.ENTRY)
+    check_focus(gui, f"右侧 {target}", Access.ENTRY)
     gui.snap("06-local-return")
     gui.key(wc.VK_ESCAPE)
-    full = "右侧，1003 项，已选 0 项"
+    full = f"右侧，{total} 项，已选 0 项"
     status(gui, full)
     check_focus(gui, "右侧 folder-0999", Access.ENTRY)
     click(gui, "右侧 后退  Alt+←")
@@ -134,23 +146,60 @@ def exercise(gui, folder, expected):
     click(gui, "右侧 后退  Alt+←")
     status(gui, "右侧，0 项，已选 0 项")
     require(inventory(folder) == expected, "Browsing changed the original fixture")
-    extra = folder / "folder-1002"
+    extra = folder / f"folder-{total - 1:04d}"
     extra.mkdir()
     expected[extra.name] = (extra.stat().st_ino, None)
     gui.key(wc.VK_BACK)
-    status(gui, "右侧，已加载 1000 / 1004 项，已选 0 项")
+    status(gui, f"右侧，已加载 1000 / {total + 1} 项，已选 0 项")
     status(gui, "文件夹已更改，已从首页重新加载。")
     require(not any(e.role == Access.ENTRY and e.focus for e in gui.access.snapshot()),
             "A stale item gained focus")
     gui.snap("10-changed-folder")
+    check_watch(gui, folder, expected)
+
+
+def check_watch(gui, folder, expected):
+    """Post activation notices only. Never take foreground from the user."""
+    gui.info["activation_messages"] = []
+
+    def activation(value):
+        gui.check()
+        win32gui.PostMessage(gui.window, wc.WM_ACTIVATE, value, 0)
+        gui.info["activation_messages"].append(value)
+        time.sleep(.15)
+
+    def change():
+        extra = folder / f"folder-{len(expected) - 1:04d}"
+        extra.mkdir()
+        expected[extra.name] = (extra.stat().st_ino, None)
+
+    def count():
+        return f"右侧，已加载 1000 / {len(expected)} 项，已选 0 项"
+
+    activation(wc.WA_ACTIVE)
+    change()
+    status(gui, count())
+    activation(wc.WA_INACTIVE)
+    before = count()
+    change()
+    # Observe more than one full two-second probe interval while inactive.
+    end = time.monotonic() + 2.5
+    while time.monotonic() < end:
+        require(any(e.name == before for e in gui.access.snapshot()),
+                "Background pane changed before reactivation")
+        time.sleep(.2)
+    gui.snap("11-inactive")
+    activation(wc.WA_ACTIVE)
+    status(gui, count())
+    gui.snap("12-reactivated")
 
 
 def run(exe, out, record):
     with temporary_data() as root:
         folder = root / "工作区"
-        archive = fixture(folder)
+        archive = fixture(folder, record["total"])
         expected = inventory(folder)
-        require(len(expected) == 1003, "Unexpected fixture")
+        require(len(expected) == record["total"], "Unexpected fixture")
         record["zip_sha256"] = digest(archive)
         with private_app(exe, [archive], root / "profile", record) as app:
             main = app.hwnd(45, lambda h: archive.name in win32gui.GetWindowText(h))
@@ -178,12 +227,13 @@ def main():
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--total", type=int, choices=(1003, 5003), default=1003)
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name.lower() == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
             "Expected an isolated native build")
     describe = debug_binding if args.debug else binding
-    record = dict(complete=False, build=describe(exe), debug=args.debug, captures={},
+    record = dict(complete=False, total=args.total, build=describe(exe), debug=args.debug, captures={},
                   utc=datetime.now(timezone.utc).isoformat(), scope="local and ZIP browsing",
                   focus=[], announcements=[], entry={})
     args.out.mkdir(parents=True, exist_ok=False)
