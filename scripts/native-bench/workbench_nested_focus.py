@@ -14,7 +14,7 @@ import zipfile
 import win32con as wc
 import win32gui
 from browser import hashes, title, zip_file
-from workbench import Access, ROOT, launch, main, require, same_archive, until
+from workbench import Access, ROOT, hosted_scratch, launch, main, require, same_archive, until
 from workbench_list_focus import inspect_selection
 
 A = "parent.zip"
@@ -116,7 +116,7 @@ def request(w, mode, result):
 
 
 def exercise(mode, exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
             and not any(root.iterdir()), "Expected an empty independent G: evidence TEMP")
     count = result["member_count"] = 3 if mode == "direct" else 100_000

@@ -116,6 +116,39 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'intake') {
+  $plan = [ordered]@{
+    intake = 'mixed limits recent rev_groups queue_skip queue_clear queue_rename stale_target stale_source queue_password queue_deep edited_destination queue_pause queue_cancel quick_default multiple_conflicts'
+    open_queue = 'auto tab row checkbox'
+    projection = 'large incomplete scopes pending wrapped'
+    encoding_extract = 'utf8 gbk big5 korean japanese oem cyrillic'
+  }
+}
+elseif ($Group -eq 'updates') {
+  $plan = [ordered]@{
+    nested_focus = 'direct switched selected'
+    nested_reopen = 'unchanged changed'
+    nested_busy = 'busy'
+    nested_target = 'nested'
+    inner_repair = 'recover retry closed'
+    writeback_scope = 'family editor'
+    add = 'failed_retry sync_review protected_add'
+    add_encryption = 'replace_plain update fresh sync'
+    shared_add = 'review_cancel direct_toggle'
+    time_storage = 'zip_default zip_all zip_only_modified zip_none 7z_default 7z_all 7z_only_modified 7z_none'
+  }
+}
+elseif ($Group -eq 'tools') {
+  $plan = [ordered]@{
+    tool_focus = 'digest volumes empty current'
+    tool_descriptions = 'recovery checksum formats shell'
+    tool_submit = 'checksum switch'
+    tool_return = 'catalog isolated_help'
+    tools = 'roundtrip refusal benchmark_cancel benchmark_finish help_and_formats'
+    guide = 'light dark'
+    parts = 'bytes kib mib gib empty cancel_split cancel_join'
+  }
+}
 elseif ($Group -eq 'browsing') {
   $plan = [ordered]@{
     filter_keys = 'escape'
