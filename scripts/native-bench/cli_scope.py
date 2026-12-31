@@ -35,8 +35,13 @@ def scenario(exe, root, action, flags):
         args.append(dest)
     elif action == "delete":
         args.append("report.txt")
-    args.extend(flags)
+    if action != "json-extract":
+        args.extend(flags)
     payload = None
+    if action == "json-extract":
+        args = [exe, "json"]
+        payload = json.dumps(dict(operation="extract", path=str(target), dest=str(dest),
+                                  **flags)).encode()
     if action == "json":
         args = [exe, "json"]
         payload = json.dumps(dict(operation="add", path=str(target), inputs=[str(source / "report.txt")],
@@ -50,7 +55,9 @@ def scenario(exe, root, action, flags):
         with zipfile.ZipFile(target) as z:
             result["members"] = z.namelist()
             result["prior_kept"] = "report.txt" in z.namelist() and z.read("report.txt") == b"old"
-    if action == "extract" and flags == ["--include", "report.txt"]:
+    result["created"] = sorted(set(after) - set(before))
+    if ((action == "extract" and flags == ["--include", "report.txt"])
+            or (action == "json-extract" and flags == {"options": {"selected": ["report.txt"]}})):
         result["passed"] = (p.returncode == 0 and (dest/"report.txt").read_bytes() == b"old"
                             and set(after)-set(before) == {"chosen/report.txt"}
                             and all(after[k] == v for k, v in before.items()))
@@ -84,6 +91,13 @@ def main():
              ("extract", ["--overwrite", "skip", "--overwrite", "overwrite"]),
              ("extract", ["--include", "report.txt", "--include", ""])]
     plan += [("json", {"overwrite": "skip"}), ("json", {"selected": ["other.txt"]})]
+    plan += [("extract", ["--name", "report.txt"]),
+             ("extract", ["--name", "report.txt", "--include", "keep.txt"]),
+             ("json-extract", {"name": "report.txt"}),
+             ("json-extract", {"inputs": ["report.txt"]}),
+             ("json-extract", {"inputs": ["report.txt"], "options": {"selected": ["keep.txt"]}}),
+             ("json-extract", {"options": {"include": ["report.txt"]}}),
+             ("json-extract", {"options": {"selected": ["report.txt"]}})]
     cases = []
     with tempfile.TemporaryDirectory(prefix="qing-scope-") as scratch:
         for i, (action, flags) in enumerate(plan):
