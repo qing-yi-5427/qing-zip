@@ -41,6 +41,49 @@ impl<'a> Row<'a> {
         self.leaf.rsplit_once('.').map_or("", |(_, ext)| ext)
     }
 
+    /// A display group, never a decoder choice or a filesystem extension.
+    /// Preserve the final suffix for unrelated files such as notes.001.
+    pub fn type_label(&self) -> &'a str {
+        self.type_group().0
+    }
+
+    // Tag compound names so a literal suffix like ".7Z 分卷" cannot join
+    // a volume group just because its displayed text is identical.
+    pub(crate) fn type_group(&self) -> (&'a str, bool) {
+        if self.is_dir {
+            return ("", false);
+        }
+        let Some((stem, ext)) = self.leaf.rsplit_once('.') else {
+            return ("", false);
+        };
+        let Some((_, inner)) = stem.rsplit_once('.') else {
+            return (ext, false);
+        };
+        if (3..=6).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_digit()) {
+            for (kind, label) in [
+                ("7z", "7Z 分卷"),
+                ("zip", "ZIP 分卷"),
+                ("zipx", "ZIPX 分卷"),
+                ("rar", "RAR 分卷"),
+                ("tar", "TAR 分卷"),
+            ] {
+                if inner.eq_ignore_ascii_case(kind) {
+                    return (label, true);
+                }
+            }
+        } else if inner.eq_ignore_ascii_case("tar")
+            && [
+                "gz", "gzip", "bz2", "bzip2", "xz", "lzma", "zst", "zstd", "lz4", "lz", "z", "br",
+                "brotli",
+            ]
+            .iter()
+            .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+        {
+            return (&self.leaf[stem.len() - inner.len()..], true);
+        }
+        (ext, false)
+    }
+
     pub fn shared_compression(&self) -> bool {
         self.entry.is_some_and(shared_compression)
     }
@@ -277,12 +320,14 @@ impl<S: Rows> Listing<S> {
         };
         let row = self.source.describe(id);
         let folder = row.is_dir;
-        let extension = row.extension().to_lowercase();
+        let (label, compound) = row.type_group();
+        let folded = label.to_lowercase();
         self.select_matching(on, |item| {
+            let (other, multi) = item.type_group();
             item.is_dir == folder
-                && (folder
-                    || item.extension().eq_ignore_ascii_case(&extension)
-                    || !item.extension().is_ascii() && item.extension().to_lowercase() == extension)
+                && multi == compound
+                && (other.eq_ignore_ascii_case(&folded)
+                    || !other.is_ascii() && other.to_lowercase() == folded)
         });
     }
 

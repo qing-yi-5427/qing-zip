@@ -466,6 +466,45 @@ fn focusing_a_row_moves_the_cursor_and_keeps_the_original_range_anchor() {
 }
 
 #[test]
+fn selection_and_sort_agree_on_compound_types_without_reinterpreting_names() {
+    let mut view = browser(&[
+        "a.7z.001",
+        "c.zip.001",
+        "z.7Z.002",
+        "b.001",
+        "notes.7Z 分卷",
+        "part.7z.001.txt",
+        "input.tar.gz",
+        "测试.TAR.GZ",
+        "data.gz",
+        "file.7z",
+    ]);
+    let a = view.position("a.7z.001").unwrap();
+    let row = view.row(a).unwrap();
+    assert_eq!(row.extension(), "001");
+    assert_eq!(row.type_label(), "7Z 分卷");
+    view.select_type(a, true);
+    assert_eq!(view.selected_names(), ["a.7z.001", "z.7Z.002"]);
+    view.select_type(a, false);
+    view.select_type(view.position("测试.TAR.GZ").unwrap(), true);
+    assert_eq!(view.selection_len(), 2);
+    assert!(view
+        .selected_names()
+        .iter()
+        .any(|name| name == "input.tar.gz"));
+    view.select_type(view.position("input.tar.gz").unwrap(), false);
+    assert_eq!(view.selection_len(), 0);
+    for reverse in [false, true] {
+        view.sort(Column::Type, reverse);
+        let at = |name| view.position(name).unwrap();
+        assert_eq!(at("input.tar.gz").abs_diff(at("测试.TAR.GZ")), 1);
+        assert_eq!(at("a.7z.001").abs_diff(at("z.7Z.002")), 1);
+    }
+    view.select_mask("*.001", true);
+    assert_eq!(view.selection_len(), 3);
+}
+
+#[test]
 fn masks_and_types_apply_to_visible_leaf_names_only() {
     let mut view = browser(&[
         "left/report.TXT",

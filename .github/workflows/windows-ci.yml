@@ -93,6 +93,14 @@ jobs:
           Write-Output $log
           if ($code) { exit $code }
           if (($log | Out-String) -notmatch 'test result: ok\. 1 passed; 0 failed;') { throw 'Missing output selection test' }
+      - name: Compare archive type sorting and selection with exact name masks
+        shell: pwsh
+        run: |
+          $log = cargo test --locked --manifest-path native-model/Cargo.toml --test archive -- selection_and_sort_agree_on_compound_types_without_reinterpreting_names masks_and_types_apply_to_visible_leaf_names_only --exact
+          $code = $LASTEXITCODE
+          Write-Output $log
+          if ($code) { exit $code }
+          if (($log | Out-String) -notmatch 'test result: ok\. 2 passed; 0 failed;') { throw 'Missing type selection tests' }
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |

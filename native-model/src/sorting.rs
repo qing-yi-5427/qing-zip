@@ -399,6 +399,15 @@ pub(crate) fn sort(
                 |id| timestamp(source.describe(id).text(column)),
                 Ord::cmp,
             ),
+            Column::Type => by_key(
+                source,
+                part,
+                descending,
+                flat,
+                narrowed,
+                |id| Some(source.describe(id).type_group()),
+                |a, b| filename(a.0, b.0, false).then_with(|| a.1.cmp(&b.1)),
+            ),
             _ => by_key(
                 source,
                 part,
@@ -406,13 +415,8 @@ pub(crate) fn sort(
                 flat,
                 narrowed,
                 |id| {
-                    let row = source.describe(id);
-                    if column == Column::Type {
-                        Some(row.extension())
-                    } else {
-                        let text = row.text(column);
-                        (!text.is_empty()).then_some(text)
-                    }
+                    let text = source.describe(id).text(column);
+                    (!text.is_empty()).then_some(text)
                 },
                 |a, b| filename(a, b, false),
             ),

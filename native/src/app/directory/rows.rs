@@ -24,8 +24,10 @@ fn cell_value(r: Row<'_>, key: Column) -> String {
     match key {
         Column::Name => caption(r.leaf),
         Column::Type if r.is_dir => "文件夹".into(),
-        Column::Type if r.extension().is_empty() => "文件".into(),
-        Column::Type => caption(&r.extension().to_uppercase()),
+        Column::Type => match r.type_label() {
+            "" => "文件".into(),
+            label => caption(&label.to_uppercase()),
+        },
         Column::Size | Column::PackedSize if r.is_dir => String::new(),
         Column::Size => r.size.map(bytes).unwrap_or_else(|| "未知".into()),
         Column::PackedSize if r.shared_compression() => "共享压缩".into(),
