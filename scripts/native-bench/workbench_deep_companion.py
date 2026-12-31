@@ -13,7 +13,7 @@ from workbench_deep_session import reach
 from workbench_many_results import detail, put, stamps, tall
 
 
-# Same structure as obz-rs/tests/deep_extract.rs,
+# Same structure as qzip-rs/tests/deep_extract.rs,
 # ordinary_numeric_sibling_is_retained_without_false_partial_or_wrapper_loss.
 TEXT = b"this is an ordinary numbered text file"
 BODY = b"a"

@@ -87,7 +87,7 @@ python -B -X utf8 scripts/native-bench/audit_workbench.py --pixels browser-model
 
 `c85daa9` 对来源状态未能确认的情形单列“结果未确认”，既不报已回收，也不报已保留。没有在工作主机触发真实回收。
 
-`evidence/browser-model/resume5-limits.log` 记录 2 项内存测试，核对非整 MiB 的数值往返和未确认的来源状态。`resume5-deep-final.log` 记录深度会话及队列 17 项定向测试通过。`resume5-clippy.log` 为对应原生目标检查结果，依赖 obz-rs 仍有未使用代码警告，proc-macro-error2 有未来兼容提示。本节只记录逻辑层的核对。
+`evidence/browser-model/resume5-limits.log` 记录 2 项内存测试，核对非整 MiB 的数值往返和未确认的来源状态。`resume5-deep-final.log` 记录深度会话及队列 17 项定向测试通过。`resume5-clippy.log` 为对应原生目标检查结果，依赖 qzip-rs 仍有未使用代码警告，proc-macro-error2 有未来兼容提示。本节只记录逻辑层的核对。
 
 ### 快捷解压中的三层续接实窗
 

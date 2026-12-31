@@ -199,7 +199,7 @@ impl Work {
         let codepage = page_number(f.get("codepage"));
         let (tab, mut options) = self.name_source()?;
         let path = tab.path.clone();
-        let control = obz_core::engine::JobControl::new();
+        let control = qzip_core::engine::JobControl::new();
         self.form.as_mut().unwrap().cancel_task = Some(control.cancelled.clone());
         options.control = Some(control);
         options.codepage = codepage;
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn samples_prefer_non_ascii_preserve_order_and_stop_after_eight() {
-        use obz_core::engine::Entry;
+        use qzip_core::engine::Entry;
         use std::sync::atomic::{AtomicBool, Ordering};
 
         let cancelled = AtomicBool::new(false);

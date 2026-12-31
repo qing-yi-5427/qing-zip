@@ -1,5 +1,5 @@
 //! Compare a single pasted checksum line. Directory manifests are verified by
-//! obz_core::checksum::verify_manifest. Never interpret a pasted name as a path
+//! qzip_core::checksum::verify_manifest. Never interpret a pasted name as a path
 //! to read, or search arbitrary text for a digest-shaped substring.
 use qing_zip::ui::caption;
 use serde_json::Value;

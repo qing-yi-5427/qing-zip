@@ -23,7 +23,7 @@ use crate::{
 };
 use advanced::{DeepForm, Setting, Tab};
 use gpui::{prelude::*, *};
-use obz_core::engine::deep_extract::Settings;
+use qzip_core::engine::deep_extract::Settings;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{collections::HashMap, sync::Arc};
 use task::Outcome;
@@ -128,7 +128,7 @@ struct ProgressView {
     total: usize,
     text: String,
     tracker: activity::Tracker,
-    latest: obz_core::engine::Progress,
+    latest: qzip_core::engine::Progress,
     since: Option<std::time::Instant>,
     outcomes: HashMap<usize, Entry>,
 }

@@ -47,7 +47,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\qing-zip-0.20.0-portable.zip'
 
 ## 源码和验证
 
-在 [v0.20.0 源码](https://github.com/qing-yi-5427/qing-zip/tree/v0.20.0) 中，`native` 是桌面应用，`native-model` 管理浏览状态，`obz-gui` 和 `obz-rs` 分别提供桌面服务和归档引擎。界面无需 Tauri、WebView2 或 JavaScript。归档处理仍使用第三方组件，部分格式需要随包提供的辅助程序或精简 Python 环境。
+在 [当前源码](https://github.com/qing-yi-5427/qing-zip/tree/main) 中，`native` 是桌面应用，`native-model` 管理浏览状态，`qzip-gui` 和 `qzip-rs` 分别提供桌面服务和归档引擎。界面无需 Tauri、WebView2 或 JavaScript。归档处理仍使用第三方组件，部分格式需要随包提供的辅助程序或精简 Python 环境。
 
 桌面入口为 `qing-zip.exe`，命令行入口为 `qzip.exe`。升级时请同步修改脚本里的命令名。后台任务使用 `qzip-worker.exe`，ZPAQ 辅助程序为 `runtime/zpaq/qzip-zpaq.exe`。
 

@@ -27,7 +27,7 @@ use forms::Form;
 use gpui::{prelude::*, *};
 use jobs::{Intent, Job};
 use navigation::{Nav, Tab};
-use obz_core::{
+use qzip_core::{
     engine::{EngineOptions, Progress},
     operations::Request,
 };

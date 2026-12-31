@@ -30,7 +30,7 @@ if args.native:
     import tomllib
     version = tomllib.loads((root / 'native/Cargo.toml').read_text(encoding='utf-8'))['package']['version']
 else:
-    version = json.loads((root / 'obz-gui/tauri.conf.json').read_text())['version']
+    version = json.loads((root / 'qzip-gui/tauri.conf.json').read_text())['version']
 components = [
     ('nanazip', 'nanazip-7.0.1882.0/NanaZip-7.0.1882.0-source.zip'),
     ('7zip', '7zip-26.06/7z2606-src.7z'),
@@ -90,7 +90,7 @@ for component, source, manifest in sources:
     expected_members[f'{component}-provenance.json'] = (json.dumps(manifest, indent=2) + '\n').encode('utf-8')
 if not args.arm64_runtime:
     for name in ('zip-aes-acp.patch', 'zip-aes-build.md'):
-        expected_members[f'nanazip-modified/{name}'] = (root / 'obz-rs/native/nana' / name).read_bytes()
+        expected_members[f'nanazip-modified/{name}'] = (root / 'qzip-rs/native/nana' / name).read_bytes()
 # Include the exact locally modified crate, with its original license/credits.
 from modified_crate_sources import source_members
 expected_members.update(source_members(root))

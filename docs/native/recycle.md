@@ -17,7 +17,7 @@ E06、E07 及 D03 的回收部分为 **PARTIAL**。旧版基线为 `e3aa609`，�
 
 ### 逻辑和普通文件前置检查
 
-`evidence/desktop/logs/recycle-1518-03.log` 记录 10 项精确匹配测试通过，191 项未运行。使用离线 `cargo test --locked --offline --manifest-path obz-gui/Cargo.toml --lib -j 2`，独立临时目录与目标目录，单线程，`--exact` 限于下列名称。共享执行清单仅增加其中的纯内存项。
+`evidence/desktop/logs/recycle-1518-03.log` 记录 10 项精确匹配测试通过，191 项未运行。使用离线 `cargo test --locked --offline --manifest-path qzip-gui/Cargo.toml --lib -j 2`，独立临时目录与目标目录，单线程，`--exact` 限于下列名称。共享执行清单仅增加其中的纯内存项。
 
 ```text
 deep_extract::recycle::tests::mixed_results_only_claim_retention_for_the_original_identity

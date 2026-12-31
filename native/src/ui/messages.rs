@@ -4,7 +4,7 @@ use super::{caption, leaf};
 
 /// A zero count after an incomplete rollback is not proof of an empty
 /// destination. All windows use the same distinction, including cancellation.
-pub fn partial_output(partial: &obz_core::engine::PartialOutput) -> String {
+pub fn partial_output(partial: &qzip_core::engine::PartialOutput) -> String {
     let location = if partial.destination.is_empty() {
         "目标目录".to_owned()
     } else {
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn failed_rollback_preserves_the_location_without_claiming_zero_files() {
-        let mut partial = obz_core::engine::PartialOutput {
+        let mut partial = qzip_core::engine::PartialOutput {
             destination: r"X:\example".into(),
             retained: 0,
             cleanup_incomplete: true,

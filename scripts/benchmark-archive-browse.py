@@ -106,7 +106,7 @@ def app_section(source, start, end):
 
 def run_headless(edge, work, listing, count, rounds):
     root = Path(__file__).resolve().parents[1]
-    frontend = root / "obz-gui/frontend"
+    frontend = root / "qzip-gui/frontend"
     source = (frontend / "app.js").read_text(encoding="utf-8")
     sections = [
         "const " + app_section(source, "esc=v=>", ";\n") + ";",

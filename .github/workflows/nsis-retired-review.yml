@@ -3,11 +3,11 @@ on:
   pull_request:
     paths:
       - '.github/workflows/nsis-retired-review.yml'
-      - 'obz-rs/src/private_stage.rs'
+      - 'qzip-rs/src/private_stage.rs'
       - 'scripts/installer.nsi'
       - 'scripts/check-nsis-retired-hosted.py'
-      - 'obz-gui/src/associations/retired_install.rs'
-      - 'obz-rs/src/retired_install.rs'
+      - 'qzip-gui/src/associations/retired_install.rs'
+      - 'qzip-rs/src/retired_install.rs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,14 +59,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $inputDir = Join-Path $env:RUNNER_TEMP 'qz-retired-input'
           $dist = Join-Path $env:RUNNER_TEMP 'qz-retired-dist'
-          $version = (Get-Content obz-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content qzip-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
           python scripts/check-nsis-retired-hosted.py --old-setup (Join-Path $inputDir 'qing-zip-0.12.20-setup.exe') --old-portable (Join-Path $inputDir 'qing-zip-0.12.20-portable.zip') --candidate-setup (Join-Path $dist "qing-zip-$version-setup.exe") --candidate-stage (Join-Path $dist "qing-zip-$version-portable") --out evidence/retired
           exit $LASTEXITCODE
       - name: Verify ordinary recovery rename and occupied source
         shell: pwsh
         run: |
           $name = 'retired_install::tests::ordinary_recovery_rename_allows_target_write_sharing_without_clobbering'
-          $result = cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $name -- --exact 2>&1 | Out-String
+          $result = cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $name -- --exact 2>&1 | Out-String
           $code = $LASTEXITCODE
           Write-Output $result
           if ($code) { exit $code }

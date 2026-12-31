@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | P01 文本 | `app.js` 3408–3422、4964–4971。空格预览，识别扩展名和无扩展名文档。自动识别、手选编码、错误反馈、单项解压。 | `forms/maintenance/preview.rs`、`preview/text.rs` 和 `forms/layout.rs`。自动处理 UTF-8、BOM 和 GBK，手选 UTF-8、GBK、UTF-16 LE/BE 或 Windows-1252。显示检测结果和截断状态。编码或密码变化时先清空结果，再等新请求。 |
 | P02 图片 | `app.js` 3408–3422、4174–4240、5011–5122。普通打开、内嵌查看、从选区或当前目录开始、可见项分批缩略图、损坏项独立报错。 | `forms/maintenance/members.rs`、`preview/sequence.rs`、`app/image.rs`、`directory/rows.rs`。空格内嵌，Enter 或双击普通图片请求默认看图程序。更多操作中的“图片预览…”优先选区里的首张可见图片，否则按当前目录优先、其余按原清单顺序。方向键与上一张、下一张循环切换，返回保留最后一张。 |
-| P03 缓存与策略 | `app.js` 5011–5122、5237 及 `preview.rs`。修改原包、切换标签或修改密码后不得串用旧内容。格式策略变化后不得重用旧结果。释放已离场的纹理，最小化后削减原始缓存。 | `obz-gui/src/preview/reviewed.rs`、`app/image/cache.rs` 与 `preview/lifecycle.rs`。请求携带已浏览版本和缓存代次，工作线程按原包及分卷核对输入，并在命中缓存时重新验证。切换归档或刷新时立即让旧请求失效，后台清理只作用于既有代次。 |
+| P03 缓存与策略 | `app.js` 5011–5122、5237 及 `preview.rs`。修改原包、切换标签或修改密码后不得串用旧内容。格式策略变化后不得重用旧结果。释放已离场的纹理，最小化后削减原始缓存。 | `qzip-gui/src/preview/reviewed.rs`、`app/image/cache.rs` 与 `preview/lifecycle.rs`。请求携带已浏览版本和缓存代次，工作线程按原包及分卷核对输入，并在命中缓存时重新验证。切换归档或刷新时立即让旧请求失效，后台清理只作用于既有代次。 |
 
 表内 GPUI 路径从 `native/src/app` 起算。预览借用核心库和桌面服务的解析、原图校验与来源保护逻辑。测试构建运行于隔离模式时，请求打开原图只显示阻止提示，Enter 会转入内嵌查看。
 
@@ -25,7 +25,7 @@
 ```powershell
 . .\scripts\native-env.ps1
 $env:CARGO_NET_OFFLINE = 'true'
-.\obz-gui\tests\native-safe.ps1 -Prefix 'preview::reviewed'
+.\qzip-gui\tests\native-safe.ps1 -Prefix 'preview::reviewed'
 python -B -X utf8 scripts/test-native.py --offline --bin qing-zip -- app::forms::maintenance::preview:: app::image::cache::
 python -B -X utf8 scripts/native-bench/preview.py --exe <解包目录>\qing-zip.exe --out evidence/browser-model/preview-repeat
 ```
@@ -86,7 +86,7 @@ python -B -X utf8 scripts/native-bench/preview_grid.py --audit evidence/browser-
 - Windows JobObject 计数从切换展示方式前到整屏颜色正确、只剩主程序并连续 240 ms 没有新进程时结束。因此包括边缘部分行的后台工作、辅助进程及控制台宿主。CPU 为进程组用户态和内核态之和，内存只在阶段末记录稳定成员的私有工作集。记录阶段首尾的编译器进程作为干扰线索。
 - 2026-12-29 使用 ab4 完整便携版 `cb136722…` 排练。每种方式 1 次校准、1 次正式采样。Store 首个匹配为 249.0 ms，全部 28 个匹配为 1,123.5 ms。Deflate 分别为 241.5 和 1,091.9 ms。四次 JobObject 累计进程数增量均为 76。`evidence/browser-model/grid-rehearsal/preview-grid.json` 摘要为 `3f72103fc2535f119db0a9aba8b1cb92f308495b32a56679facf0411ccd92526`。排练用于确认读取路径的开销在 Release 中也存在，不能替代同版本配对测量。
 
-代码对照中，`obz-rs/src/engine.rs` 的 `with_preview_batch` 共享清单和输入锁。`read_preview_entry` 对普通 ZIP 的各项仍分别调用 `engine_stream::bounded_member_preview`，由 `capture_member_preview` 启动程序。进程组的合计计数还包括其他工作进程，没有将全部 76 个进程都归为某个特定可执行文件。
+代码对照中，`qzip-rs/src/engine.rs` 的 `with_preview_batch` 共享清单和输入锁。`read_preview_entry` 对普通 ZIP 的各项仍分别调用 `engine_stream::bounded_member_preview`，由 `capture_member_preview` 启动程序。进程组的合计计数还包括其他工作进程，没有将全部 76 个进程都归为某个特定可执行文件。
 
 ## ab5 便携包的未优化基线
 
@@ -152,7 +152,7 @@ $cases = @(
     'engine::zip_tiles::tests::ordinary_descriptor_archives_remain_readable_with_existing_engine'
     'engine::zip_tiles::parity::store_and_deflate_match_original_bytes_crcs_and_error_positions'
 )
-cargo test -j 4 --locked --offline --manifest-path obz-rs/Cargo.toml --lib -- --exact --test-threads=1 @cases
+cargo test -j 4 --locked --offline --manifest-path qzip-rs/Cargo.toml --lib -- --exact --test-threads=1 @cases
 ```
 
 独立对照用 4 个新建的普通 ZIP，分别覆盖 Store 和 Deflate 的完整样本与两个指定成员 CRC 错误的样本。每包以打乱的顺序读取 8 项，将单项原路径返回值与批量路径逐项比较。32 对中 28 项字节、长度及 CRC 全部相同，4 个指定错误位置均拒绝，未选中的项目没有进入回调，输入归档字节保持不变。样本验证读取器传输字节，图像解码和真实窗口性能由上面的实窗脚本单独验证。

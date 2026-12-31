@@ -11,7 +11,7 @@ mod volumes;
 pub(super) use records::{RecordRows, Records};
 
 fn retry_notice(supplied_password: bool, diagnostic: &str) -> Option<&'static str> {
-    (supplied_password && obz_core::engine_password::password_error(diagnostic))
+    (supplied_password && qzip_core::engine_password::password_error(diagnostic))
         .then_some("上次未能完成验证，请核对密码和压缩包完整性。")
 }
 
@@ -23,7 +23,7 @@ fn needs_refresh(ticket: &Ticket, error: &str) -> bool {
     let request = &ticket.request;
     matches!(request.operation.as_str(), "test" | "list")
         && request.options.reviewed_archive.is_some()
-        && error == obz_core::engine::ReviewedInput::STALE
+        && error == qzip_core::engine::ReviewedInput::STALE
 }
 
 fn has_skips(job: &Job) -> bool {
@@ -370,7 +370,7 @@ impl Work {
                 } else if has_skips(j) {
                     f.warn(INCOMPLETE_SKIPS);
                 } else if matches!(j.recovery_source, jobs::RecoverySource::InnerZip { .. })
-                    && j.error == obz_core::engine::ReviewedInput::STALE
+                    && j.error == qzip_core::engine::ReviewedInput::STALE
                     && j.retry.is_some()
                 {
                     f.note("内层归档已变化。请从刷新后的标签重新发起修复。");
@@ -401,7 +401,7 @@ impl Work {
                     if volumes::needs_volume(j) {
                         f.submit = "补齐分卷…".into();
                     } else if matches!(j.operation.as_str(), "repair" | "repair-rar") {
-                        if j.error == obz_core::engine::ReviewedInput::STALE {
+                        if j.error == qzip_core::engine::ReviewedInput::STALE {
                             f.note("原包版本已变化。请从刷新后的标签重新发起修复，或另选来源。");
                         }
                         f.submit = "调整恢复设置…".into();
@@ -409,7 +409,7 @@ impl Work {
                         f.submit = "恢复添加清单".into();
                     } else if j.operation == "external-edit" {
                         f.submit = "重新确认外部编辑…".into();
-                    } else if obz_core::engine_password::password_error(&j.error) {
+                    } else if qzip_core::engine_password::password_error(&j.error) {
                         f.submit = "输入密码".into();
                     }
                 }
@@ -511,7 +511,7 @@ impl Work {
             self.repair_from_job(key, id, w, cx)?;
             return Ok(());
         }
-        let needs_password = obz_core::engine_password::password_error(&job.error);
+        let needs_password = qzip_core::engine_password::password_error(&job.error);
         let (ticket, intent) = self.retry_ticket(id, cx)?;
         if volumes::needs_volume(job) {
             return self.volume_sheet(ticket, w, cx);
@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn only_expired_reviewed_read_drafts_require_a_new_choice() {
-        let stale = obz_core::engine::ReviewedInput::STALE;
+        let stale = qzip_core::engine::ReviewedInput::STALE;
         let mut ticket = Ticket::from(request("list", "fixture.zip"));
         assert!(!needs_refresh(&ticket, stale));
         ticket.request.options.reviewed_archive = Some("before".into());

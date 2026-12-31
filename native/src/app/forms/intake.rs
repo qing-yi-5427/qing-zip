@@ -6,7 +6,7 @@ fn recovery_group(path: &str, kind: Option<CompressionSource>) -> Option<PathBuf
     if kind != Some(CompressionSource::File) {
         return None;
     }
-    obz_core::rar_recovery_group(Path::new(path))
+    qzip_core::rar_recovery_group(Path::new(path))
 }
 
 // Only the separator inserted by this form is a line break. Keep full paths
@@ -57,7 +57,7 @@ impl Row {
             // Use the engine's diagnostic parser. A file name, an echoed
             // prompt or a missing volume is not a request for a credential.
             None if !missing_volume(&reason)
-                && obz_core::engine_password::password_error(&reason) =>
+                && qzip_core::engine_password::password_error(&reason) =>
             {
                 Suggestion::Protected
             }

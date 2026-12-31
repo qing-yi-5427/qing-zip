@@ -1,6 +1,6 @@
 # 原生批量处理
 
-行为对照采用基线 e3aa609c779e430669dd184e6134704f172bc8ba 的 obz-gui/frontend/app.js 中 batchPage、describeBatch、reviewBatchTargets、runBatch、registerBatchRun、sealBatchResume、confirmBatchResume、retryFailedBatch、commonBatchFolder 与 batchExtractionTarget，以及 tests/batch-outcome.cjs。多包深度解压同时对照 frontend/deep-extract.js 的 batch、batchPreview、startBatch、resumeSession。
+行为对照采用基线 e3aa609c779e430669dd184e6134704f172bc8ba 的 qzip-gui/frontend/app.js 中 batchPage、describeBatch、reviewBatchTargets、runBatch、registerBatchRun、sealBatchResume、confirmBatchResume、retryFailedBatch、commonBatchFolder 与 batchExtractionTarget，以及 tests/batch-outcome.cjs。多包深度解压同时对照 frontend/deep-extract.js 的 batch、batchPreview、startBatch、resumeSession。
 
 ## 对接顺序
 

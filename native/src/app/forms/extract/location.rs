@@ -231,7 +231,7 @@ impl Work {
                     }
                     _ => return Err("当前选择无效，请重新选择。".into()),
                 };
-                obz_core::operations::projected_listing_output(&path, b.entries(), selected, smart)
+                qzip_core::operations::projected_listing_output(&path, b.entries(), selected, smart)
             })
         };
         cx.spawn_in(w, async move |this, cx| {

@@ -19,7 +19,7 @@ fn reviewed_revision(prior: &str, current: Option<&str>) -> Result<Option<String
         return Ok(current.map(str::to_owned));
     }
     if current.is_some_and(|now| prior != now) {
-        return Err(obz_core::engine::ReviewedInput::STALE.into());
+        return Err(qzip_core::engine::ReviewedInput::STALE.into());
     }
     Ok(Some(prior.into()))
 }

@@ -3,7 +3,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$manifest = Join-Path $PSScriptRoot '../obz-rs/Cargo.toml'
+$manifest = Join-Path $PSScriptRoot '../qzip-rs/Cargo.toml'
 $suites = @(
     @{
         Target = @('--test', 'engine_integration')

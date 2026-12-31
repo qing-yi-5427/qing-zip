@@ -14,7 +14,7 @@ name = "qzip"
 path = "src/main.rs"
 
 [dependencies]
-obz-core = { package = "obz-rs", path = "../src/obz-rs", version = "=0.20.0" }
+qzip-core = { package = "qzip-rs", path = "../src/qzip-rs", version = "=0.20.0" }
 sha2 = "=0.11.1"
 
 # Keep the same SHA intrinsic settings as the engine for debug checks.

@@ -1,6 +1,6 @@
 //! The engine uses the same message field for stage notices and file names.
 //! Translate only fixed notices at the sites that produce them.
-use obz_core::engine::Progress;
+use qzip_core::engine::Progress;
 
 pub(super) fn message(progress: &Progress) -> Option<&str> {
     let text = progress.message.as_str();

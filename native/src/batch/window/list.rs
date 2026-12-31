@@ -149,7 +149,7 @@ impl BatchWindow {
             } else {
                 &dest
             };
-            if let Ok(stem) = obz_core::archive_stem(path) {
+            if let Ok(stem) = qzip_core::archive_stem(path) {
                 // Keep the changing folder name visible at minimum width. The
                 // destination field already displays the shared parent and
                 // the tooltip retains the full source and destination.

@@ -1,5 +1,5 @@
 use super::*;
-use obz_core::engine::deep_extract::Settings;
+use qzip_core::engine::deep_extract::Settings;
 mod conflicts;
 pub(super) use conflicts::Comparison;
 mod credentials;

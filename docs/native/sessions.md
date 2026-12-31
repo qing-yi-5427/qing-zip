@@ -20,11 +20,11 @@
 只在独立 Windows x64 构建与临时数据中运行。准备同一构建的 `qing-zip.exe`、`qzip.exe` 和 `qzip-worker.exe`，运行时依赖按项目原生构建文档放置。示例从仓库根目录执行，输出目录必须为新建目录。
 
 ```powershell
-pwsh -NoProfile -File obz-gui/tests/native-safe.ps1 -Jobs 3
+pwsh -NoProfile -File qzip-gui/tests/native-safe.ps1 -Jobs 3
 python -B -X utf8 scripts/native-bench/workbench_sessions.py --exe native/target/debug/qing-zip.exe --out evidence/desktop/sessions-check
 ```
 
-脚本复用 `host.private_app` 的私有桌面、临时配置和 Job 回收。它仅向归属已验明的窗口发送消息。外部编辑用仓库内 `obz-gui/tests/fixtures/editor.rs` 临时编译的助手，限定在临时配置的 `EditedFiles` 内操作。密码输入只使用本次新建归档已知的密码。隔离桌面不能用来测试备用数据流、事务或特殊文件系统边界。
+脚本复用 `host.private_app` 的私有桌面、临时配置和 Job 回收。它仅向归属已验明的窗口发送消息。外部编辑用仓库内 `qzip-gui/tests/fixtures/editor.rs` 临时编译的助手，限定在临时配置的 `EditedFiles` 内操作。密码输入只使用本次新建归档已知的密码。隔离桌面不能用来测试备用数据流、事务或特殊文件系统边界。
 
 ## 场景与证据边界
 

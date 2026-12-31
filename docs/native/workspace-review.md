@@ -104,8 +104,8 @@ cargo test --offline --locked --manifest-path native-model/Cargo.toml -j2 --test
 cargo test --offline --locked --manifest-path native/Cargo.toml -j2 --lib -- files::watch::tests:: files::commands::tests::paging_ files::keyboard::tests::paging_ --test-threads=1
 python -B -X utf8 scripts/native-bench/files_navigation.py --candidate native/target/debug/qing-zip.exe --out (Join-Path $scratch.FullName 'navigation') --debug
 cargo test --offline --locked --manifest-path native-model/Cargo.toml -j2 --test replacements --test local -- --test-threads=1
-cargo test --offline --locked --manifest-path obz-rs/Cargo.toml -j2 --lib engine::file_workspace::review::tests:: -- --test-threads=1
-cargo test --offline --locked --manifest-path obz-rs/Cargo.toml -j2 --target-dir obz-rs/target --lib workspace_skip_receipt -- --test-threads=1
+cargo test --offline --locked --manifest-path qzip-rs/Cargo.toml -j2 --lib engine::file_workspace::review::tests:: -- --test-threads=1
+cargo test --offline --locked --manifest-path qzip-rs/Cargo.toml -j2 --target-dir qzip-rs/target --lib workspace_skip_receipt -- --test-threads=1
 cargo test --offline --locked --manifest-path native/Cargo.toml -j2 --target-dir native/target --lib files::receipt:: -- --test-threads=1
 cargo test --offline --locked --manifest-path native-model/Cargo.toml -j2 --target-dir native-model/target --test workspace -- --test-threads=1
 cargo test --offline --locked --manifest-path native/Cargo.toml -j2 --target-dir native/target --lib stream_focus_ -- --test-threads=1

@@ -7,17 +7,17 @@ import zipfile
 # Insert once, before the unique statement. These are stages on different
 # threads, not additive costs. A missing boundary fails the diagnostic build.
 POINTS = {
-    "obz-gui/src/startup_listing.rs": {
+    "qzip-gui/src/startup_listing.rs": {
         "let standalone = if zip {": "probe_layout",
         "let Ok(id) = crate::jobs::start_controlled(": "speculate",
     },
-    "obz-rs/src/operations.rs": {
+    "qzip-rs/src/operations.rs": {
         "// An ordinary open can fall back": "read_request",
         "let archive_revision = r.capture_revision.then(": "revision_ready",
         "let codepage = crate::zip_names::detect(path)": "encoding_start",
         "if policy.restricted() { return engine::list(path, opts); }": "encoding_ready",
     },
-    "obz-rs/src/engine.rs": {
+    "qzip-rs/src/engine.rs": {
         'let _timer = PhaseTimer::new("list-total");': "engine_start",
         "let (mut log, live_entries) = run_technical_listing_with_directory(": "technical_listing",
         "let mut child = match lifetime {": "spawn_child",
@@ -25,12 +25,12 @@ POINTS = {
         "let parsed = match capture.as_mut()": "child_exited",
         "if let Some(entries) = live_entries": "technical_complete",
     },
-    "obz-rs/src/engine/directory_capture.rs": {
+    "qzip-rs/src/engine/directory_capture.rs": {
         "let mut block = vec![0; 128 * 1024];": "reader_ready",
         "let valid = ordinary": "pipe_drained",
         "if valid {": "entries_parsed",
     },
-    "obz-rs/src/engine/browse.rs": {
+    "qzip-rs/src/engine/browse.rs": {
         "details.encodings = choices": "engine_ready",
         "result.map(|entries| (entries, details))": "browse_ready",
     },
@@ -80,7 +80,7 @@ pub mod qing_listing_probe {
 
 def snapshot(repo, head, folder, sha):
     """Build a separate source tree from the reviewed commit only."""
-    roots = ("native", "native-model", "obz-gui", "obz-rs")
+    roots = ("native", "native-model", "qzip-gui", "qzip-rs")
     extra = "runtime/nanazip/provenance.json"
     archive = folder / "inputs.zip"
     subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), head, "--",
@@ -108,21 +108,21 @@ def inject(root, sha):
             raise ValueError(f"Review {name} probe at {source!r}")
         path.write_text(text.replace(source, target), encoding="utf8", newline="\n")
 
-    lib = "obz-rs/src/lib.rs"
+    lib = "qzip-rs/src/lib.rs"
     with (root / lib).open("a", encoding="utf8", newline="\n") as f:
         f.write(RECORDER)
     for name, points in POINTS.items():
-        api = "crate" if name.startswith("obz-rs/") else "obz_core"
+        api = "crate" if name.startswith("qzip-rs/") else "qzip_core"
         for anchor, label in points.items():
             replace(name, anchor, f'{api}::qing_listing_probe::mark("{label}");\n{anchor}')
 
     # This closure runs at paint, after the virtual list supplied its rows.
     ax = "native/src/ui/accessibility.rs"
     start = "frame.borrow_mut().controls.finish();"
-    replace(ax, start, f'obz_core::qing_listing_probe::mark_after("rows_begin", "ax_before");\n{start}')
+    replace(ax, start, f'qzip_core::qing_listing_probe::mark_after("rows_begin", "ax_before");\n{start}')
     end = "                    events.raise();\n                }"
-    replace(ax, end, end + '\nobz_core::qing_listing_probe::mark_after("ax_before", "ax_after");')
+    replace(ax, end, end + '\nqzip_core::qing_listing_probe::mark_after("ax_before", "ax_after");')
     trace = "native/src/launch_time.rs"
     replace(trace, '"marks_us": *marks,', '"marks_us": *marks, "listing_probe_us": '
-            'obz_core::qing_listing_probe::elapsed(t.start),')
+            'qzip_core::qing_listing_probe::elapsed(t.start),')
     return {name: sha(root / name) for name in (*POINTS, lib, ax, trace)}

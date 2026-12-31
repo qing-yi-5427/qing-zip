@@ -205,7 +205,7 @@ impl Work {
             if self.activate_opened(&path, foreground, w, cx) {
                 continue;
             }
-            if let Some(family) = obz_core::rar_recovery_group(Path::new(&path)) {
+            if let Some(family) = qzip_core::rar_recovery_group(Path::new(&path)) {
                 if foreground {
                     self.queued_recovery(path, family, w, cx);
                     return;

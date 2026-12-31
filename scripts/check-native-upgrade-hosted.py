@@ -63,7 +63,7 @@ def check(ok, message):
 def check_catalog():
     for name, file, expected in (("EXTENSIONS", "associations.rs", EXTENSIONS),
                                  ("COMMON", "associations/open_with.rs", COMMON)):
-        source = (ROOT / "obz-gui/src" / file).read_text("utf8")
+        source = (ROOT / "qzip-gui/src" / file).read_text("utf8")
         found = re.search(rf"const {name}: .*?= &\[(.*?)\];", source, re.S)
         check(found, f"Unrecognized native {name} catalog")
         entries = json.loads("[" + found.group(1).strip().removesuffix(",") + "]")

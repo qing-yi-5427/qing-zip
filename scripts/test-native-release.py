@@ -85,7 +85,7 @@ class Configuration(unittest.TestCase):
     def test_release_graph_and_flags(self):
         commands = build_commands()
         self.assertEqual(len(commands), 2)
-        self.assertEqual(commands[0][-2:], ["obz-rs/Cargo.toml", "--bins"])
+        self.assertEqual(commands[0][-2:], ["qzip-rs/Cargo.toml", "--bins"])
         self.assertEqual(commands[1][-3:], ["native/Cargo.toml", "--bin", "qing-zip"])
         for command in commands:
             self.assertEqual(command[1:3], ["--config", "native/release.toml"])
@@ -133,12 +133,12 @@ class Configuration(unittest.TestCase):
 
     def test_the_cli_and_desktop_must_share_the_application_version(self):
         def mixed(manifest):
-            names = {"native": "qing-zip", "obz-rs": "obz-rs",
-                     "native-model": "qing-model", "obz-gui": "qing-desktop"}
+            names = {"native": "qing-zip", "qzip-rs": "qzip-rs",
+                     "native-model": "qing-model", "qzip-gui": "qing-desktop"}
             return dict(name=names[manifest.split("/")[0]],
-                        version="0.18.0" if manifest.startswith("obz-rs/") else "0.20.0")
+                        version="0.18.0" if manifest.startswith("qzip-rs/") else "0.20.0")
         with patch("native_build.cargo_package", side_effect=mixed):
-            with self.assertRaisesRegex(ValueError, "obz-rs"):
+            with self.assertRaisesRegex(ValueError, "qzip-rs"):
                 native_version()
 
     def test_version_resource(self):

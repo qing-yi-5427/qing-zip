@@ -14,7 +14,7 @@ if (-not [IO.Path]::IsPathRooted($OutputDirectory)) {
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 Push-Location $projectRoot
 try {
-    $releaseVersion = (Get-Content obz-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
+    $releaseVersion = (Get-Content qzip-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
     $releaseName = "qing-zip-$releaseVersion"
     $stage = Join-Path $OutputDirectory "$releaseName-portable"
     $setup = Join-Path $OutputDirectory "$releaseName-setup.exe"

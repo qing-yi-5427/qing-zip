@@ -48,7 +48,7 @@ use gpui::{prelude::*, *};
 use links::{Draft, Editor};
 use menu::{Menu, Popup};
 use navigation::Nav;
-use obz_core::{
+use qzip_core::{
     engine::{
         Progress,
         file_workspace::{self, LinkKind},

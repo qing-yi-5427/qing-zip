@@ -1,7 +1,7 @@
 //! Optional creation checks must consume the publisher's receipt. A fresh
 //! test by filename may observe another object or discover unrelated volumes.
 use super::{Control, Event, Failure, Output, Progress, Sender, Ticket, execute, request};
-use obz_core::engine::{
+use qzip_core::engine::{
     EngineOptions,
     created_output::{CopyCapture, CopyProof, CreationCapture, UNCONFIRMED},
 };

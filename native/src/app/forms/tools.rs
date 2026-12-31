@@ -362,7 +362,7 @@ impl Work {
             }
             "benchmark" => {
                 let mut r = request("benchmark", "");
-                r.benchmark = Some(obz_core::engine::benchmark::Options {
+                r.benchmark = Some(qzip_core::engine::benchmark::Options {
                     threads: number(&f.value("threads", cx), "线程数", 1, 256)?
                         .ok_or("请输入线程数。")? as u32,
                     dictionary_log: f

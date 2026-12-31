@@ -40,7 +40,7 @@ pub(super) fn source(tab: &Tab, previous: Option<&Request>) -> Result<RepairSour
             || prior.path != tab.path
             || prior.options.reviewed_archive.as_deref() != Some(current))
     {
-        return Err(obz_core::engine::ReviewedInput::STALE.into());
+        return Err(qzip_core::engine::ReviewedInput::STALE.into());
     }
     let location = tab.archive_location()?;
     Ok(RepairSource {
@@ -82,7 +82,7 @@ impl Work {
             .ok_or("请重新打开内层压缩包。")?;
         let current = revision(tab)?;
         if form.get("repair-revision") != current {
-            return Err(obz_core::engine::ReviewedInput::STALE.into());
+            return Err(qzip_core::engine::ReviewedInput::STALE.into());
         }
         let session = tab.nested.as_ref().ok_or("内层归档会话已结束。")?.0;
         let display = tab.archive_location()?.display.into();

@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 edge = Path(os.environ.get('EDGE_EXE', r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'))
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args): pass
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=str(root / 'obz-gui/frontend')))
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=str(root / 'qzip-gui/frontend')))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory(prefix='qz-create-headless-', ignore_cleanup_errors=True) as profile:
     proc = subprocess.Popen([str(edge), '--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', f'--user-data-dir={profile}', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

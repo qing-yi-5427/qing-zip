@@ -39,7 +39,7 @@ class Resources(unittest.TestCase):
         paths = set(re.findall(r'(?:src="|\]\()assets/([^")]+)', readme))
         assets = files(self.stage / "assets")
         self.assertEqual(set(assets), paths)
-        self.assertEqual(assets.pop("qing-zip.png"), (ROOT / "obz-gui/frontend/app-icon.png").read_bytes())
+        self.assertEqual(assets.pop("qing-zip.png"), (ROOT / "qzip-gui/frontend/app-icon.png").read_bytes())
         for name in assets:
             with Image.open(self.stage / "assets" / name) as output, Image.open((ROOT / "assets" / name).with_suffix(".png")) as source:
                 self.assertEqual(output.size, source.size)

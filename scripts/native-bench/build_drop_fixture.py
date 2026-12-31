@@ -1,7 +1,7 @@
 """Build the private, non-distributable UIA drop-target executable offline.
 
 The test-only callback is added to a fresh, verified GPUI source tree under
-obz-gui/target. No native source, delivery, shared target or Cargo cache changes.
+qzip-gui/target. No native source, delivery, shared target or Cargo cache changes.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import native_gpui as g
 
-AREA = g.ROOT / "obz-gui/target"
+AREA = g.ROOT / "qzip-gui/target"
 FIXTURE = HERE / "ole_fixture.rs"
 WIN = "src/platform/windows/window.rs"
 WINDOW = "src/window.rs"
@@ -56,7 +56,7 @@ def verify(exe):
     """A receipt alone must not silently authorize an older or relocated fixture."""
     bundle = exe.parent.parent
     g.check(bundle.parent == AREA and exe == bundle / "bin" / FILES[0],
-            "use the fixture under obz-gui/target")
+            "use the fixture under qzip-gui/target")
     try:
         meta = json.loads(checked_file(exe.with_name("fixture.json")).decode("utf8"))
     except (UnicodeError, json.JSONDecodeError) as err:
@@ -148,7 +148,7 @@ def main():
             "Unexpected target path")
     reviewed = install(bundle)
     shared = ["--offline", "--locked", "--target-dir", str(target), "-j", str(args.jobs)]
-    subprocess.run(["cargo", "build", "--manifest-path", str(g.ROOT / "obz-rs/Cargo.toml"),
+    subprocess.run(["cargo", "build", "--manifest-path", str(g.ROOT / "qzip-rs/Cargo.toml"),
                     "--bins", *shared], check=True)
     subprocess.run(["cargo", "--config", str(bundle / g.CONFIG.name), "build",
                     "--manifest-path", str(g.ROOT / "native/Cargo.toml"),

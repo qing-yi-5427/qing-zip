@@ -40,7 +40,7 @@ pub(super) fn offer_recovery(f: &mut Form, job: &Job) {
     if !matches!(job.recovery_source, jobs::RecoverySource::Archive)
         || !matches!(job.operation.as_str(), "list" | "test" | "extract")
         || job.status != "失败"
-        || obz_core::engine_password::password_error(&job.error)
+        || qzip_core::engine_password::password_error(&job.error)
         || messages::environment_hint(&job.error).is_some()
     {
         return;

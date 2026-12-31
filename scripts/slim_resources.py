@@ -118,7 +118,7 @@ def stage_resources(root: Path, stage: Path):
     assets = stage / "assets"
     assets.mkdir()
     # make_icon.py derives this 128 px PNG from the 1254 px logo. README displays it at 96 px.
-    shutil.copyfile(root / "obz-gui/frontend/app-icon.png", assets / "qing-zip.png")
+    shutil.copyfile(root / "qzip-gui/frontend/app-icon.png", assets / "qing-zip.png")
     (assets / "screenshots").mkdir()
     # Only the packaged README uses these lossless copies. Keep the original
     # PNGs and links in the repository and in standalone ARM64 packages.
@@ -173,13 +173,13 @@ def stage_x64_runtime(runtime_source: Path, stage: Path, x64_files):
 
 LZMA_NOTICE = (
     "\nModified lzma-rust2 0.23.0: see licenses/lzma-rust2-modified-0.23.0/. "
-    "Full source is in the engine-sources release asset and obz-rs/vendor/lzma-rust2.\n"
+    "Full source is in the engine-sources release asset and qzip-rs/vendor/lzma-rust2.\n"
 )
 
 
 def stage_modified_crate(root: Path, stage: Path):
     """Ship the original license and provenance of the local owned-output extension."""
-    modified_crate = root / "obz-rs/vendor/lzma-rust2"
+    modified_crate = root / "qzip-rs/vendor/lzma-rust2"
     modified_notice = stage / "licenses/lzma-rust2-modified-0.23.0"
     modified_notice.mkdir()
     for name in ("LICENSE", "README.md", "QING-ZIP-MODIFICATIONS.md", "UPSTREAM.json"):

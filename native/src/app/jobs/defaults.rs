@@ -1,7 +1,7 @@
 //! Only a fully published extraction earns a new default. The lifetime of
 //! the destination is a tab's lifetime, not the preferences file's.
 use super::{Intent, Preferences, Submission, Ticket, Value, Work, parent};
-use obz_core::engine::deep_extract::Settings;
+use qzip_core::engine::deep_extract::Settings;
 
 #[derive(Default)]
 pub(in crate::app) struct Destination {

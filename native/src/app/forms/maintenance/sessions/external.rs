@@ -54,7 +54,7 @@ fn editor_ticket(
         let password = input
             .filter(|p| !p.is_empty())
             .ok_or("请输入压缩包密码。")?;
-        obz_core::engine_password::validate(&password)
+        qzip_core::engine_password::validate(&password)
             .map_err(|_| "密码含有无法使用的控制字符，请重新输入。")?;
         Some(password)
     } else {
@@ -96,7 +96,7 @@ impl Work {
                 && job.status == "失败"
                 && job.receipt.is_null()
                 && job.progress.partial_output.is_none()
-                && obz_core::engine_password::password_error(&job.error))
+                && qzip_core::engine_password::password_error(&job.error))
             .then(|| (draft.clone(), job.origin_tab()))
         });
         let Some((ticket, owner)) = retry else {

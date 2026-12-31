@@ -41,7 +41,7 @@ def x64_runtime_files(root):
     files += checked_files(nana, nana_manifest["files"])
     files += [nana / "README.txt", nana / "provenance.json"]
 
-    interfaces = root / "obz-rs/native/nana"
+    interfaces = root / "qzip-rs/native/nana"
     headers = read_manifest(interfaces / "interfaces.json")
     if (headers["version"] != nana_manifest["version"]
             or headers["source_archive_sha256"] != nana_manifest["source_archive_sha256"]):

@@ -2,7 +2,7 @@
 //! the current version after choosing the row, without blocking the editor
 //! while the user considers the name. Check it again under the final pin.
 use desktop::nested;
-use obz_core::engine::{JobControl, listing_revision, pin_archive_for_listing};
+use qzip_core::engine::{JobControl, listing_revision, pin_archive_for_listing};
 use qing_desktop as desktop;
 use std::path::Path;
 

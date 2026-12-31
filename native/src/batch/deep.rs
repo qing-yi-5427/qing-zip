@@ -7,7 +7,7 @@ use super::{
     recovery::{Lease, warn},
     run::dispatch_with,
 };
-use obz_core::{
+use qzip_core::{
     engine::{EngineOptions, deep_extract::Settings},
     operations::{OperationResponse, Request},
 };

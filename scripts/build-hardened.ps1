@@ -75,21 +75,21 @@ try {
         $config += Get-Content -LiteralPath (Join-Path $PSScriptRoot 'x64-release.toml') -Raw
     }
     [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
-    foreach ($manifest in @('obz-rs/Cargo.toml', 'obz-gui/Cargo.toml')) {
+    foreach ($manifest in @('qzip-rs/Cargo.toml', 'qzip-gui/Cargo.toml')) {
         $release = @('build', '--release', '--bins')
         if ($shared) {
             $release += @('--features', 'shared-app')
-            if ($manifest -eq 'obz-gui/Cargo.toml') { $release += '--lib' }
+            if ($manifest -eq 'qzip-gui/Cargo.toml') { $release += '--lib' }
         }
         Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + $release + $targetArguments + @('--manifest-path', $manifest)) -Failure "Hardened build failed: $manifest"
     }
     if ($RunTests) {
-        $frontendTests = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'obz-gui/tests') -Filter '*.cjs' -File | Sort-Object Name | ForEach-Object FullName)
+        $frontendTests = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'qzip-gui/tests') -Filter '*.cjs' -File | Sort-Object Name | ForEach-Object FullName)
         if (!$frontendTests.Count) { throw 'Frontend test files are missing' }
         Invoke-HardenedNative -Command $NodePath -Arguments (@('--test') + $frontendTests) -Failure 'Frontend tests failed'
         # Worker lifecycle tests must execute this build's helper, never a stale
         # adjacent executable left by an earlier test run.
-        Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + @('build', '--bins') + $targetArguments + @('--manifest-path', 'obz-rs/Cargo.toml')) -Failure 'Debug worker build failed'
+        Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + @('build', '--bins') + $targetArguments + @('--manifest-path', 'qzip-rs/Cargo.toml')) -Failure 'Debug worker build failed'
         $debugDirectory = Join-Path $TargetDirectory "$Target/debug"
         $testDirectory = Join-Path $debugDirectory 'deps'
         foreach ($name in @('obz.exe', 'obz-worker.exe')) {
@@ -99,7 +99,7 @@ try {
                 Copy-Item -LiteralPath $source -Destination $destination -Force
             }
         }
-        foreach ($manifest in @('obz-rs/Cargo.toml', 'obz-gui/Cargo.toml')) {
+        foreach ($manifest in @('qzip-rs/Cargo.toml', 'qzip-gui/Cargo.toml')) {
             Invoke-HardenedNative -Command $CargoPath -Arguments ($commonArguments + @('test') + $targetArguments + @('--manifest-path', $manifest)) -Failure "Hardened tests failed: $manifest"
         }
     }

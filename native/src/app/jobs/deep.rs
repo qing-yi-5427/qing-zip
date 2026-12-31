@@ -1,7 +1,7 @@
 //! A continuation belongs to a session, never to a reusable operation draft.
 //! Credentials, replacement approval and recycling consent are per attempt.
 use super::{Failure, Intent, Job, Output, Ticket, Value};
-use obz_core::engine::deep_extract::Settings;
+use qzip_core::engine::deep_extract::Settings;
 
 pub(in crate::app) struct Deep {
     pub session: Option<u64>,

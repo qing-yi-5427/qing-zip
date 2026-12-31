@@ -2,7 +2,7 @@
 //! decode does not mean that testing or publishing has finished.
 use super::{Palette, accessibility::Accessibility, bytes, caption, leaf, row};
 use gpui::{prelude::*, *};
-use obz_core::engine::{Progress, REPAIR_PUBLISHING};
+use qzip_core::engine::{Progress, REPAIR_PUBLISHING};
 use std::time::Duration;
 mod labels;
 
@@ -260,7 +260,7 @@ pub fn phase(key: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{Duration, Progress, Tracker, bytes, current, current_percent, phase, quantities};
-    use obz_core::engine::{DeepProgress, ProgressWork};
+    use qzip_core::engine::{DeepProgress, ProgressWork};
 
     fn reading(done: u64, total: u64) -> Progress {
         Progress {

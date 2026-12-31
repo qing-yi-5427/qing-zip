@@ -37,7 +37,7 @@ $shell=Join-Path $output 'shell'
 $packageInput=Join-Path $output 'identity-package'
 New-Item -ItemType Directory -Path (Join-Path $shell 'Assets'),$packageInput | Out-Null
 foreach ($file in @('qing-shell.dll','qing-shell-host.exe')) { Copy-Item -LiteralPath (Join-Path $component $file) -Destination (Join-Path $shell $file) }
-Copy-Item -LiteralPath (Join-Path $repo 'obz-gui\frontend\app-icon.png') -Destination (Join-Path $shell 'Assets\AppIcon.png')
+Copy-Item -LiteralPath (Join-Path $repo 'qzip-gui\frontend\app-icon.png') -Destination (Join-Path $shell 'Assets\AppIcon.png')
 $encoding=New-Object Text.UTF8Encoding($false)
 $publisherXml=[Security.SecurityElement]::Escape($Publisher)
 function Expand-Manifest([string]$name) {

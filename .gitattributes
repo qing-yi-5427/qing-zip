@@ -16,7 +16,7 @@
 # exact bytes are verified by scripts/native_notices.py.
 /licenses/rust/** -whitespace
 /licenses/rav1e-0.7.1/PATENTS -whitespace
-/obz-rs/native/nana/vendor/** -text
-/obz-rs/native/nana/licenses/** -text
+/qzip-rs/native/nana/vendor/** -text
+/qzip-rs/native/nana/licenses/** -text
 # Archive fixtures and decoded expectations must also retain their exact bytes.
-/obz-rs/tests/fixtures/** -text
+/qzip-rs/tests/fixtures/** -text

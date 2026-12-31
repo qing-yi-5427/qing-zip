@@ -301,7 +301,7 @@ print('native Python',sys.version,ssl.OPENSSL_VERSION,sqlite3.sqlite_version)
 """
     runtime=run([py,'-I','-B','-c',code]).stdout.decode().strip()
     checks={}
-    fixtures=ROOT/'obz-rs/tests/fixtures'
+    fixtures=ROOT/'qzip-rs/tests/fixtures'
     expected={'legacy/license2.ace':{'LICENSE':'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4'},
       'disc/method2.isz':{'hello.txt':'0c9f0bc3d5c3c9f057a3403cd0e334968cfd2c96b8bb162db83327c48944e070'},
       'disc/deflate.daa':{'hello.txt':'0c9f0bc3d5c3c9f057a3403cd0e334968cfd2c96b8bb162db83327c48944e070'},
@@ -341,7 +341,7 @@ def main():
     ap.add_argument('--package-only',action='store_true',help='Build the installer and hashes without executing payloads, installation or acceptance tests')
     a=ap.parse_args()
     out=a.dist.resolve();downloads=a.downloads.resolve()
-    version=json.loads((ROOT/'obz-gui/tauri.conf.json').read_text())['version']
+    version=json.loads((ROOT/'qzip-gui/tauri.conf.json').read_text())['version']
     prefix=f'qing-zip-{version}-arm64'
     portable=out/(prefix+'-portable.zip');stage=out/portable.stem;setup=out/(prefix+'-setup.exe')
     assert portable.is_file() and not setup.exists()

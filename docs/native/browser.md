@@ -47,7 +47,7 @@ cargo clippy --manifest-path native-model/Cargo.toml --locked --release --all-ta
 cargo run --manifest-path native-model/Cargo.toml --locked --release --example browser_metrics -- 101
 ```
 
-2026-12-29 在 `4505f9743139937bce54df3027c8a80aeba0edb5` 的 x64 Release 测试通过 26 项，含 6 个库内测试、11 个归档投影、4 个本地浏览和 5 个双位置请求测试。Clippy 对本库启用拒绝警告后通过。依赖 obz-rs 报告 14 条既有未使用代码警告。
+2026-12-29 在 `4505f9743139937bce54df3027c8a80aeba0edb5` 的 x64 Release 测试通过 26 项，含 6 个库内测试、11 个归档投影、4 个本地浏览和 5 个双位置请求测试。Clippy 对本库启用拒绝警告后通过。依赖 qzip-rs 报告 14 条既有未使用代码警告。
 
 在 `a6514b1` 的 Windows x64 Release 构建复跑，30 项通过（库内 6、归档投影 11、本地浏览 6、双位置操作 7），本库 Clippy 通过。新增场景含过滤前后两套选区的身份复核、203 个普通来源按批比对元数据和检查阶段取消、同一策略的确认与提交、结构化回执的严重程度。独立临时目录中没有执行实际移动、覆盖或特殊文件系统操作。本地记录见 `evidence/browser-model/updated-release-tests.log` 和 `updated-clippy.log`。
 
@@ -106,7 +106,7 @@ Windows 11 专业版 26300，AMD Ryzen 7 9800X3D（8 核 16 线程），zh-CN，
 
 - 宽匹配直接共享完整有序投影，部分命中仅在限定内存内可保留同一组 Windows 排序规则时复用顺序。名称方向改变仍按目录和文件分组，有路径歧义时重新排序，确保同名成员保留原先身份。折叠根节点只保留根，重新展开时尊重先前折叠的后代。
 - 乱序中文首次建索引、100 项中文搜索、唯一项搜索、打开大目录的中位数略高。分层索引 P99 从 12.8542 ms 到 17.0323 ms。两轮数据无法断言差异源于代码。小于 0.001 ms 的时延受计时器分辨率影响。实测改善集中在原先重复计算排序键的宽匹配和改向。
-- `cargo test --manifest-path native-model/Cargo.toml --locked --offline -j3 --release --lib --test archive` 通过库内 7 项和归档 20 项。包括同名顺序、全匹配与原选择独立、4,096 行混合名称的普通与自然排序同重新构建结果一致、折叠根后仍保留下级状态。Clippy 检查库、归档测试与该示例，`--no-deps -- -D warnings` 通过。依赖 obz-rs 另有 14 条未使用代码警告。
+- `cargo test --manifest-path native-model/Cargo.toml --locked --offline -j3 --release --lib --test archive` 通过库内 7 项和归档 20 项。包括同名顺序、全匹配与原选择独立、4,096 行混合名称的普通与自然排序同重新构建结果一致、折叠根后仍保留下级状态。Clippy 检查库、归档测试与该示例，`--no-deps -- -D warnings` 通过。依赖 qzip-rs 另有 14 条未使用代码警告。
 
 回执保存在 `evidence/browser-model`，同名 `-run.json` 附模型源码散列、示例源码散列、编译器与二进制信息。优化前后 EXE 的 SHA-256 分别为 `19adcb8ab17bc3c00dc9b3b3ae362e6b2ee658c0e00983eb74c857e3b66d0243` 和 `cee7f3b27f295b1d6f4e41a7e7dbf7169d271798d8a6b85673140456167dd434`。
 
@@ -295,7 +295,7 @@ python -B -X utf8 scripts/native-bench/browser.py --exe native/target/debug/qing
 
 `af87d05` 为 15 类文件与目录绘制了两套尺寸、明暗各一套的图形，统一用于归档列表、平铺、大图标、来源选择、最近记录、双栏文件和批处理条目。小图标减少文字横线和拉链齿数。预览可用时仍优先显示真实缩略图。`native/build.rs` 使用现有 resvg 生成 PNG，输入位于 `native/src/ui/assets/file_icon`，纳入 `scripts/native_provenance.py` 现有源码目录核对。运行时从末级名称识别后缀，不访问系统图标、文件内容或网络。缓存按类型、主题、大小首次加载，同类文件共享纹理，列表滚动不会按文件积累图片。
 
-本轮构建的 60 张 PNG 共 445,996 字节，逐张读回检查外围一圈完全透明。解码后 36 和 176 两种边长的像素负载即使全部加载也为 3,872,640 字节，这是由尺寸与数量推算的上限，不含 GPUI、GPU 图集和分配器开销。文件类型及尺寸的两项离线测试通过，见 `resume4-icon-test2.log`。`resume4-icon-clippy.log` 记录 native 库与主程序 Clippy `--no-deps -- -D warnings` 通过。依赖 obz-rs 仍有未使用代码警告，proc-macro-error2 有未来兼容提示。
+本轮构建的 60 张 PNG 共 445,996 字节，逐张读回检查外围一圈完全透明。解码后 36 和 176 两种边长的像素负载即使全部加载也为 3,872,640 字节，这是由尺寸与数量推算的上限，不含 GPUI、GPU 图集和分配器开销。文件类型及尺寸的两项离线测试通过，见 `resume4-icon-test2.log`。`resume4-icon-clippy.log` 记录 native 库与主程序 Clippy `--no-deps -- -D warnings` 通过。依赖 qzip-rs 仍有未使用代码警告，proc-macro-error2 有未来兼容提示。
 
 2026-12-29，含上述修改的 x64 Debug `2ee3c4a5025ee88a2ec48d48253a0a9f99bc3f05b9fae5a9f66a6f176e5b8146`。G 盘独立临时目录、私有桌面、同一客户区尺寸及 DPI，运行 `browser_icons.py` 与 `browser_scale.py`，参数与上节相同。`audit_workbench.py --pixels` 核对 3 个用例、3 次启动与 23 张截图。
 
@@ -419,7 +419,7 @@ python -B -X utf8 scripts/native-bench/browser.py --exe native/target/debug/qing
 - 搜索从 `q` 收窄至 `Qx` 时，若某组最后一个非 ASCII 名称被过滤，需改用 ASCII 名称顺序。原实现复用了 Windows 的语言排序，导致目录 `Qx_a/` 排在 `Qx-a/` 前面，直接搜索的结果相反。十万项样本的前缀检索与直接搜索也不一致。两个失败均保留在 `evidence/browser-model/resume25-before.log`。
 - 修复 `e5105b9` 保留目录优先和主键顺序，按目录、文件及同键组分别判定是否需重排。单元覆盖目录内与全包范围、普通与自然排序、名称和三个非名称列的正反向，以及十万项收窄为 75,000 项再收窄为 50,000 项，逐行比对顺序并核对清空后的选择与焦点。模型 8 + 27 项通过，日志为 `resume25-after.log` 和 `resume25-clippy.log`。
 - 修复 `9cde2c7` 将选中或取消同类型的意图保存在标签的待处理请求中。后续排序和连续搜索基于最初的目标类型执行，取消或旧行位置失效时不改变已发布的状态。`app::navigation::projection` 五项通过，日志为 `resume26-tests.log` 和 `resume26-clippy.log`。
-- `71db703` 在筛选期间标记失去非 ASCII 成员的组，省去纯 ASCII 子集对旧清单的回扫。对大小写混合的 ASCII 子串，先在原字节上查找，保留 `İ`、`K` 等字符可能产生的 Unicode 小写匹配。模型 8 + 28 项通过，包含中文目录下的特殊字符。`resume25-fast-test.log` 和 `resume25-fast-clippy.log` 记录测试与本包严格检查，依赖 `obz-rs` 另报 13 条未使用代码警告。
+- `71db703` 在筛选期间标记失去非 ASCII 成员的组，省去纯 ASCII 子集对旧清单的回扫。对大小写混合的 ASCII 子串，先在原字节上查找，保留 `İ`、`K` 等字符可能产生的 Unicode 小写匹配。模型 8 + 28 项通过，包含中文目录下的特殊字符。`resume25-fast-test.log` 和 `resume25-fast-clippy.log` 记录测试与本包严格检查，依赖 `qzip-rs` 另报 13 条未使用代码警告。
 
 ### 搜索收窄的 Release 模型计时
 
@@ -431,7 +431,7 @@ python -B -X utf8 scripts/native-bench/browser.py --exe native/target/debug/qing
 cargo test --manifest-path native-model/Cargo.toml --offline --locked --release -j3 --test search_metrics -- --ignored --nocapture --test-threads=1
 ~~~
 
-跨版本使用同一份测试、锁文件与引擎，分别复制 `native-model` 源码到临时目录，调整指向同一 `obz-rs` 的路径。为避免同一目标目录下两个 Cargo 包复用产物，分别以 `qing-model-before`、`qing-model-after`、`qing-model-fast` 命名并保留相同库名 `qing_model`。首轮同名构建的 EXE 散列相同，已排除。每个有效测试程序的 SHA-256 与开始、结束时间见对应 `summary.json`。
+跨版本使用同一份测试、锁文件与引擎，分别复制 `native-model` 源码到临时目录，调整指向同一 `qzip-rs` 的路径。为避免同一目标目录下两个 Cargo 包复用产物，分别以 `qing-model-before`、`qing-model-after`、`qing-model-fast` 命名并保留相同库名 `qing_model`。首轮同名构建的 EXE 散列相同，已排除。每个有效测试程序的 SHA-256 与开始、结束时间见对应 `summary.json`。
 
 19:05:48 至 19:05:59 UTC，比对 `78b54c0` 和 `e5105b9`。旧版在两次运行中的混合名称、大小同键两项均与直接检索次序不符，按预期返回测试失败。修复后五项均一致，但纯 ASCII 收窄到 500 项的中位数从 2.5931 升至 3.4154，收窄到 50,000 项从 2.0357 升至 3.3359。该轮用于定位代价。完整汇总 `evidence/browser-model/resume27-summary.json` 的 SHA-256 为 `0413d03687b9cb81b4891808c633378eca627981a8f06307228e75316d454a4e`。
 

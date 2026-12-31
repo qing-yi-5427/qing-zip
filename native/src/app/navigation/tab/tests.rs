@@ -1,6 +1,6 @@
 use super::{Arc, Loaded, Ordering, Preferences, Tab, desktop, jobs};
 use desktop::jobs::ArchiveListing;
-use obz_core::engine::Entry;
+use qzip_core::engine::Entry;
 
 fn fixture(version: &str) -> Box<Loaded> {
     let entries = Arc::new(vec![Entry {

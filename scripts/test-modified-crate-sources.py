@@ -18,18 +18,18 @@ class SourcePackageTests(unittest.TestCase):
             scripts.mkdir()
             for name in ("package-engine-sources.py", "modified_crate_sources.py"):
                 shutil.copyfile(Path(__file__).parent / name, scripts / name)
-            vendor = root / "obz-rs/vendor/lzma-rust2"
+            vendor = root / "qzip-rs/vendor/lzma-rust2"
             for name in ("LICENSE", "Cargo.toml", "UPSTREAM.json", "QING-ZIP-MODIFICATIONS.md", "src/lib.rs", "Cargo.lock", ".cargo_vcs_info.json"):
                 path = vendor / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(("synthetic " + name).encode())
-            patches = root / "obz-rs/native/nana"
+            patches = root / "qzip-rs/native/nana"
             patches.mkdir(parents=True)
             for name in ("zip-aes-acp.patch", "zip-aes-build.md"):
                 (patches / name).write_text("fixture " + name)
-            subprocess.run(["git", "-C", str(root), "add", "obz-rs"], check=True)
-            (root / "obz-gui").mkdir()
-            (root / "obz-gui/tauri.conf.json").write_text('{"version":"test"}')
+            subprocess.run(["git", "-C", str(root), "add", "qzip-rs"], check=True)
+            (root / "qzip-gui").mkdir()
+            (root / "qzip-gui/tauri.conf.json").write_text('{"version":"test"}')
             for component, relative, url in (
                 ("nanazip", "nanazip-7.0.1882.0/NanaZip-7.0.1882.0-source.zip", "https://api.github.com/repos/M2Team/NanaZip/fixture"),
                 ("7zip", "7zip-26.06/7z2606-src.7z", "https://github.com/ip7z/7zip/fixture"),

@@ -1,7 +1,7 @@
 //! The choice of source fixes the checks required at publication. An open
 //! archive, a live working file and a retained recovery record are distinct.
 use super::*;
-use obz_core::engine::{JobControl, ReviewedInput};
+use qzip_core::engine::{JobControl, ReviewedInput};
 
 mod target;
 mod working;

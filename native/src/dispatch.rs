@@ -8,7 +8,7 @@ mod verification;
 use verification::drive;
 pub mod volumes;
 use async_channel::{Receiver, Sender};
-use obz_core::{
+use qzip_core::{
     engine::Progress,
     operations::{OperationResponse, Request},
 };

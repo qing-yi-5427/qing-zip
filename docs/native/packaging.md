@@ -4,7 +4,7 @@
 
 ## 构建工具
 
-需要 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 `fxc.exe`、Git、Python 3.11 以上和完整的 NSIS 官方 ZIP 解压目录。脚本从 `native/Cargo.toml` 读取版本，并核对 `obz-gui`、`obz-rs`、`native-model` 三份清单中的名称与版本。从 `native/release.toml` 读取 x64 硬化配置。构建进程不能通过环境变量另行覆盖 Rust 编译标志。
+需要 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 `fxc.exe`、Git、Python 3.11 以上和完整的 NSIS 官方 ZIP 解压目录。脚本从 `native/Cargo.toml` 读取版本，并核对 `qzip-gui`、`qzip-rs`、`native-model` 三份清单中的名称与版本。从 `native/release.toml` 读取 x64 硬化配置。构建进程不能通过环境变量另行覆盖 Rust 编译标志。
 
 `scripts/native-nsis.json` 保存普通发行 ZIP 和其中十个文件的 SHA-256。可在解压前用 `python -X utf8 scripts/native_nsis.py .\tools\nsis-3.11.zip` 离线核对。换用其他版本前，先复核对应许可、引导程序、插件及脚本展开结果。
 

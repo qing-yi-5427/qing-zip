@@ -5,7 +5,7 @@ opt-level = "z"
 codegen-units = 1
 lto = true
 
-[profile.release.package."obz-rs"]
+[profile.release.package."qzip-rs"]
 opt-level = "s"
 
 [profile.release.package."sha2"]

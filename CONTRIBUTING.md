@@ -15,7 +15,7 @@ python -B -X utf8 scripts/test-native-provenance.py
 python -B -X utf8 scripts/test-audit-native-build.py
 ~~~
 
-`native` 是 GPUI 应用，`native-model` 管理列表模型，`obz-gui` 提供桌面服务，`obz-rs` 包含归档核心和命令行程序。上面的测试只涵盖其中一部分。普通 Cargo 构建可用于调试。交付需要 `scripts/build-native.py` 完成平台补丁准备、受控构建、来源和许可核对、打包和离线审核。版本变化时同步更新四份 Cargo 清单与相应锁文件，安装器内部助手另行管理。
+`native` 是 GPUI 应用，`native-model` 管理列表模型，`qzip-gui` 提供桌面服务，`qzip-rs` 包含归档核心和命令行程序。上面的测试只涵盖其中一部分。普通 Cargo 构建可用于调试。交付需要 `scripts/build-native.py` 完成平台补丁准备、受控构建、来源和许可核对、打包和离线审核。版本变化时同步更新四份 Cargo 清单与相应锁文件，安装器内部助手另行管理。
 
 ## 回归与提交
 

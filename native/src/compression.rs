@@ -3,7 +3,7 @@
 pub mod names;
 mod output;
 use crate::dispatch::{Ticket, request};
-use obz_core::engine::EngineOptions;
+use qzip_core::engine::EngineOptions;
 pub use output::{adjust_extension, check_directory, format_from_name, split_destination};
 use std::{collections::HashSet, path::Path};
 

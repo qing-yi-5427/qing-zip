@@ -78,7 +78,7 @@ def verify_extra_notices(stage, inventory, nsis_version):
         expected[name] = digest
     for filename in ("LICENSE", "README.md", "QING-ZIP-MODIFICATIONS.md", "UPSTREAM.json"):
         key = f"licenses/lzma-rust2-modified-0.23.0/{filename}"
-        expected[key] = sha(ROOT / "obz-rs/vendor/lzma-rust2" / filename)
+        expected[key] = sha(ROOT / "qzip-rs/vendor/lzma-rust2" / filename)
     expected["licenses/NSIS-COPYING.txt"] = distributions()[nsis_version]["files"]["COPYING"]
     rust = {"licenses/" + n for n in ("native-rust-crates.sha256", "native-rust-files.sha256",
                                        "rav1e-0.7.1/PATENTS", "rust-notices.zip")}

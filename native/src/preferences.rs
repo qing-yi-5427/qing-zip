@@ -6,7 +6,7 @@ use document::Snapshot;
 mod store;
 pub use store::{ProfileEdit, ProfileUpdate, SharedSettings, Store};
 
-use obz_core::engine::deep_extract::Settings as Limits;
+use qzip_core::engine::deep_extract::Settings as Limits;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{

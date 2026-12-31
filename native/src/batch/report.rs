@@ -1,5 +1,5 @@
 use super::{Mode, Plan, Policy, Status};
-use obz_core::operations::OperationResponse;
+use qzip_core::operations::OperationResponse;
 use qing_desktop::jobs::Snapshot;
 use serde_json::Value;
 use std::{fmt, sync::Arc};
@@ -81,7 +81,7 @@ impl Entry {
     pub(super) fn failure(&mut self, message: String) {
         self.status = Status::Failed;
         self.awaiting_review =
-            message.contains(obz_core::engine::operation_preview::STALE_CONFLICTS);
+            message.contains(qzip_core::engine::operation_preview::STALE_CONFLICTS);
         self.message = message;
     }
 
@@ -401,7 +401,7 @@ mod receipt_tests {
         Snapshot {
             id: 1,
             status: "complete".into(),
-            progress: obz_core::engine::JobControl::new().snapshot(),
+            progress: qzip_core::engine::JobControl::new().snapshot(),
             error: None,
             result: Some(Arc::new(OperationResponse::Json(data))),
         }

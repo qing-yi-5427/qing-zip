@@ -107,7 +107,7 @@ $desktop += @(
     'associations::simulated::setup::native_setup_reports_foreign_open_with_but_honors_explicit_opt_out'
     'associations::simulated::setup::native_setup_only_adds_missing_application_fields_and_honors_late_opt_out'
 )
-cargo test --locked --offline --manifest-path obz-gui/Cargo.toml --lib --jobs 2 --target-dir $target -- --test-threads=1 --exact @desktop
+cargo test --locked --offline --manifest-path qzip-gui/Cargo.toml --lib --jobs 2 --target-dir $target -- --test-threads=1 --exact @desktop
 $deploy = @(
     'tests::legacy_catalog_matches_pinned_release_shape'
     'tests::absent_metadata_never_confers_ownership'

@@ -42,7 +42,7 @@ python -B -X utf8 scripts/native-bench/workbench_intake_limits.py --exe $DropFix
 
 ## 2026-12-30 · 混合投递专用程序
 
-使用 `build_drop_fixture.py --name ole-v20-01 --jobs 3` 离线构建独立 Debug 程序。构建开始于 `202eed7`，结束时为 `501d22e`，期间提交只涉及大列表记录与测试脚本。前后核验的 417 份程序和测试输入均未变化。相较上面的便携候选，这份测试程序已包含结构化说明文字调整及进程内 OLE 测试模块。测试程序不用于分发。编译日志保留了 obz-rs 未使用代码、GPUI 数值类型和 proc-macro-error2 将来兼容性的警告。
+使用 `build_drop_fixture.py --name ole-v20-01 --jobs 3` 离线构建独立 Debug 程序。构建开始于 `202eed7`，结束时为 `501d22e`，期间提交只涉及大列表记录与测试脚本。前后核验的 417 份程序和测试输入均未变化。相较上面的便携候选，这份测试程序已包含结构化说明文字调整及进程内 OLE 测试模块。测试程序不用于分发。编译日志保留了 qzip-rs 未使用代码、GPUI 数值类型和 proc-macro-error2 将来兼容性的警告。
 
 | 核对项 | SHA-256 |
 | --- | --- |
@@ -54,4 +54,4 @@ python -B -X utf8 scripts/native-bench/workbench_intake_limits.py --exe $DropFix
 
 I02 通过。进入、移动、放下各一次，均返回复制效果。只点击一次“继续”。深度解压窗口仅显示 `套件.zip`，新建窗口只有 `说明.txt`。关闭两份草稿后，工作台仅保留 `手册.zip`，显示 `首页.txt`，最近记录也只有该包。输入目录清单一致，进程正常退出。已复核 4 张截图摘要和用例回执。
 
-验收后只清理 `obz-gui/target/ole-v20-01/cargo-target` 的独立编译缓存，保留 `bin` 下的测试程序和清单、校验所需 GPUI 测试源码及运行证据。
+验收后只清理 `qzip-gui/target/ole-v20-01/cargo-target` 的独立编译缓存，保留 `bin` 下的测试程序和清单、校验所需 GPUI 测试源码及运行证据。

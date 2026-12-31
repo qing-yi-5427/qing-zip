@@ -1,6 +1,6 @@
 //! Pure request construction and receipt presentation. Do not submit any of
 //! the generated requests to the engine or interact with Windows links/ADS.
-use obz_core::engine::file_workspace::{LinkKind, LinkReceipt, StreamInfo, StreamInventory};
+use qzip_core::engine::file_workspace::{LinkKind, LinkReceipt, StreamInfo, StreamInventory};
 use qing_model::{workspace::*, Browser, Entry, LocalBrowser, Scope};
 use serde_json::json;
 use std::sync::Arc;

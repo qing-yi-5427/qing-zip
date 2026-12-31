@@ -23,7 +23,7 @@ fn revise(ticket: &mut Ticket, dest: String, policy: &str) -> Result<(), String>
 
 pub(super) fn fields(f: &mut Form, j: &Job, ticket: &Ticket, cx: &mut App) {
     let request = &ticket.request;
-    if j.error == obz_core::engine::ReviewedInput::STALE {
+    if j.error == qzip_core::engine::ReviewedInput::STALE {
         f.note("若压缩包正被占用，请在占用程序关闭文件后重试。若内容有变，请重新打开压缩包并选择文件。");
     }
     f.field(
@@ -47,7 +47,7 @@ pub(super) fn fields(f: &mut Form, j: &Job, ticket: &Ticket, cx: &mut App) {
         extract::policies(),
         request.options.overwrite.clone(),
     );
-    if !obz_core::engine_password::password_error(&j.error) {
+    if !qzip_core::engine_password::password_error(&j.error) {
         f.check("retry-locked", "需要解压密码", false);
         f.show_when("retry-locked", |f| {
             f.password(String::new(), false, cx);

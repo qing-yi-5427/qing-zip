@@ -206,7 +206,7 @@
 | --- | --- | --- | --- | --- |
 | N01 | 双击内包或作为压缩包打开 | 已打开的同一父子项复用标签，分层密码不混用。内层临时路径不出现在最近列表。父链、成员和原包可追溯，打开失败释放会话。 | app.js 5421–5428，nested.rs，nested-tabs.cjs | PASS [普通范围](ab-workbench-20.md#普通范围验收) |
 | N02 | 内层编辑与逐层写回 | 改动标识、保存到外层、祖先重新载入。内部成功但外层冲突时提示真实结果并保留可恢复副本。深层关闭、关闭其余、退出按父子关系处理，确认保存/丢弃/返回。 | app.js 5429–5460，check-nested-multi-layer.py，nested_multi_layer_recovery.py，nested_save_capacity.py | PASS [普通范围](ab-workbench-16.md#普通范围验收) |
-| N03 | 外部编辑会话 | 明确选中单文件，默认记事本或用户选择的编辑器。编辑进程仍运行、转交另一窗口、退出三态分开。检查已保存内容、另存、确认写回、结束不写回，切换多个会话不能混淆。仅用受控测试编辑器。 | editor_process.rs，app.js 5528–5572，obz-gui/tests/fixtures/editor.rs，[窗口复核](save-as.md) | PASS [普通范围](ab-workbench-16.md#普通范围验收) |
+| N03 | 外部编辑会话 | 明确选中单文件，默认记事本或用户选择的编辑器。编辑进程仍运行、转交另一窗口、退出三态分开。检查已保存内容、另存、确认写回、结束不写回，切换多个会话不能混淆。仅用受控测试编辑器。 | editor_process.rs，app.js 5528–5572，qzip-gui/tests/fixtures/editor.rs，[窗口复核](save-as.md) | PASS [普通范围](ab-workbench-16.md#普通范围验收) |
 | N04 | 保留编辑副本 | 结束时说明工作副本的状态，之后编辑不悄悄写回。重启后按包名和成员找回并另存，源被替换或选择过期时拒绝。失败不得丢失工作副本。 | edit_copies.rs，app.js 5573–5606，nested_restart_gui.py，[窗口复核](save-as.md) | PASS [普通范围](ab-workbench-16.md#普通范围验收) |
 
 ### P · 预览、密码本和隐私
@@ -334,4 +334,4 @@
 
 - 固定 Git 树内 `obz-gui/src` 为 35 个 Rust 文件、140 个 `#[test]` 属性，`obz-rs/src` 119 个文件、674 个属性，`obz-rs/tests` 33 个文件、225 个属性。属性数只作范围索引，包含条件编译与环境限定项。`obz-gui/tests/desktop.rs` 另有桌面集成入口。51 个 `.cjs` 文件提供旧交互契约，不能在 GPUI 上原样执行。
 - `scripts` 有 121 个 Python 文件、18 个 PowerShell 文件，混有辅助模块、历史对比、托管机专用、ARM64 和当前系统不宜直接执行的项目。`.github/workflows` 共 15 份 YAML。自动验收需要拆分普通样本、需隔离验证及需要真实前台的场景。旧 WebView 选择器不能作为新版验收依据。
-- `start_operation` 还会按类型进入 `obz-rs/src/operations.rs`，并由 `jobs.rs` 分流嵌套、外部编辑和深度操作。核销依据是入口可达、请求与用户意图一致、实际文件和可恢复状态正确。清单的绿色检查只验证覆盖索引，未验证这些运行条件。
+- `start_operation` 还会按类型进入 `qzip-rs/src/operations.rs`，并由 `jobs.rs` 分流嵌套、外部编辑和深度操作。核销依据是入口可达、请求与用户意图一致、实际文件和可恢复状态正确。清单的绿色检查只验证覆盖索引，未验证这些运行条件。

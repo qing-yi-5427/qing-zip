@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def source_members(root: Path) -> dict[str, bytes]:
-    relative = "obz-rs/vendor/lzma-rust2"
+    relative = "qzip-rs/vendor/lzma-rust2"
     names = subprocess.check_output(
         ["git", "-C", str(root), "ls-files", "-z", "--", relative]
     ).decode("utf-8").split("\0")

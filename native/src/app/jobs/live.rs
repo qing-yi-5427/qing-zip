@@ -14,7 +14,7 @@ fn depth(p: &Progress) -> Option<(usize, &str)> {
 fn cancellation_wait(phase: &str, cancelling: bool) -> Option<&'static str> {
     if phase == "recycling" {
         Some("请等待回收完成")
-    } else if phase == obz_core::engine::REPAIR_PUBLISHING {
+    } else if phase == qzip_core::engine::REPAIR_PUBLISHING {
         Some("等待副本保存")
     } else if cancelling {
         Some("正在取消")
@@ -140,7 +140,7 @@ mod tests {
         assert_eq!(cancellation_wait("extracting", true), Some("正在取消"));
         for cancelling in [false, true] {
             assert_eq!(
-                cancellation_wait(obz_core::engine::REPAIR_PUBLISHING, cancelling),
+                cancellation_wait(qzip_core::engine::REPAIR_PUBLISHING, cancelling),
                 Some("等待副本保存")
             );
             assert_eq!(

@@ -1,7 +1,7 @@
 """Build a measured CLI package variant from the exact release source tree.
 
 Experimental, never installed. Both targets use the release configuration and
-locked obz-rs dependencies. No GUI, switch to another runtime or command relay.
+locked qzip-rs dependencies. No GUI, switch to another runtime or command relay.
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def check_sources(root):
 def locked_packages(root):
     def packages(folder):
         return tomllib.loads((folder / "Cargo.lock").read_text("utf-8"))["package"]
-    expected = packages(root / "src/obz-rs")
+    expected = packages(root / "src/qzip-rs")
     actual = packages(root / "component")
     added = [p for p in actual if p not in expected]
     require(len(added) == 1 and added[0]["name"] == "qing-zip-cli-component"
@@ -117,7 +117,7 @@ def build(root):
         path.parent.mkdir(exist_ok=True)
         with path.open("xb") as out:
             out.write(template(name).read_bytes())
-    shutil.copyfile(root / "src/obz-rs/Cargo.lock", folder / "Cargo.lock")
+    shutil.copyfile(root / "src/qzip-rs/Cargo.lock", folder / "Cargo.lock")
     # Resolve only the local package and check the entire graph against the
     # engine lock before compiling anything.
     subprocess.run(["cargo", "tree", "--offline", "--manifest-path", str(folder / "Cargo.toml"),

@@ -26,7 +26,7 @@ jobs:
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory evidence | Out-Null
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Disposable hosted Windows x64 required' }
-          git diff --quiet 51a68cc32bafcd535eac6cef8eee5169a54adcbe HEAD -- obz-gui obz-rs runtime assets licenses scripts/installer.nsi scripts/package.py scripts/x64_runtime.py scripts/audit_pe_security.py scripts/verify-runtime.py
+          git diff --quiet 51a68cc32bafcd535eac6cef8eee5169a54adcbe HEAD -- qzip-gui qzip-rs runtime assets licenses scripts/installer.nsi scripts/package.py scripts/x64_runtime.py scripts/audit_pe_security.py scripts/verify-runtime.py
           if ($LASTEXITCODE) { throw 'Product or package inputs differ from the reference build' }
           @{source=(git rev-parse HEAD).Trim();reference_source='51a68cc32bafcd535eac6cef8eee5169a54adcbe';reference_run='45100520858';stage='download-pending'} | ConvertTo-Json | Set-Content evidence/bootstrap.json -Encoding utf8
           python scripts/test-hosted-installer-guard.py

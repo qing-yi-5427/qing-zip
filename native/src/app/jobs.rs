@@ -383,7 +383,7 @@ impl Work {
                 }
                 let visible_open = self.pending.accepts(job.open_choice);
                 let needs_password =
-                    !cancelled && obz_core::engine_password::password_error(&message);
+                    !cancelled && qzip_core::engine_password::password_error(&message);
                 if matches!(intent, Intent::Drag(_) | Intent::Clipboard { .. }) {
                     job.progress.partial_output = None;
                     job.output.clear();

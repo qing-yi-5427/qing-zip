@@ -429,8 +429,8 @@ profile!(
 #[test]
 fn unfinished_cleanup_does_not_offer_retry_or_an_unknown_directory() {
     let mut entry = Entry::new("source.zip".into(), "out".into());
-    let mut progress = obz_core::engine::JobControl::new().snapshot();
-    progress.partial_output = Some(obz_core::engine::PartialOutput {
+    let mut progress = qzip_core::engine::JobControl::new().snapshot();
+    progress.partial_output = Some(qzip_core::engine::PartialOutput {
         destination: String::new(),
         retained: 0,
         cleanup_incomplete: true,
@@ -459,8 +459,8 @@ fn unfinished_cleanup_does_not_offer_retry_or_an_unknown_directory() {
 #[test]
 fn partial_failure_never_offers_an_unverified_member_retry() {
     let mut entry = Entry::new("source.zip".into(), "out".into());
-    let mut progress = obz_core::engine::JobControl::new().snapshot();
-    progress.partial_output = Some(obz_core::engine::PartialOutput {
+    let mut progress = qzip_core::engine::JobControl::new().snapshot();
+    progress.partial_output = Some(qzip_core::engine::PartialOutput {
         destination: "out".into(),
         retained: 2,
         cleanup_incomplete: true,

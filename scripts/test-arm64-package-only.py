@@ -11,7 +11,7 @@ class PackageOnlyTests(unittest.TestCase):
     def context(self, fail_build=False):
         source = Path(__file__).with_name('check-arm64-package.py').read_text(encoding='utf-8')
         main = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'main')
-        storage = {'/project/obz-gui/tauri.conf.json': '{"version":"0.11.23"}',
+        storage = {'/project/qzip-gui/tauri.conf.json': '{"version":"0.11.23"}',
                    '/dist/qing-zip-0.11.23-arm64-portable.zip': 'portable package bytes'}
 
         class MemoryPath:

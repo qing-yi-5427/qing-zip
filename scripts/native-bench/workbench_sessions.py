@@ -326,7 +326,7 @@ def setup_editor(profile, result):
     helper = Path(env["TEMP"])/"Controlled Editor.exe"
     require(helper.resolve().is_relative_to(profile) and not helper.exists(),
             "Editor destination outside private profile or already present")
-    source = ROOT/"obz-gui/tests/fixtures/editor.rs"
+    source = ROOT/"qzip-gui/tests/fixtures/editor.rs"
     subprocess.run(["rustc", "--edition=2021", source, "-o", helper], check=True,
                    cwd=profile, env=env, timeout=50, capture_output=True,
                    creationflags=subprocess.CREATE_NO_WINDOW)

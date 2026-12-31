@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 import zipfile
 
-MANIFEST = Path(__file__).resolve().parents[1] / 'obz-rs/native/nana/provenance-arm64.json'
+MANIFEST = Path(__file__).resolve().parents[1] / 'qzip-rs/native/nana/provenance-arm64.json'
 FILES = {'NanaZip.Universal.Console.exe', 'NanaZip.Core.dll', 'NanaZip.Codecs.dll',
          'NanaZip.ZS.Codecs.dll', 'K7Base.dll', 'K7User.dll'}
 

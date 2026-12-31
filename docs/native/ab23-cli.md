@@ -54,7 +54,7 @@
 
 ## 暂不切换的原因
 
-- 有些内部命令依赖 `obz.exe`。例如[部分带前缀的 ZIP 列表](../../obz-rs/src/engine/zip_listing.rs)、[RAR 列表](../../obz-rs/src/engine/rar_listing.rs)和[部分分卷选解](../../obz-rs/src/engine/selected_worker.rs)。拆分将使这些路径也依赖另一份文件。
+- 有些内部命令依赖 `obz.exe`。例如[部分带前缀的 ZIP 列表](../../qzip-rs/src/engine/zip_listing.rs)、[RAR 列表](../../qzip-rs/src/engine/rar_listing.rs)和[部分分卷选解](../../qzip-rs/src/engine/selected_worker.rs)。拆分将使这些路径也依赖另一份文件。
 - 启动器目前只接受绝对盘符路径，并要求直接使用同目录的配套库。实验检查了正常布局和内存中的缺件、错配清单。仍需核实应用在缺件、占用、修复、取消、多进程、管道重定向和不同安装位置下的行为。特殊文件系统测试只能在获准的可丢弃环境运行。
 - 发布版[打包清单](../../scripts/native_package.py)禁止加入根目录 DLL。若后续采用，须独立核定库、编译凭据、装载规则、许可证、安装顺序及[升级回退](upgrade-rehearsal.md)。不能混用试验件与正式目录。
 

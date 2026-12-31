@@ -1,9 +1,9 @@
 //! A recovery row is not a path-based authorization. Retain a check mark
 //! across a refresh only for an unchanged, still eligible entry.
-use obz_core::engine::recovery_files::Folder;
+use qzip_core::engine::recovery_files::Folder;
 use std::collections::{BTreeSet, HashSet};
 
-const LIMIT: usize = 32; // obz_core::engine::recovery_files::review
+const LIMIT: usize = 32; // qzip_core::engine::recovery_files::review
 const STALE: &str = "恢复目录已变化或正在使用，请重新核对。";
 
 pub struct RecoveryList {

@@ -79,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $manifest = Get-Content obz-rs/native/nana/provenance-arm64.json -Raw | ConvertFrom-Json
+          $manifest = Get-Content qzip-rs/native/nana/provenance-arm64.json -Raw | ConvertFrom-Json
           $archive = Join-Path $env:RUNNER_TEMP 'nanazip-binaries.zip'
           try {
             Invoke-WebRequest $manifest.package_url -OutFile $archive -MaximumRetryCount 2 -RetryIntervalSec 3 -ErrorAction Stop
@@ -102,7 +102,7 @@ jobs:
       - name: Selected pure frontend regressions
         shell: pwsh
         run: |
-          node --test obz-gui/tests/archive-columns.cjs obz-gui/tests/archive-properties.cjs obz-gui/tests/archive-metadata.cjs obz-gui/tests/archive-row-window.cjs obz-gui/tests/folder-projection.cjs obz-gui/tests/archive-tab-focus.cjs
+          node --test qzip-gui/tests/archive-columns.cjs qzip-gui/tests/archive-properties.cjs qzip-gui/tests/archive-metadata.cjs qzip-gui/tests/archive-row-window.cjs qzip-gui/tests/folder-projection.cjs qzip-gui/tests/archive-tab-focus.cjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/test-native-menu-accessibility.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -125,7 +125,7 @@ jobs:
             'engine::parent_round_robin_requires_owned_direct_memory_error_publication'
           )
           foreach ($testName in $tests) {
-            $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $testName -- --exact --nocapture 2>&1 | Out-String)
+            $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $testName -- --exact --nocapture 2>&1 | Out-String)
             $code = $LASTEXITCODE
             Write-Output $result
             if ($code) { exit $code }
@@ -135,7 +135,7 @@ jobs:
         shell: pwsh
         run: |
           $testName = 'cli_classic_stored_rar_volumes_are_verified_before_publication'
-          $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
+          $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
           $code = $LASTEXITCODE
           Write-Output $result
           if ($code) { exit $code }
@@ -151,7 +151,7 @@ jobs:
             'engine::update_modes_tests::reject_unreadable_zip_rename_proposal_and_keep_original'
           )
           foreach ($testName in $tests) {
-            $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $testName -- --exact 2>&1 | Out-String)
+            $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $testName -- --exact 2>&1 | Out-String)
             $code = $LASTEXITCODE
             Write-Output $result
             if ($code) { exit $code }
@@ -161,29 +161,29 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
         shell: pwsh
         run: |
-          cargo build --locked --manifest-path obz-rs/Cargo.toml --bins
+          cargo build --locked --manifest-path qzip-rs/Cargo.toml --bins
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib machine_policy::tests
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib machine_policy::tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib verification_lease::tests
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib verification_lease::tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $listed = (cargo test --locked --manifest-path obz-rs/Cargo.toml --test encrypted_split_selection --test engine_staging -- --list | Out-String)
+          $listed = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --test encrypted_split_selection --test engine_staging -- --list | Out-String)
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($test in 'encrypted_split_selection_checks_unselected_blocks_before_publication','split_lzma2_verifies_all_blocks_and_rejects_unselected_crc','selected_split_commits_only_verified_files_on_the_target_volume') {
             if (!$listed.Contains($test)) { throw "missing native regression: $test" }
           }
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --test encrypted_split_selection --test engine_staging --test verified_zip_create --test verified_7z_create -- --nocapture
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --test encrypted_split_selection --test engine_staging --test verified_zip_create --test verified_7z_create -- --nocapture
           exit $LASTEXITCODE
       - name: Native read-only ADS metadata regressions
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
         shell: pwsh
         run: |
-          $listed = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib engine::file_workspace::stream_inventory::tests -- --list | Out-String)
+          $listed = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib engine::file_workspace::stream_inventory::tests -- --list | Out-String)
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($test in 'parser_rejects_malformed_and_unbounded_records','metadata_only_inventory_covers_file_directory_empty_unicode_and_releases_pins','rejects_stream_paths_namespaces_and_reparse_without_disrupting_writers','attributes_permission_is_required_but_payload_read_permission_is_not') {
             if (!$listed.Contains($test)) { throw "missing native ADS regression: $test" }
           }
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --lib engine::file_workspace::stream_inventory::tests -- --nocapture
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib engine::file_workspace::stream_inventory::tests -- --nocapture
           exit $LASTEXITCODE
       - name: Require native ARM64 local symbolic-link creation and existing-link editing
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
@@ -194,10 +194,10 @@ jobs:
             'engine::file_workspace::links::edit::tests::require_symbolic_inspect_edit_clear_success'
           )
           foreach ($test in $tests) {
-            $listed = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $test -- --ignored --list | Out-String)
+            $listed = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $test -- --ignored --list | Out-String)
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             if (!$listed.Contains("${test}: test")) { throw "missing required symbolic-link acceptance: $test" }
-            cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $test -- --ignored --exact --nocapture
+            cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $test -- --ignored --exact --nocapture
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           exit 0
@@ -211,16 +211,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.run_deep_tests
         shell: pwsh
         run: |
-          cargo build --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui
+          cargo build --locked --manifest-path qzip-gui/Cargo.toml --bin qzip-gui
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path obz-gui/Cargo.toml --all-targets
+          cargo test --locked --manifest-path qzip-gui/Cargo.toml --all-targets
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check-arm64-layout.ps1 -Cli target/arm-validation/debug/obz.exe -Desktop target/arm-validation/debug/obz-gui.exe -Layout (Join-Path $env:RUNNER_TEMP 'qing-arm64-layout')
           exit $LASTEXITCODE
       - name: Verify ordinary batch interruption journal and legacy pause
         shell: pwsh
         run: |
-          $result = (cargo test --locked --manifest-path obz-gui/Cargo.toml --bin obz-gui batch_resume:: -- --test-threads=1 2>&1 | Out-String)
+          $result = (cargo test --locked --manifest-path qzip-gui/Cargo.toml --bin qzip-gui batch_resume:: -- --test-threads=1 2>&1 | Out-String)
           $code = $LASTEXITCODE
           Write-Output $result
           if ($code) { exit $code }
@@ -236,7 +236,7 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          $version = (Get-Content -Raw obz-gui/tauri.conf.json | ConvertFrom-Json).version
+          $version = (Get-Content -Raw qzip-gui/tauri.conf.json | ConvertFrom-Json).version
           "version=$version" >> $env:GITHUB_OUTPUT
           $build = ./scripts/build-hardened.ps1 -Target aarch64-pc-windows-msvc -TargetDirectory (Join-Path $env:RUNNER_TEMP 'qing-arm64-hardened')
           python scripts/package.py --architecture arm64 --runtime-directory (Join-Path $env:RUNNER_TEMP 'qing-arm64-runtime') --binary-directory $build.BinaryDirectory --output-directory dist/arm64

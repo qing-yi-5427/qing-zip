@@ -225,7 +225,7 @@ def check_volumes(args, t, passed):
         assert not Path(field.input_value()).exists()
         ui.close_dialog()
         passed.append("rev-opens-recovery-without-writing")
-    single = Path(__file__).resolve().parents[1] / "obz-rs/tests/fixtures/deep/rar5-m3.rar"
+    single = Path(__file__).resolve().parents[1] / "qzip-rs/tests/fixtures/deep/rar5-m3.rar"
     assert single.is_file(), single
     for suffix in ("", ".zip"):
         renamed = t / ("renamed" + suffix)

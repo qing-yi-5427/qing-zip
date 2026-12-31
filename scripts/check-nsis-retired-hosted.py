@@ -261,7 +261,7 @@ def tree(root, sha):
 
 def exercise(args, old, runner_temp, mode, shipped, manifest, report):
     root = Path(tempfile.mkdtemp(prefix=f"qz-retired-{mode}-", dir=runner_temp)).resolve()
-    current = json.loads((Path(__file__).resolve().parents[1] / "obz-gui/tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    current = json.loads((Path(__file__).resolve().parents[1] / "qzip-gui/tauri.conf.json").read_text(encoding="utf-8"))["version"]
     direct = mode == "decline"
     drive_root = Path(runner_temp.anchor)
     inst = drive_root / ("qz-retired-cancel-" + uuid.uuid4().hex) if direct else root / "application"

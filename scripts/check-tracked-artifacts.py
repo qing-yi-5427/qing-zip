@@ -14,8 +14,8 @@ LIMIT = 200 * 1024
 EVIDENCE = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".json", ".jsonl", ".log", ".zip", ".7z"}
 IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 # Product artwork and test fixtures that legitimately carry images or large files.
-IMAGE_HOMES = ("assets/", "obz-gui/icons/", "obz-gui/frontend/", "qing-shell/")
-LARGE_HOMES = ("runtime/", "obz-rs/tests/fixtures/", "scripts/fixtures/", "assets/", "licenses/", "obz-rs/vendor/")
+IMAGE_HOMES = ("assets/", "qzip-gui/icons/", "qzip-gui/frontend/", "qing-shell/")
+LARGE_HOMES = ("runtime/", "qzip-rs/tests/fixtures/", "scripts/fixtures/", "assets/", "licenses/", "qzip-rs/vendor/")
 FIXTURE_PART = "/fixtures/"
 
 HINT = "截图直接拖进 PR 评论，CI 回执和截图上传为 Actions artifact，长期保存的大文件放 Release 附件；docs/ 只放长期有效的说明。"

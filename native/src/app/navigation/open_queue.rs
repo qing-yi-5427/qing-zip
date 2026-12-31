@@ -1,6 +1,6 @@
 //! Activating a tab or choosing a page supersedes *focus* for a batch that
 //! was already requested. All its archives still load and enter history.
-use obz_core::rar_recovery_group;
+use qzip_core::rar_recovery_group;
 use qing_desktop::instance::same_resolved_path;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};

@@ -6,7 +6,7 @@ license = "MIT"
 description = "Native archive and local file browser models for qing-zip"
 
 [dependencies]
-obz-core = { path = "../obz-rs", package = "obz-rs" }
+qzip-core = { path = "../qzip-rs", package = "qzip-rs" }
 chrono = "0.4"
 memchr = "2"
 serde = { version = "1", features = ["derive"] }

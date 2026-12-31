@@ -17,7 +17,7 @@ from x64_runtime import checked_files, read_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "runtime/python"
-FIXTURES = ROOT / "obz-rs/tests/fixtures"
+FIXTURES = ROOT / "qzip-rs/tests/fixtures"
 LEGACY = FIXTURES / "legacy"
 LICENSE_SHA = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
 

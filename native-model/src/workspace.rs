@@ -1,7 +1,7 @@
 //! Construct explicit, revision-bound requests for the two-location workspace.
 //! Rendering, dialogs and task execution intentionally live outside this module.
 use crate::{Browser, LocalBrowser};
-use obz_core::{
+use qzip_core::{
     engine::{
         archive_export::Source,
         file_workspace::{

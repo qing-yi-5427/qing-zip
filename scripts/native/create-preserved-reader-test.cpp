@@ -1,6 +1,6 @@
 // Standalone acceptance executable only. This translation unit is deliberately
 // absent from build.rs; no test entry is linked into the product.
-#include "../../obz-rs/native/nana/bridge.cpp"
+#include "../../qzip-rs/native/nana/bridge.cpp"
 #include <thread>
 #include <cstdio>
 #include <stdexcept>

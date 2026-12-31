@@ -4,7 +4,7 @@ use crate::{
     local_tree::LocalTree,
     LocalEntry, Move, Row, Scope, TreeRow,
 };
-use obz_core::engine::file_workspace::{
+use qzip_core::engine::file_workspace::{
     browse_page, directory_stamp, BrowseCursor, Directory, MANUAL_REFRESH_ONLY,
 };
 use std::{collections::HashSet, sync::Arc};

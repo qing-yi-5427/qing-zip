@@ -283,7 +283,7 @@ mod tests {
     use super::{
         Intent, Outcome, Output, Progress, completion_message, dispatch, failure_message, summarize,
     };
-    use obz_core::engine::PartialOutput;
+    use qzip_core::engine::PartialOutput;
     use serde_json::json;
 
     #[test]

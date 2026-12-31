@@ -1,5 +1,5 @@
 use super::*;
-use obz_core::engine::ArchiveTimestamp;
+use qzip_core::engine::ArchiveTimestamp;
 use qing_zip::{
     compression as spec,
     preferences::{PRESET_KEYS, Preset, TIME_KEYS},

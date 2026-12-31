@@ -191,7 +191,7 @@ impl Work {
             cx,
             move || {
                 let file = kind == Input::File;
-                obz_core::engine::canonical_input_path(Path::new(&path), !file).map_err(|_| {
+                qzip_core::engine::canonical_input_path(Path::new(&path), !file).map_err(|_| {
                     if file {
                         "请拖入可访问的普通文件。"
                     } else {

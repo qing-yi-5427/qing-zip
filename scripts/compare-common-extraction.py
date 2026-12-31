@@ -52,7 +52,7 @@ def cases(root, sevenzip, include_rar15_split):
         archive = root / f"payload.txt.{ext}"
         archive.write_bytes(encoded)
         yield (archive,), {"payload.txt": sha(data)}
-    fixture = Path(__file__).resolve().parents[1] / "obz-rs/tests/fixtures/deep/rar5-m3.rar"
+    fixture = Path(__file__).resolve().parents[1] / "qzip-rs/tests/fixtures/deep/rar5-m3.rar"
     provenance = json.loads(fixture.with_name("SOURCE.json").read_text(encoding="utf-8"))
     if sha(fixture.read_bytes()) != provenance["sha256"]:
         raise ValueError("Unexpected RAR5 fixture")

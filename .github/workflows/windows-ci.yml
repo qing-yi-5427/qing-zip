@@ -67,7 +67,7 @@ jobs:
         run: |
           cargo test --locked --manifest-path scripts/native-deploy/Cargo.toml --bin qing-deploy -- --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path obz-gui/Cargo.toml --lib -- jobs::recycle_formats:: jobs::recycle::tests:: jobs::tests::recycle_ jobs::tests::cancelled_or_incomplete_extraction_cannot_commit_recycle jobs::tests::pinned_zip_proof_rejects_ambiguous_and_split_end_records desktop::recycle::tests:: desktop::tests::stale_manual_recycle_is_rejected_before_shell_preparation deep_extract::quick_tests:: deep_extract::recycle::tests:: --test-threads=1
+          cargo test --locked --manifest-path qzip-gui/Cargo.toml --lib -- jobs::recycle_formats:: jobs::recycle::tests:: jobs::tests::recycle_ jobs::tests::cancelled_or_incomplete_extraction_cannot_commit_recycle jobs::tests::pinned_zip_proof_rejects_ambiguous_and_split_end_records desktop::recycle::tests:: desktop::tests::stale_manual_recycle_is_rejected_before_shell_preparation deep_extract::quick_tests:: deep_extract::recycle::tests:: --test-threads=1
       - name: Exercise ordinary ZIP and 7z creation, cancellation, conflicts and repair
         shell: pwsh
         run: |
@@ -83,7 +83,7 @@ jobs:
             'regular_create_reports_progress_and_cancels_without_publication'
             'solid_7z_create_reports_progress_and_cancels_without_publication'
           )
-          $log = cargo test --locked --manifest-path obz-rs/Cargo.toml --test operations_integration --test repair_integration --test creation_safety --test verified_zip_create --test verified_7z_create -- --test-threads=1 --exact @cases
+          $log = cargo test --locked --manifest-path qzip-rs/Cargo.toml --test operations_integration --test repair_integration --test creation_safety --test verified_zip_create --test verified_7z_create -- --test-threads=1 --exact @cases
           $code = $LASTEXITCODE
           $log
           if ($code) { exit $code }
@@ -95,7 +95,7 @@ jobs:
         run: ./scripts/check-daily-archive-regressions.ps1
       - name: Legacy ZIP comment code page regression
         shell: pwsh
-        run: cargo test --locked --manifest-path obz-rs/Cargo.toml --test archive_comment legacy_zip_comment_defaults_to_ansi_before_oem -- --exact --nocapture
+        run: cargo test --locked --manifest-path qzip-rs/Cargo.toml --test archive_comment legacy_zip_comment_defaults_to_ansi_before_oem -- --exact --nocapture
       - name: Selected pure listing and serialization regressions
         shell: pwsh
         run: |
@@ -114,7 +114,7 @@ jobs:
             'engine::release_helpers_use_only_the_bundled_runtime'
           )
           foreach ($testName in $tests) {
-            $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $testName -- --exact --nocapture 2>&1 | Out-String)
+            $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $testName -- --exact --nocapture 2>&1 | Out-String)
             $code = $LASTEXITCODE
             Write-Output $result
             if ($code) { exit $code }
@@ -126,16 +126,16 @@ jobs:
       - name: Check ordinary direct ZIP extraction with automatic and capped writers
         shell: pwsh
         run: |
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --test direct_extraction -- direct_large_zip_default_and_single_thread_restore_identical_members corrupt_unselected_payload_rolls_back_earlier_output_and_preserves_existing_files direct_batch_mixed_sizes_and_late_crc_failure_preserve_existing_files --test-threads=1
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --test direct_extraction -- direct_large_zip_default_and_single_thread_restore_identical_members corrupt_unselected_payload_rolls_back_earlier_output_and_preserves_existing_files direct_batch_mixed_sizes_and_late_crc_failure_preserve_existing_files --test-threads=1
           exit $LASTEXITCODE
       - name: Deep extraction memory state and ordinary archive fixtures
         shell: pwsh
         run: |
           foreach ($module in @('deep_extract_plan::tests','deep_stream_copy::tests','deep_publication_state::tests','deep_volume_plan::tests','engine_password::tests')) {
-            cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $module
+            cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $module
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          cargo test --locked --manifest-path obz-rs/Cargo.toml --test deep_extract -- --test-threads=1
+          cargo test --locked --manifest-path qzip-rs/Cargo.toml --test deep_extract -- --test-threads=1
           exit $LASTEXITCODE
       - name: Ordinary extraction conflict regressions
         shell: pwsh
@@ -146,7 +146,7 @@ jobs:
             'cli_smart_extraction_reports_the_retained_top_level_directory'
           )
           foreach ($testName in $tests) {
-            $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
+            $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
             $code = $LASTEXITCODE
             Write-Output $result
             if ($code) { exit $code }
@@ -156,7 +156,7 @@ jobs:
         shell: pwsh
         run: |
           $testName = 'cli_classic_stored_rar_volumes_are_verified_before_publication'
-          $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
+          $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --test operations_integration $testName -- --exact 2>&1 | Out-String)
           $code = $LASTEXITCODE
           Write-Output $result
           if ($code) { exit $code }
@@ -172,7 +172,7 @@ jobs:
             'engine::update_modes_tests::reject_unreadable_zip_rename_proposal_and_keep_original'
           )
           foreach ($testName in $tests) {
-            $result = (cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $testName -- --exact 2>&1 | Out-String)
+            $result = (cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $testName -- --exact 2>&1 | Out-String)
             $code = $LASTEXITCODE
             Write-Output $result
             if ($code) { exit $code }

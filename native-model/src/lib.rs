@@ -4,8 +4,8 @@
 //! shares its listing, projections and selection until the next mutation.
 //! Window owners must discard late work after changing the tab or request.
 
-pub use obz_core::engine::file_workspace::LocalEntry;
-pub use obz_core::engine::Entry;
+pub use qzip_core::engine::file_workspace::LocalEntry;
+pub use qzip_core::engine::Entry;
 
 mod archive;
 mod columns;

@@ -44,7 +44,7 @@ GPUI 0.2.2 的 Windows 平台初始化涉及 OLE、DXGI 与 Direct3D 设备、Di
 | AB9 obz-worker.exe | 685,568 | 724,992 | 479,744 | 174,080 |
 | AB9 qing-zip.exe | 37,229,568 | 37,249,024 | 28,506,624 | 7,363,072 |
 
-旧版 [x64 构建脚本](../../scripts/build-hardened.ps1)启用 shared-app。[命令行启动器](../../obz-rs/src/launcher.rs)在程序获得执行权后加载同目录的 qing_zip_app.dll，再调用与版本绑定的入口。旧版使用 [x64-release.toml](../../scripts/x64-release.toml) 的分包优化。新构建未启用该功能，[主程序](../../obz-rs/src/main.rs)直接进入 obz_core::cli::run_cli。工作进程有[独立入口](../../obz-rs/src/worker_main.rs)。
+旧版 [x64 构建脚本](../../scripts/build-hardened.ps1)启用 shared-app。[命令行启动器](../../qzip-rs/src/launcher.rs)在程序获得执行权后加载同目录的 qing_zip_app.dll，再调用与版本绑定的入口。旧版使用 [x64-release.toml](../../scripts/x64-release.toml) 的分包优化。新构建未启用该功能，[主程序](../../qzip-rs/src/main.rs)直接进入 obz_core::cli::run_cli。工作进程有[独立入口](../../qzip-rs/src/worker_main.rs)。
 
 AB9 的构建命令和 [native/release.toml](../../native/release.toml)一致。obz-rs 同时构建两个程序，桌面另行构建，均使用 opt-level 3、thin LTO、8 个代码生成单元并移除调试信息。配置声明静态 CRT、CFG、CET 兼容、ASLR、高熵地址和 DEP。三个发布映像的本地清单均记录了预期防护、重定位和无可写可执行节。单凭 PE 尺寸无法推断优化参数，以上判断还依赖已核对的构建清单与源码。
 

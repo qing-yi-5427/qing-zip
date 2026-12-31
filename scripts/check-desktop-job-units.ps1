@@ -1,8 +1,8 @@
 # The selected-extraction path requires its native helpers beside the host.
 # Cargo may put a libtest executable in deps or a per-target build directory.
 $ErrorActionPreference = 'Stop'
-$core = Join-Path $PSScriptRoot '../obz-rs/Cargo.toml'
-$gui = Join-Path $PSScriptRoot '../obz-gui/Cargo.toml'
+$core = Join-Path $PSScriptRoot '../qzip-rs/Cargo.toml'
+$gui = Join-Path $PSScriptRoot '../qzip-gui/Cargo.toml'
 $helpers = cargo build --locked --manifest-path $core --bins --message-format=json-render-diagnostics |
     ConvertFrom-Json | Where-Object executable
 if ($LASTEXITCODE) { throw 'Building desktop job helpers failed' }

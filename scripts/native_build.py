@@ -20,7 +20,7 @@ TARGET_ROOT = ROOT / "native/target/hardened"
 BIN = TARGET_ROOT / TARGET / "release"
 IMAGES = ("qing-zip.exe", "qzip.exe", "qzip-worker.exe")
 ARCHIVED_IMAGES = ("qing-zip.exe", "obz.exe", "obz-worker.exe")
-MANIFESTS = {"obz-rs/Cargo.toml": ["--bins"], "native/Cargo.toml": ["--bin", "qing-zip"]}
+MANIFESTS = {"qzip-rs/Cargo.toml": ["--bins"], "native/Cargo.toml": ["--bin", "qing-zip"]}
 CONFIG = ROOT / "native/release.toml"
 BANNED_CRATES = re.compile(r"(?:tauri|webview2|wry|deno_core|v8|nodejs|quickjs|rquickjs)(?:$|[-_])")
 BANNED_DLLS = {"qing_zip_app.dll", "webview2loader.dll", "msedgewebview2.dll",
@@ -66,7 +66,7 @@ def native_version():
     numeric_version(version)
     # The GUI, dispatch host, model and CLI travel as one application. A
     # helper with its own installer-only interface has a separate version.
-    for folder, name in (("obz-rs", "obz-rs"), ("obz-gui", "qing-desktop"),
+    for folder, name in (("qzip-rs", "qzip-rs"), ("qzip-gui", "qing-desktop"),
                          ("native-model", "qing-model")):
         other = cargo_package(f"{folder}/Cargo.toml")
         if other["name"] != name or other["version"] != version:
@@ -103,7 +103,7 @@ def check_hardening():
 
 def dependency_graph(cargo="cargo", *, offline=False, patched=False):
     """Actual Windows normal + build dependencies, excluding dev-only edges."""
-    local = [cargo_package(name) for name in (*MANIFESTS, "obz-gui/Cargo.toml",
+    local = [cargo_package(name) for name in (*MANIFESTS, "qzip-gui/Cargo.toml",
                                                "native-model/Cargo.toml")]
     owned = {(p["name"], p["version"]) for p in local}
     packages = set()

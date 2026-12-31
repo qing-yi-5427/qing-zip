@@ -5,7 +5,7 @@
 ## 使用同版本源码
 
 1. 打开该版本完整项目源码下的 `docs/native/packaging.md`，按其中的工具清单配置 Windows、Rust MSVC 工具链、Windows SDK、Python 和 NSIS。使用源码附带的 Cargo.lock 和运行时检查脚本。
-2. 程序源代码位于 `native`，列表模型位于 `native-model`。桌面服务和归档引擎分别来自 `obz-gui` 和 `obz-rs`。`scripts/native_gpui.py` 按同版源码中的清单核验并依次应用 GPUI 平台补丁。补丁只应用到专用目标目录中的副本，上游缓存保持原样。
+2. 程序源代码位于 `native`，列表模型位于 `native-model`。桌面服务和归档引擎分别来自 `qzip-gui` 和 `qzip-rs`。`scripts/native_gpui.py` 按同版源码中的清单核验并依次应用 GPUI 平台补丁。补丁只应用到专用目标目录中的副本，上游缓存保持原样。
 3. 在源码根目录运行 `python -B -X utf8 scripts/build-native.py --plan` 查看输入。按打包说明准备验证过的离线源码缓存和工具后，使用同一份源码完成构建与打包。
 4. 完成后核对 `build.json` 中的源码、依赖、程序版本和标识。审查运行时、第三方许可、引擎源码、安装器的离线内容核验以及便携 ZIP 的逐文件检查。二进制摘要受工具版本等因素影响。
 

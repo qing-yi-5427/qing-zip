@@ -89,7 +89,7 @@ def trial(cli, harness, root, phase, occupied):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, required=True)
-    parser.add_argument("--harness", type=Path, required=True, help="obz_core test executable from cargo test --lib --no-run")
+    parser.add_argument("--harness", type=Path, required=True, help="qzip_core test executable from cargo test --lib --no-run")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     cli, harness = args.cli.resolve(strict=True), args.harness.resolve(strict=True)

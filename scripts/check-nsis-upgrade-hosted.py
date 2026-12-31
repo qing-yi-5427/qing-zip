@@ -89,7 +89,7 @@ def main():
         old_setup_sha,old_zip_sha=OLD_SETUP,OLD_PORTABLE
     arp=rf'Software\Microsoft\Windows\CurrentVersion\Uninstall\{product}'
     install=rf'Software\{product}\Installer'
-    current=json.loads((Path(__file__).resolve().parents[1]/'obz-gui/tauri.conf.json').read_text(encoding='utf-8'))['version']
+    current=json.loads((Path(__file__).resolve().parents[1]/'qzip-gui/tauri.conf.json').read_text(encoding='utf-8'))['version']
     runner_temp=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
     old_setup=args.old_setup.resolve(strict=True);old_portable=args.old_portable.resolve(strict=True)
     candidate_setup=args.candidate_setup.resolve(strict=True);stage=args.candidate_stage.resolve(strict=True)

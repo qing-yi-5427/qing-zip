@@ -43,7 +43,7 @@ EXTRA_CASES = ("large-blocks.7z", "large-blocks.rar", "large-solid.rar", "large-
 CATALOG_CASES = ("catalog-bzip2.zip", "catalog-deflate64.zip", "catalog-max.zip", "catalog.zip")
 ALL_CASES = CASES + PROJECT_CASES + EXTRA_CASES + CATALOG_CASES
 PROJECT_COMMIT = "997f2c57f1109f87be671ded722e34452bd3aa05"
-PROJECT_PATHS = ("obz-rs/src", "obz-rs/vendor", "obz-gui/src", "obz-gui/frontend",
+PROJECT_PATHS = ("qzip-rs/src", "qzip-rs/vendor", "qzip-gui/src", "qzip-gui/frontend",
                  "docs", "assets", "runtime/nanazip")
 
 

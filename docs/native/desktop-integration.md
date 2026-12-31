@@ -63,7 +63,7 @@
 | `i06-recents-01-0249.log` | 20 项偏好及 1 项界面模型测试通过 | `e071a4095b49cf7d83ef40d0c3788116b16926e96f416460b3da7845f4e1e0ee` |
 | `i06-recents-clippy-01-0249.log` | 原生工程 `--no-deps --tests -- -D warnings` 通过 | `49a8f111322eef08743554394b9dca54108275870b3c9331871e320f9beb60d1` |
 
-这组使用合成普通配置、测试库和内存事件。回收以确认后的路径作为输入，未调用回收接口。已核对首启迁移后剩余历史、旧库逐文件字节、12 项上限、过期快照、损坏或移走的配置和同名大小写变体。没有检验其他已打开窗口实时联动。二进制依赖 `obz-rs` 的 13 条已有警告和 `proc-macro-error2` 的未来兼容提示仍在日志中。
+这组使用合成普通配置、测试库和内存事件。回收以确认后的路径作为输入，未调用回收接口。已核对首启迁移后剩余历史、旧库逐文件字节、12 项上限、过期快照、损坏或移走的配置和同名大小写变体。没有检验其他已打开窗口实时联动。二进制依赖 `qzip-rs` 的 13 条已有警告和 `proc-macro-error2` 的未来兼容提示仍在日志中。
 
 ### 仍需系统环境的窗口操作
 
@@ -171,7 +171,7 @@ $id = [guid]::NewGuid().ToString('N')
 $area = Join-Path $PWD "evidence/desktop/$id"
 $env:TEMP = $env:TMP = $env:TMPDIR = (New-Item -ItemType Directory "$area/temp" -Force).FullName
 python -B -X utf8 scripts/native-bench/build_drop_fixture.py --name "ole-$id" --jobs 2
-$testApp = Join-Path $PWD "obz-gui/target/ole-$id/bin/qing-zip.exe"
+$testApp = Join-Path $PWD "qzip-gui/target/ole-$id/bin/qing-zip.exe"
 python -B -X utf8 scripts/native-bench/workbench_drop.py --exe $testApp --out "$area/ole"
 python -B -X utf8 scripts/native-bench/workbench_notices.py --exe $testApp --out "$area/notices"
 python -B -X utf8 scripts/native-bench/workbench_startup.py --exe $Candidate --out "$area/startup"
@@ -188,7 +188,7 @@ python -B -X utf8 scripts/native-bench/workbench_startup.py --exe $Candidate --o
 
 ### 普通文件与 COM 定向测试
 
-`evidence/desktop/logs/b10-file-01-1518.log` 和 `b10-ole-01-1518.log` 各 4 项通过。单线程离线 `cargo test --locked --offline --manifest-path obz-gui/Cargo.toml --lib -j 2`，独立配置和目标目录，`--exact` 仅选择下列测试，未运行其余测试。
+`evidence/desktop/logs/b10-file-01-1518.log` 和 `b10-ole-01-1518.log` 各 4 项通过。单线程离线 `cargo test --locked --offline --manifest-path qzip-gui/Cargo.toml --lib -j 2`，独立配置和目标目录，`--exact` 仅选择下列测试，未运行其余测试。
 
 - 三个严格入口均拒绝既有文件、目录和原文件本身。目录内原有文件及目录项数量不变。分别以旧目录入口和指定文件名导出时，核对原包和目标的字节一致。独立另存拒绝分卷文件名的样本，工作副本另存允许保留普通文档内容。
 - 位置测试检查文件和目录的调用参数以及位置消失后的拒绝路径，没有启动命令。
@@ -254,7 +254,7 @@ python -B -X utf8 scripts/native-bench/workbench_location.py --exe $Candidate --
 
 ```powershell
 $env:QING_ZIP_ISOLATED='1'
-& ./obz-gui/tests/native-safe.ps1 -Jobs 2
+& ./qzip-gui/tests/native-safe.ps1 -Jobs 2
 python scripts/test-native.py --lib --bin qing-zip -- --test-threads=1
 $out = Join-Path $PWD ("evidence/desktop/intake-" + [guid]::NewGuid().ToString('N'))
 python -X utf8 scripts/native-bench/workbench_intake.py --exe ./native/target/debug/qing-zip.exe --out $out

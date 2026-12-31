@@ -13,14 +13,14 @@ from native_build import BIN, IMAGES, ROOT, TARGET, TARGET_ROOT, audit_images, c
 RECEIPTS = TARGET_ROOT / "provenance"
 SOURCES = ("native/src", "native/artwork", "native/release.toml", "native/build.rs",
            "native/resources.rs", "native/windows.manifest", "native-model/src",
-           "obz-gui/src", "obz-rs/src", "obz-rs/native", "obz-rs/vendor", "obz-rs/build.rs",
+           "qzip-gui/src", "qzip-rs/src", "qzip-rs/native", "qzip-rs/vendor", "qzip-rs/build.rs",
            "scripts/native_gpui.py", "scripts/native_provenance.py", "scripts/native_build.py",
            "scripts/build-native.py",
-           *(f"{directory}/{file}" for directory in ("native", "native-model", "obz-gui", "obz-rs")
+           *(f"{directory}/{file}" for directory in ("native", "native-model", "qzip-gui", "qzip-rs")
              for file in ("Cargo.toml", "Cargo.lock")))
 ARTIFACTS = {
-    "qzip": ("obz-rs/Cargo.toml", "src/main.rs"),
-    "qzip-worker": ("obz-rs/Cargo.toml", "src/worker_main.rs"),
+    "qzip": ("qzip-rs/Cargo.toml", "src/main.rs"),
+    "qzip-worker": ("qzip-rs/Cargo.toml", "src/worker_main.rs"),
     "qing-zip": ("native/Cargo.toml", "src/main.rs"),
     "gpui": ((gpui.SOURCE / "Cargo.toml").relative_to(ROOT).as_posix(), "src/gpui.rs"),
 }

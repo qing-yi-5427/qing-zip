@@ -26,7 +26,7 @@ import zipfile
 
 shared = runpy.run_path(str(Path(__file__).with_name("check-archive-interop.py")))
 manifest, file_digest, require = (shared[key] for key in ("manifest", "file_digest", "require"))
-FIXTURES = Path(__file__).resolve().parents[1] / "obz-rs/tests/fixtures"
+FIXTURES = Path(__file__).resolve().parents[1] / "qzip-rs/tests/fixtures"
 KEY = "archive-interop-fixture"
 RARS = {
     "encrypted_multivol.part1.rar": "42d34a0faf35b9c057e252de0719eef6b38a37dbabb8a6c5459fec3bef6f1f1c",

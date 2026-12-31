@@ -1,5 +1,5 @@
 use super::{Control, Entry, Mode, Policy, Report, Status};
-use obz_core::{engine::EngineOptions, operations::Request};
+use qzip_core::{engine::EngineOptions, operations::Request};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 /// Match the original Windows projection. Preserve case: separate source
@@ -171,7 +171,7 @@ impl Plan {
     }
     /// Use the user's current profile limits. The batch always publishes into
     /// a fresh dedicated directory, even if single-archive preferences differ.
-    pub fn set_deep_limits(&mut self, mut limits: obz_core::engine::deep_extract::Settings) {
+    pub fn set_deep_limits(&mut self, mut limits: qzip_core::engine::deep_extract::Settings) {
         limits.dedicated_output = true;
         self.deep.limits = limits;
     }
@@ -185,7 +185,7 @@ impl Plan {
     /// This runs in review, before a journal or staging directory exists.
     /// The engine remains authoritative if files change meanwhile.
     pub(super) fn check_deep_draft(&self, ctl: &Control) -> Result<Option<DeepDraftIssue>, String> {
-        use obz_core::engine::deep_extract::{review_recovery_base, review_root_limit};
+        use qzip_core::engine::deep_extract::{review_recovery_base, review_root_limit};
         let limits = &self.deep.limits;
         if self.report.summary.pending > limits.archives {
             let pending = self

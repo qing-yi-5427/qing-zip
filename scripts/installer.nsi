@@ -60,8 +60,8 @@ SetCompressorDictSize 32
  !define MUI_UNICON "${NATIVE_ICON}"
  VIProductVersion "${NATIVE_FILE_VERSION}"
 !else
- Icon "..\obz-gui\icons\icon.ico"
- UninstallIcon "..\obz-gui\icons\icon.ico"
+ Icon "..\qzip-gui\icons\icon.ico"
+ UninstallIcon "..\qzip-gui\icons\icon.ico"
  VIProductVersion "${VERSION}.0"
 !endif
 VIAddVersionKey "ProductName" "qing-zip"

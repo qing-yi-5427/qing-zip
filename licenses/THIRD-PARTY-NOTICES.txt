@@ -2898,7 +2898,7 @@ unarc-rs 0.8.0 | MIT OR Apache-2.0
   Notices: rust/unarc-rs-0.8.0/LICENSE, rust/unarc-rs-0.8.0/LICENSE-ACEFILE.md
   Status: preserved
   Provenance: Vendored modified unarc-rs; original MIT OR Apache-2.0 metadata, plus BSD-2-Clause ACE implementation attribution in LICENSE-ACEFILE.md.
-  Modified local source: obz-rs/vendor/unarc-rs
+  Modified local source: qzip-rs/vendor/unarc-rs
 unegg 0.2.1 | MIT
   https://static.crates.io/crates/unegg/unegg-0.2.1.crate
   Repository: https://github.com/alkegi/unegg

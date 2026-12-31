@@ -5,7 +5,7 @@ use desktop::password_book as vault;
 
 /// Legacy records may lack labels; a vault can also contain different
 /// credentials for archives with the same filename. Keep the original order.
-fn rows(entries: Vec<obz_core::services::VaultLabel>) -> Vec<(String, String)> {
+fn rows(entries: Vec<qzip_core::services::VaultLabel>) -> Vec<(String, String)> {
     qing_zip::ui::vault::labels(entries.iter().map(|e| (e.id.as_str(), e.label.as_str())))
         .into_iter()
         .map(|name| (name, "••••••••".into()))
@@ -226,7 +226,7 @@ impl Work {
 #[cfg(test)]
 mod tests {
     use super::rows;
-    use obz_core::services::VaultLabel;
+    use qzip_core::services::VaultLabel;
 
     #[test]
     fn credential_sheets_share_a_stable_baseline_and_stop_growing_at_six_rows() {

@@ -1,7 +1,7 @@
 //! Conflict approval is scoped to a single reviewed source and destination.
 //! Prepare display rows on the worker so large collisions never block GPUI.
 use super::*;
-use obz_core::engine::{JobControl, ReviewedInput, operation_preview::Conflict};
+use qzip_core::engine::{JobControl, ReviewedInput, operation_preview::Conflict};
 
 struct Review {
     ticket: Ticket,

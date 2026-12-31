@@ -41,7 +41,7 @@ bool registry_string_equals(const wchar_t* key, const wchar_t* name, const std::
 }
 template <typename Match>
 bool file_compression_enabled(const std::wstring& executable, const Match& matches) {
-    // Match the existing setting in obz-gui/src/associations/file_menu.rs.
+    // Match the existing setting in qzip-gui/src/associations/file_menu.rs.
     const wchar_t* owner = L"QingZipExecutable";
     const wchar_t* classic_id = L"{B1031E9C-F2AA-4658-8932-E2596415A942}";
     return matches(L"Software\\Classes\\CLSID\\{B1031E9C-F2AA-4658-8932-E2596415A942}", owner, executable)

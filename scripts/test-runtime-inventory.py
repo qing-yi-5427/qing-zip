@@ -79,7 +79,7 @@ class RuntimeInventory(unittest.TestCase):
         source = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            for relative in ("runtime", "obz-rs/native/nana"):
+            for relative in ("runtime", "qzip-rs/native/nana"):
                 shutil.copytree(
                     source / relative, root / relative,
                     ignore=shutil.ignore_patterns("__pycache__", "nanazip-arm64"),

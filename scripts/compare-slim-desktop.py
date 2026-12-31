@@ -328,7 +328,7 @@ def measure(args, report):
     builds = report["builds"] = {role: identify(exe) for role, exe in exes.items()}
     versions = {item["version"] for item in builds.values()}
     guard(versions)
-    png = (HERE.parent / "obz-gui/frontend/app-icon.png").read_bytes()
+    png = (HERE.parent / "qzip-gui/frontend/app-icon.png").read_bytes()
     width, height = struct.unpack(">II", png[16:24])
     fixture = report["png"] = {"width": width, "height": height, "sha256": hashlib.sha256(png).hexdigest()}
     with BROWSE["temporary_profiles"]() as root:

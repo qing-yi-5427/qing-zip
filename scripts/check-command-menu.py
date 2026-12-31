@@ -298,7 +298,7 @@ def verify(page, archive, output, report):
 
 def verify_read_only(page, folder, output, report):
     """Check ordinary and split archives by content, including plain .rar and .zip names."""
-    fixtures = Path(__file__).resolve().parents[1] / 'obz-rs/tests/fixtures'
+    fixtures = Path(__file__).resolve().parents[1] / 'qzip-rs/tests/fixtures'
     archives = [
         ('regular-rar', fixtures / 'deep', 'rar5-m3.rar', 'rar5-m3.rar', False),
         ('split-rar', fixtures / 'deep/rar15', 'multivol_oldnaming_rar300.r*', 'multivol_oldnaming_rar300.rar', True),

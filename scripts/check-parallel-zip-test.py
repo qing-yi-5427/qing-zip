@@ -214,7 +214,7 @@ def regression(cli, base, archive, source, root, env, require_parallel):
         check(path.name, path)
     # Older releases misclassified an ordinary stored archive of this license
     # fixture as the ACE file it contains. Check this newly fixed case separately.
-    ace = Path(__file__).resolve().parents[1] / "obz-rs/tests/fixtures/legacy/license1.ace"
+    ace = Path(__file__).resolve().parents[1] / "qzip-rs/tests/fixtures/legacy/license1.ace"
     check("standalone-ace", ace)
     wrapped = root / "license-archive.zip"
     with zipfile.ZipFile(wrapped, "w", zipfile.ZIP_STORED) as writer:

@@ -147,14 +147,14 @@ impl Work {
                         return;
                     }
                 };
-                let control = obz_core::engine::JobControl::new();
+                let control = qzip_core::engine::JobControl::new();
                 f.cancel_task = Some(control.cancelled.clone());
                 request.options.control = Some(control);
                 v.dialog_task(
                     w,
                     cx,
                     move || {
-                        let receipt = obz_core::operations::execute(request)?;
+                        let receipt = qzip_core::operations::execute(request)?;
                         receipt["source_bytes"]
                             .as_str()
                             .map(str::to_owned)

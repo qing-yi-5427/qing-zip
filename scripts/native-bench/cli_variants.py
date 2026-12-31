@@ -27,7 +27,7 @@ sys.path.insert(0, str(SCRIPTS))
 from audit_pe_security import hardened_issues, imports, inspect, needs_private_runtime
 from native_build import BANNED_DLLS, ROOT, TARGET, check_hardening
 
-SOURCE_PATHS = ("obz-rs", "native/release.toml", "runtime/nanazip/provenance.json")
+SOURCE_PATHS = ("qzip-rs", "native/release.toml", "runtime/nanazip/provenance.json")
 PROFILES = {
     "base": {},
     "unit": {"codegen-units": 1},
@@ -75,7 +75,7 @@ def source(commit):
             path = Path(item.name)
             require(item.isfile() and not path.is_absolute() and ".." not in path.parts
                     and ":" not in item.name and path.as_posix() == item.name
-                    and (item.name.startswith("obz-rs/") or item.name in SOURCE_PATHS)
+                    and (item.name.startswith("qzip-rs/") or item.name in SOURCE_PATHS)
                     and item.name not in contents, "Unexpected source item")
             contents[item.name] = archive.extractfile(item).read()
     return contents
@@ -113,13 +113,13 @@ def prepare(root, manifest, checksum):
     commit = record["start_commit"]
     inputs = source(commit)
     files = hashes(inputs)
-    for name in ("obz-rs/Cargo.lock", "obz-rs/Cargo.toml", "native/release.toml"):
+    for name in ("qzip-rs/Cargo.lock", "qzip-rs/Cargo.toml", "native/release.toml"):
         require(files[name] == record["inputs"][name], "Source differs from released " + name)
     config = tomllib.loads(inputs["native/release.toml"].decode())
     require(config["target"][TARGET]["rustflags"] == record["rustflags"]
             and config["profile"]["release"] == DEFAULT, "Review changed release settings")
-    meta = tomllib.loads(inputs["obz-rs/Cargo.toml"].decode())["package"]
-    require(meta["name"] == "obz-rs" and meta["version"], "Missing CLI package version")
+    meta = tomllib.loads(inputs["qzip-rs/Cargo.toml"].decode())["package"]
+    require(meta["name"] == "qzip-rs" and meta["version"], "Missing CLI package version")
     root.mkdir(exist_ok=False)
     for name, data in inputs.items():
         dest = root / "src" / name
@@ -142,8 +142,8 @@ def confirm(root):
     inputs = root / "src"
     actual = {p.relative_to(inputs).as_posix(): digest(p) for p in inputs.rglob("*") if p.is_file()}
     require(actual == plan["files"] == hashes(source(plan["commit"])), "Source snapshot changed")
-    meta = tomllib.loads((inputs / "obz-rs/Cargo.toml").read_text(encoding="utf8"))["package"]
-    require(meta["name"] == "obz-rs" and meta["version"] == plan["cli_version"],
+    meta = tomllib.loads((inputs / "qzip-rs/Cargo.toml").read_text(encoding="utf8"))["package"]
+    require(meta["name"] == "qzip-rs" and meta["version"] == plan["cli_version"],
             "CLI version changed")
     require(plan["tools"] == tools(), "Toolchain changed")
     return plan
@@ -158,7 +158,7 @@ def override(name):
         if field != "qzip":
             parts.append(f"{field} = {json.dumps(value)}")
     if "qzip" in extra:
-        parts += ["", '[profile.release.package."obz-rs"]', f'opt-level = "{extra["qzip"]}"']
+        parts += ["", '[profile.release.package."qzip-rs"]', f'opt-level = "{extra["qzip"]}"']
     return "\n".join(parts) + "\n"
 
 
@@ -191,7 +191,7 @@ def build(root, name):
     command += ["build", "--target", TARGET, "--target-dir", str(target),
                 "--release", "--locked", "--offline", "-j", "3",
                 "--message-format=json-render-diagnostics", "--manifest-path",
-                "obz-rs/Cargo.toml", "--bin", "qzip"]
+                "qzip-rs/Cargo.toml", "--bin", "qzip"]
     builder = digest(Path(__file__))
     started = stamp()
     print("Starting", name, started, flush=True)
@@ -206,7 +206,7 @@ def build(root, name):
             and Path(artifact["executable"]) == exe and not artifact["features"]
             and profile["opt_level"] == PROFILES[name].get("qzip", "3")
             and not profile["debug_assertions"] and not profile["test"]
-            and Path(artifact["manifest_path"]) == root / "src/obz-rs/Cargo.toml",
+            and Path(artifact["manifest_path"]) == root / "src/qzip-rs/Cargo.toml",
             "Unexpected CLI build artifact")
     require(artifact["package_id"].endswith(("#" + plan["cli_version"], "@" + plan["cli_version"])),
             "Unexpected CLI package version")

@@ -33,7 +33,7 @@ def fresh_destination(path):
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"Choose a new, unused output directory: {path}")
     path = path.resolve()
-    for name in ("native", "native-model", "licenses", "runtime", "obz-rs", "obz-gui", "scripts"):
+    for name in ("native", "native-model", "licenses", "runtime", "qzip-rs", "qzip-gui", "scripts"):
         if path.is_relative_to(ROOT / name):
             raise ValueError("Output must be outside source, build and resource directories")
     return path
@@ -145,7 +145,7 @@ def main():
                            *(p.path.relative_to(ROOT).as_posix() for p in gpui.PATCHES),
                            "scripts/native_gpui.py",
                            "scripts/native_provenance.py",
-                           "obz-rs/Cargo.toml", "obz-rs/Cargo.lock", "scripts/installer.nsi",
+                           "qzip-rs/Cargo.toml", "qzip-rs/Cargo.lock", "scripts/installer.nsi",
                            "scripts/build-native.py", "scripts/native_installer.py", "scripts/native_icons.py",
                            "scripts/native_nsis.py", "scripts/native-nsis.json",
                            "scripts/native_package.py", "scripts/native-licenses.sha256",

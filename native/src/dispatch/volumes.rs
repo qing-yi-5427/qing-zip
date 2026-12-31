@@ -119,7 +119,7 @@ pub fn review(mut ticket: Ticket, stop: Arc<AtomicBool>) -> Result<(Ticket, Stri
     } else if req.require_selection {
         return Err("原选择已失效，请重新选择文件。".into());
     }
-    let relative = obz_core::operations::projected_listing_output(
+    let relative = qzip_core::operations::projected_listing_output(
         &req.path,
         &data.listing.entries,
         req.options.selected.clone(),

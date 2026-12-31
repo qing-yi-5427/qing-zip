@@ -69,7 +69,7 @@ def main():
         print(f"Package inputs verified: {binaries}")
         return
 
-    version = json.loads((root / "obz-gui/tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    version = json.loads((root / "qzip-gui/tauri.conf.json").read_text(encoding="utf-8"))["version"]
     output_directory = args.output_directory.resolve() if args.output_directory else root / "dist"
     if output_directory.is_relative_to(runtime_source) or any(output_directory.is_relative_to(root / name) for name in ("runtime", "licenses", "assets")):
         raise SystemExit("Package output must be outside copied resource directories")

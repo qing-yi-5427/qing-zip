@@ -17,7 +17,7 @@ $saved = $env:QING_TEST_SELECTED_ZIP_PORTABLE
 try {
     $env:QING_TEST_SELECTED_ZIP_PORTABLE = $portablePath
     $result = (cargo --config $config test --release --locked --target $Target --target-dir $targetPath `
-        --manifest-path (Join-Path $root 'obz-rs/Cargo.toml') --test direct_extraction $testName -- --exact --nocapture `
+        --manifest-path (Join-Path $root 'qzip-rs/Cargo.toml') --test direct_extraction $testName -- --exact --nocapture `
         2>&1 | Out-String)
     $code = $LASTEXITCODE
 } finally {

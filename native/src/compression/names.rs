@@ -17,7 +17,7 @@ pub fn valid(name: &str) -> bool {
         && name
             .split('/')
             .all(|part| part.encode_utf16().count() <= 255)
-        && obz_core::extract::relative_path(name).is_ok()
+        && qzip_core::extract::relative_path(name).is_ok()
 }
 
 pub fn with_parent(path: &str) -> Option<String> {

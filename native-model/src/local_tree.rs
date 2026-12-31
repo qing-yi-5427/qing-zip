@@ -1,7 +1,7 @@
 //! Lazily loaded local directory tree. Only a user opening or expanding an
 //! item triggers enumeration. Painting rows never touches the filesystem.
 use crate::{LocalEntry, Move, TreeRow};
-use obz_core::engine::file_workspace::{browse_page, BrowseCursor, Directory};
+use qzip_core::engine::file_workspace::{browse_page, BrowseCursor, Directory};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

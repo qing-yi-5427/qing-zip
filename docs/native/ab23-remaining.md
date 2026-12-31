@@ -14,10 +14,10 @@
 | 清单 | 已核对 | 仍需检查 |
 | --- | --- | --- |
 | I06 | [键盘区分同名记录并移除第二项](../../scripts/native-bench/workbench_recent_focus.py)，重启后第一项仍可打开，两份原件不变。 | 真实失效项与成功回收后的记录同步。 |
-| D01、D03 | [跳过初始包和同名内包](../../scripts/native-bench/workbench_deep_identity.py)、[续接后的来源及原因](../../scripts/native-bench/workbench_deep_records.py)。[回收结果](../../obz-gui/src/deep_extract/recycle.rs)使用模拟回执。 | 实际系统回收、还原、取消和多来源混合结果。 |
+| D01、D03 | [跳过初始包和同名内包](../../scripts/native-bench/workbench_deep_identity.py)、[续接后的来源及原因](../../scripts/native-bench/workbench_deep_records.py)。[回收结果](../../qzip-gui/src/deep_extract/recycle.rs)使用模拟回执。 | 实际系统回收、还原、取消和多来源混合结果。 |
 | E02 | [预计位置按目录分行](../../scripts/native-bench/workbench_extract_spelling.py)，两次返回上级再复原，校验输出与原包。 | 真实选择器、定位与复制到其他程序。 |
 | L01 | [双栏地址栏](../../scripts/native-bench/workbench_local_creation.py)接受带引号的中文路径。普通文件作为目录时核对侧别、错误详情和历史。 | 远程目录、跨页锚点、后台返回和目录变化。 |
-| T06 | [固定链接与打开失败文字](../../obz-gui/src/updates.rs)分别对应官网、历史和最新版本。 | 联网、限流、浏览器与完整窗口操作。 |
+| T06 | [固定链接与打开失败文字](../../qzip-gui/src/updates.rs)分别对应官网、历史和最新版本。 | 联网、限流、浏览器与完整窗口操作。 |
 | Q01、Q05 | [互读、命令行与独立构建](ab23-compatibility.md)另列，使用合成文件和本机离线缓存。 | 干净系统公开依赖、其他格式和平台边界、真实部署。 |
 
 [上轮逐项检查入口](ab22-remaining.md)列出 40 条 PARTIAL 的全部编号和代表脚本。上轮 602 项均保留，再增加 3 项。上表补充具体断言。39 条 PASS 保留各自的适用范围。L03、L04 的特殊文件系统实测未运行。P06 的旧版密码猜测功能不提供。新版可以使用用户已知的密码和手动选择的密码本条目。

@@ -876,7 +876,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "obz-rs"
+name = "qzip-rs"
 version = "0.20.0"
 dependencies = [
  "aescrypt-rs",
@@ -983,7 +983,7 @@ version = "0.20.0"
 dependencies = [
  "chrono",
  "memchr",
- "obz-rs",
+ "qzip-rs",
  "serde",
  "serde_json",
  "tempfile",

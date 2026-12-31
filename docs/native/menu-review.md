@@ -20,7 +20,7 @@
 在重构工作区运行以下命令。也可用 `-TargetDirectory` 指向独立的构建目录，或用 `-Prefix associations::simulated::files` 将 39 项进一步缩小到新增的 6 项。脚本交给测试进程的是经审查的完整测试名，限定单线程，并分配独立临时目录、配置目录和隔离开关。
 
 ```powershell
-& ./obz-gui/tests/native-safe.ps1 -Jobs 2 -MenuReview
+& ./qzip-gui/tests/native-safe.ps1 -Jobs 2 -MenuReview
 ```
 
 本轮对 `ae7ef7f` 的 `native-safe.txt` 中 151 个名称逐项定位源码，未发现直接构造备用数据流写入、事务、硬链接、联接或重解析点的测试。普通解压可能读取未标记文件的来源标志，空标记不会写入备用数据流。较大的清单还包含自建 COM 服务器、命名管道和模拟编辑器用例，本轮未整组运行。上述静态审查不能证明所有间接路径的运行结果。

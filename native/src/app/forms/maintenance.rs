@@ -1,5 +1,5 @@
 use super::*;
-use obz_core::engine::UpdateMode;
+use qzip_core::engine::UpdateMode;
 mod addition;
 mod changes;
 mod columns;
@@ -266,7 +266,7 @@ impl Work {
                 }
                 // Count the actual bytes, including legacy code pages. Keep
                 // the draft and the original archive on a size error.
-                let size = obz_core::archive_comment::edited_len(
+                let size = qzip_core::archive_comment::edited_len(
                     &r.name,
                     r.options.codepage,
                     f.checked("comment-utf8"),

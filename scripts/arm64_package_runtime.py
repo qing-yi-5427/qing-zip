@@ -85,7 +85,7 @@ def verify_private_imports(path):
 def verify_layout(root):
     record=json.loads((root/'ARM64-RUNTIME.json').read_text(encoding='utf8'))
     if inventory(root)!=record['files']: raise ValueError('ARM64 runtime file inventory mismatch')
-    pins=json.loads((ROOT/'obz-rs/native/nana/provenance-arm64.json').read_text())['files']
+    pins=json.loads((ROOT/'qzip-rs/native/nana/provenance-arm64.json').read_text())['files']
     pyfiles=json.loads((ROOT/'scripts/arm64-python-files.json').read_text())
     zsrc=json.loads((ROOT/'runtime/zpaq/SOURCE.json').read_text())['patched_source_sha256']
     for folder,expected in [('nanazip-arm64',pins),('7zip',SEVEN_FILES),('python',pyfiles),('zpaq',zsrc)]:
@@ -104,7 +104,7 @@ def verify_layout(root):
 def build(out, cache):
     out.mkdir(parents=True,exist_ok=False); cache.mkdir(parents=True,exist_ok=True)
     nana=out/'nanazip-arm64';nana.mkdir()
-    provenance=ROOT/'obz-rs/native/nana/provenance-arm64.json'
+    provenance=ROOT/'qzip-rs/native/nana/provenance-arm64.json'
     meta=json.loads(provenance.read_text())
     for name,expected in meta['files'].items():
         src=ROOT/'runtime/nanazip-arm64'/name

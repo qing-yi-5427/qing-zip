@@ -1,7 +1,7 @@
 //! Returning to the recovery list always requests a fresh engine snapshot.
 //! Only the owning window may offer a continuation, never a saved path.
 use super::*;
-use obz_core::engine::recovery_files::Folder;
+use qzip_core::engine::recovery_files::Folder;
 use qing_zip::batch::holds::RecoveryList;
 
 fn totals<'a>(items: impl Iterator<Item = &'a Folder>) -> String {

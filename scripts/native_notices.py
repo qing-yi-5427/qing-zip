@@ -29,7 +29,7 @@ SEPARATOR = "Packages\n--------\n"
 
 def locked_hashes(packages):
     locked = {}
-    for path in ("native/Cargo.lock", "obz-rs/Cargo.lock"):
+    for path in ("native/Cargo.lock", "qzip-rs/Cargo.lock"):
         entries = tomllib.loads((ROOT / path).read_text(encoding="utf-8"))["package"]
         for entry in entries:
             key = entry["name"], entry["version"]

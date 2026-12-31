@@ -1,6 +1,6 @@
 //! Two-pane replacement preparation only. All files are private temporary
 //! ordinary files. No request is submitted and no output is published.
-use obz_core::engine::file_workspace::ReviewedTargets;
+use qzip_core::engine::file_workspace::ReviewedTargets;
 use qing_model::{
     workspace::{prepare_transfer, review_replacements, Endpoint},
     Browser, Column, Entry, LocalBrowser, Scope,
@@ -19,7 +19,7 @@ fn confirm(
     source: Endpoint<'_>,
     target: &LocalBrowser,
     approved: &Arc<ReviewedTargets>,
-) -> Result<obz_core::operations::Request, String> {
+) -> Result<qzip_core::operations::Request, String> {
     prepare_transfer(
         source,
         Endpoint::Local(target),
@@ -31,7 +31,7 @@ fn confirm(
     )
 }
 
-fn assert_stale(result: Result<obz_core::operations::Request, String>) {
+fn assert_stale(result: Result<qzip_core::operations::Request, String>) {
     let Err(reason) = result else {
         panic!("stale overwrite approval accepted")
     };

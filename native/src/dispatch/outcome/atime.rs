@@ -4,7 +4,7 @@ use super::atime_warning;
 use serde_json::Value;
 use std::{collections::BTreeSet, fmt};
 
-// Mirrors the per-operation limit in obz-rs/src/source_access.rs.
+// Mirrors the per-operation limit in qzip-rs/src/source_access.rs.
 const MAX_RECORDS: usize = 64;
 
 pub struct AtimeWarning {

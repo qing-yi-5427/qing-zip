@@ -19,8 +19,8 @@
   "modified_files": {
     "NanaZip.Core.dll": {
       "source_commit": "555a3ff0f0e6c754dbf93c528253afeb0444e9e1",
-      "patch": "obz-rs/native/nana/zip-aes-acp.patch",
-      "build": "obz-rs/native/nana/zip-aes-build.md",
+      "patch": "qzip-rs/native/nana/zip-aes-acp.patch",
+      "build": "qzip-rs/native/nana/zip-aes-build.md",
       "upstream_sha256": "470e80066760f432bef8893ef416ba79fab6b165fbf3db3c1729bbe2b0feb46a"
     }
   }

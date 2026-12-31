@@ -1,0 +1,33 @@
+[package]
+name = "qing-desktop"
+version = "0.20.0"
+edition = "2021"
+description = "qing-zip native Windows desktop services and archive jobs"
+license = "MIT"
+
+[lib]
+name = "qing_desktop"
+
+[dependencies]
+qzip-core = { path = "../qzip-rs", package = "qzip-rs" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+semver = "=1.0.28"
+sha2 = "=0.11.1"
+rfd = "0.15"
+tempfile = "3"
+encoding_rs = "=0.8.35"
+image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_Security", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+
+windows-core = "=0.62.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+
+# The unoptimized x86 SHA intrinsics have produced wrong digests and CET
+# failures in a standalone MSVC debug build. Keep the same hash and checks.
+[profile.dev.package.sha2]
+opt-level = 2

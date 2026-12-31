@@ -2,7 +2,7 @@ use super::{
     Entry, Mode, Report, Reviewed, Status,
     recovery::{Lease, current_control, warn},
 };
-use obz_core::{
+use qzip_core::{
     engine::{JobControl, Progress},
     operations::Request,
 };

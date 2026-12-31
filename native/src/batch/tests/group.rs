@@ -224,7 +224,7 @@ profile!(
 profile!(
     second_and_first_volumes_publish_one_verified_output,
     |root, _| {
-        use obz_core::engine::{self, EngineOptions};
+        use qzip_core::engine::{self, EngineOptions};
         let input = root.join("payload.bin");
         let content = (0..16384).map(|n| (n % 251) as u8).collect::<Vec<_>>();
         fs::write(&input, &content).unwrap();

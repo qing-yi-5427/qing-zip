@@ -131,7 +131,7 @@ class Crossover(unittest.TestCase):
         import tomllib
         expected = {"unit": {"codegen-units": 1}, "full": {"codegen-units": 1, "lto": "fat"}}
         for n, opt in (("size", "s"), ("tiny", "z")):
-            expected[n] = {**expected["full"], "package": {"obz-rs": {"opt-level": opt}}}
+            expected[n] = {**expected["full"], "package": {"qzip-rs": {"opt-level": opt}}}
         self.assertEqual(override("base"), "")
         for name, settings in expected.items():
             self.assertEqual(tomllib.loads(override(name)), {"profile": {"release": settings}})

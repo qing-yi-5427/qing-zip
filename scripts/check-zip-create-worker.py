@@ -85,8 +85,8 @@ def main():
         (src / "folder.rs").write_bytes(b"directory prefix ordering")
         (nested / ("mixed-" + chr(0x4E2D) + chr(0x1F4E6) + ".txt")).write_bytes(b"real data\n" * 1000)
         # Actual source files exercise nontrivial content without any reference installer.
-        shutil.copy2(repo / "obz-rs/src/engine_stream.rs", src / "stream.rs")
-        shutil.copy2(repo / "obz-rs/native/nana/process.cpp", nested / "process.cpp")
+        shutil.copy2(repo / "qzip-rs/src/engine_stream.rs", src / "stream.rs")
+        shutil.copy2(repo / "qzip-rs/native/nana/process.cpp", nested / "process.cpp")
         flags = src / "hidden-sys-ro.txt"
         flags.write_bytes(b"stored Windows attributes")
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)

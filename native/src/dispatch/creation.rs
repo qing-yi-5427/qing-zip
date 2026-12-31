@@ -5,7 +5,7 @@ use super::{
     Control, Event, Failure, Output, Receiver, Ticket, outcome::AtimeWarning, spawn_waiter,
     verification::drive_with_copy,
 };
-use obz_core::engine::created_output::CopyProof;
+use qzip_core::engine::created_output::CopyProof;
 use serde_json::Value;
 use std::sync::{
     Arc, OnceLock,
@@ -477,7 +477,7 @@ mod tests {
                         let mut failure = Failure::from("volume rollback incomplete".to_string());
                         failure.cancelled = cancelled;
                         failure.receipt = Some(json!({"outputs":["uncertain.zip.001"]}));
-                        failure.progress.partial_output = Some(obz_core::engine::PartialOutput {
+                        failure.progress.partial_output = Some(qzip_core::engine::PartialOutput {
                             destination: r"X:\target".into(),
                             retained: 0,
                             cleanup_incomplete: true,

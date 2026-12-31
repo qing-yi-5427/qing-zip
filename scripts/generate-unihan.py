@@ -12,7 +12,7 @@ from pathlib import Path
 
 SHA256 = "f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e"
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "obz-rs/src/zip_names/han.bin"
+OUT = ROOT / "qzip-rs/src/zip_names/han.bin"
 
 
 def build(source):
