@@ -6,6 +6,7 @@ payload distinguishes a successful one-off override from the saved depth.
 from functools import partial
 
 import win32con as wc
+import win32gui
 
 from creation_controls import read_prefs, seed
 from workbench import Access, ROOT, archive, launch, main, require, same_tree, until
@@ -57,6 +58,13 @@ def exercise(mode, exe, root, out, result):
         roomy(w)
         if mode == "settings":
             w.button("设置", Access.BUTTON)
+            # Locate the settings row inside the scrollable body, above the
+            # fixed footer, even on a 1024 x 720 hosted work area.
+            for _ in range(8):
+                row = w.wait_for("深度解压限制", Access.BUTTON)
+                if row.rect[3] <= win32gui.GetClientRect(w.hwnd)[3] - 42 * w.input.scale:
+                    break
+                w.wheel(2, x=440, y=300)
             w.button("深度解压限制", Access.BUTTON)
             w.wait_for("保存为默认限制，后续快捷深度解压也会使用。")
             options(w, 3, "保存")
