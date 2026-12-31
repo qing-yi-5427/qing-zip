@@ -5,6 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      compatibility_artifact:
+        description: x64 candidate artifact ID for the 27-case compatibility suite
+        type: string
+      compatibility_pin:
+        description: SHA-256 of the trusted Actions artifact ZIP
+        type: string
       portable_sha256:
         description: Verify the latest stable x64 portable in an isolated desktop instead of rebuilding (trusted SHA-256)
         type: string
@@ -19,7 +25,7 @@ permissions:
 
 jobs:
   public-regressions:
-    if: github.event_name != 'workflow_dispatch' || !inputs.portable_sha256 || inputs.package
+    if: github.event_name != 'workflow_dispatch' || (!inputs.portable_sha256 && !inputs.compatibility_artifact) || inputs.package
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -284,6 +290,73 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           path: evidence/retention/
+
+  archive-compatibility:
+    if: github.event_name == 'workflow_dispatch' && inputs.compatibility_artifact != ''
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      QING_ZIP_ISOLATED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Fetch the pinned release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.compatibility_artifact }}
+          EXPECTED: ${{ inputs.compatibility_pin }}
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
+              $env:ARTIFACT -notmatch '^[0-9]+$' -or $env:EXPECTED -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid runner or artifact' }
+          $zip = Join-Path $env:RUNNER_TEMP 'candidate.zip'
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT/zip" > $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne $env:EXPECTED) { throw 'Unverified artifact' }
+          Expand-Archive -LiteralPath $zip -DestinationPath dist/candidate
+      - name: Stage the two portable versions and independent readers
+        shell: pwsh
+        run: |
+          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          if ($record.dirty -or $record.start_commit -ne $record.end_commit -or
+              $record.target -ne 'x86_64-pc-windows-msvc' -or $record.version -notmatch '^\d+\.\d+\.\d+$') { throw 'Different build' }
+          $name = "qing-zip-$($record.version)-portable"
+          $zip = "dist/candidate/$name.zip"
+          if ((Get-FileHash $zip).Hash -ne $record.artifacts."$name.zip".sha256) { throw 'Unexpected candidate ZIP' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "dist/candidate/$name"
+          New-Item -ItemType Directory dist/older, evidence/scratch | Out-Null
+          foreach ($file in 'qing-zip-0.18.0-portable.zip','qing-zip-0.18.0-portable.zip.sha256') {
+            curl.exe -fsSL --retry 3 "https://github.com/qing-yi-5427/qing-zip/releases/download/v0.18.0/$file" -o "dist/older/$file"
+            if ($LASTEXITCODE) { throw 'Baseline download failed' }
+          }
+          python scripts/native-bench/stage_release.py --source dist/older --out dist/baseline
+          if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+          python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
+          if ($LASTEXITCODE) { throw 'Missing dependencies' }
+      - name: Check both directions with independent tools and verify output bytes
+        shell: pwsh
+        run: |
+          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          $pin = (Get-FileHash dist/candidate/build.json).Hash.ToLowerInvariant()
+          $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
+          $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+          python scripts/native-bench/ordinary_interop.py --release dist/baseline --candidate $exe --pin $pin --seven "$env:ProgramFiles/7-Zip/7z.exe" --out evidence/compatibility
+          if ($LASTEXITCODE) { throw 'Incomplete interoperability checks' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: archive-compatibility
+          retention-days: 7
+          if-no-files-found: warn
+          path: evidence/compatibility/
 
   published-file-workspace:
     if: github.event_name == 'workflow_dispatch' && inputs.portable_sha256 != ''
