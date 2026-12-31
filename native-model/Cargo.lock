@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "qzip-rs"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "aescrypt-rs",
  "blake3",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "qing-model"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "chrono",
  "memchr",

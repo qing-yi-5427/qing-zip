@@ -22,7 +22,7 @@ from native_build import ROOT, sha
 from native_installer import OLD_SETUP, OLD_PORTABLE, extract_legacy
 
 AUDIT = runpy.run_path(str(ROOT / "scripts/check-native-upgrade.py"))
-OLD, NEW = "0.18.0", "0.20.1"
+OLD, NEW = "0.18.0", "0.20.2"
 LEGACY = {
     "qing-zip-0.18.0-setup.exe": OLD_SETUP,
     "qing-zip-0.18.0-portable.zip": OLD_PORTABLE,
