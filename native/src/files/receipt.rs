@@ -133,6 +133,19 @@ fn completion_message(value: &serde_json::Value, label: &str) -> (String, bool) 
     (lines.join("\n"), true)
 }
 
+// Presentation only. Preserve volume GUIDs and device namespaces verbatim.
+fn published_path(raw: &str) -> String {
+    use std::path::{Component, Path, Prefix};
+    match Path::new(raw).components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(_) => caption(&raw[4..]),
+            Prefix::VerbatimUNC(..) => caption(&format!(r"\\{}", &raw[8..])),
+            _ => caption(raw),
+        },
+        _ => caption(raw),
+    }
+}
+
 fn completion_summary(value: &serde_json::Value, label: &str) -> String {
     let files = value["copied"].as_u64();
     let folders = value["copied_directories"].as_u64().unwrap_or_default();
@@ -156,7 +169,7 @@ fn completion_summary(value: &serde_json::Value, label: &str) -> String {
             return format!(
                 "已{action} 1 个文件。  {}\n保存到  {}",
                 caption(leaf(path)),
-                caption(path)
+                published_path(path)
             );
         }
         return format!("已{action} {files} 个文件。");
@@ -346,6 +359,19 @@ mod tests {
             "已写入 1 个文件，其中 1 个未能确认完整性。\n待核对：operation cancelled".into(),
         ] {
             assert_eq!(transfer_cancellation(&detail), detail);
+        }
+    }
+
+    #[test]
+    fn render_disk_and_share_paths_without_losing_the_server_or_volume() {
+        use super::published_path;
+        assert_eq!(published_path(r"\\?\D:\目标\a.txt"), r"D:\目标\a.txt");
+        assert_eq!(
+            published_path(r"\\?\UNC\nas\share\a.txt"),
+            r"\\nas\share\a.txt"
+        );
+        for path in [r"\\nas\share\a.txt", r"\\?\Volume{abc}\a.txt", r"D:\a.txt"] {
+            assert_eq!(published_path(path), path);
         }
     }
 
