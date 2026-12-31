@@ -25,6 +25,16 @@ if ($Group -eq 'localcopy') {
   if ($LASTEXITCODE) { throw 'A changed archive input was not safely rejected' }
   python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/roundtrip
   if ($LASTEXITCODE) { throw 'Local and archive roundtrip not complete' }
+  $failures = @()
+  foreach ($mode in 'folder', 'import-folder') {
+    foreach ($state in 'unchanged', 'changed') {
+      $options = @("--$mode")
+      if ($state -eq 'changed') { $options += '--changed' }
+      python scripts/native-bench/files_local.py --candidate $exe @options --out "evidence/compatibility/$mode-$state"
+      if ($LASTEXITCODE) { $failures += "$mode-$state" }
+    }
+  }
+  if ($failures) { throw "Folder checks failed $failures" }
   return
 }
 if ($Group -eq 'threads') {

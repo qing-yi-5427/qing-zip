@@ -21,7 +21,8 @@ from native_access import Access
 
 def drag(gui, side, filename, *, cancel=False, same=False):
     matches = [item for item in gui.access.snapshot()
-               if item.role == Access.ENTRY and item.name.startswith(f"{side} {filename} ")]
+               if item.role == Access.ENTRY and (item.name.startswith(f"{side} {filename} ")
+                   or item.name.strip() == f"{side} {filename}")]
     require(len(matches) == 1, f"Expected one row for {filename}")
     x, y = gui.access.point(matches[0].name, Access.ENTRY)
     width, height = gui.size()
