@@ -3,8 +3,8 @@
 --direct compares the two trees (BASE..HEAD) for shallow CI checkouts without a merge base.
 
 Screenshots, receipts and logs belong in PR comments or Actions artifacts, not in Git.
-Only paths added, renamed or copied by the change are size-checked, so existing large
-sources (for example engine.rs) can still be edited.
+Size-check additions, copies and renames. An existing large Rust source moved
+with its crate directory is treated like an edit if its contents barely changed.
 """
 import subprocess
 import sys
@@ -40,13 +40,25 @@ def violations(changes):
     return found
 
 
+def moved_crate_source(change, old, new, old_size):
+    before, after = PurePosixPath(old), PurePosixPath(new)
+    return (change in {"R099", "R100"} and old_size > LIMIT
+            and len(after.parts) >= 3 and after.parts[1] == "src"
+            and after.suffix == ".rs" and before.parts[1:] == after.parts[1:])
+
+
 def changed(base, head, direct=False):
-    out = subprocess.run(["git", "diff", "--name-status", "-z", "--find-renames", f"{base}{'..' if direct else '...'}{head}"],
+    # Read old sizes from the same tree that Git used to classify renames.
+    if not direct:
+        base = subprocess.check_output(["git", "merge-base", base, head], text=True).strip()
+    out = subprocess.run(["git", "diff", "--name-status", "-z", "--find-renames", base, head],
                          check=True, capture_output=True).stdout.decode("utf-8").split("\0")
     items, i = [], 0
     while i < len(out) - 1:
-        status = out[i][0]
+        change = out[i]
+        status = change[0]
         if status in "RC":
+            old = out[i + 1]
             path, i = out[i + 2], i + 3
         else:
             path, i = out[i + 1], i + 2
@@ -54,6 +66,10 @@ def changed(base, head, direct=False):
         if status != "D":
             size = int(subprocess.run(["git", "cat-file", "-s", f"{head}:{path}"], check=True,
                                       capture_output=True, text=True).stdout)
+            if status == "R" and size > LIMIT and path.endswith(".rs"):
+                old_size = int(subprocess.check_output(["git", "cat-file", "-s", f"{base}:{old}"]))
+                if moved_crate_source(change, old, path, old_size):
+                    status = "M"
         items.append((status, path, size))
     return items
 

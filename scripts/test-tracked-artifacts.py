@@ -19,6 +19,8 @@ rejected = [
     ("R", "evidence-r12/window.jpg", 1000),
     ("A", "scripts/receipt.bin", big),
     ("A", "qzip-rs/src/new_table.rs", big),
+    ("R", "qzip-rs/src/new_table.rs", big),
+    ("C", "qzip-rs/src/engine.rs", big),
 ]
 accepted = [
     ("A", "assets/screenshots/workspace.png", big),
@@ -37,4 +39,12 @@ for change in rejected:
     assert gate.violations([change]), change
 for change in accepted:
     assert not gate.violations([change]), change
+old, new = "previous/src/engine.rs", "qzip-rs/src/engine.rs"
+assert gate.moved_crate_source("R099", old, new, big)
+assert gate.moved_crate_source("R100", old, new, big)
+assert not gate.moved_crate_source("C100", old, new, big)
+assert not gate.moved_crate_source("R075", old, new, big)
+assert not gate.moved_crate_source("R100", old, new, gate.LIMIT)
+assert not gate.moved_crate_source("R100", old, "qzip-rs/src/new_table.rs", big)
+assert not gate.moved_crate_source("R100", "previous/src/run.zip", "next/src/run.zip", big)
 print(f"Artifact gate: {len(rejected)} rejected and {len(accepted)} accepted cases passed")
