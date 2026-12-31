@@ -184,6 +184,10 @@ impl Work {
             self.notify("当前请求尚未完成，请稍后重试。", cx);
             return Ok(());
         }
+        if f.intake_review() {
+            self.intake(files, w, cx);
+            return Ok(());
+        }
         // Keyboard paste has no pointer target. Keep the established default
         // for sources and the single ordinary path on the focused sheet.
         if f.lines.iter().any(|l| matches!(l.part, Part::Sources)) {

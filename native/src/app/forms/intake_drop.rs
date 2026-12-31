@@ -11,6 +11,7 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::app) enum DropZone {
     Surface,
+    Intake(u64),
     Open,
     Pack,
     Sources(u64),
@@ -129,7 +130,7 @@ impl Work {
         }
         if self.form.as_ref().is_some_and(|f| f.busy) {
             w.prevent_default();
-            self.notify("正在处理，请稍后再拖入文件。", cx);
+            self.announce_form("正在处理，未添加这批文件。请稍后再拖入。", cx);
             return;
         }
         let paths = match read_paths(files.paths()) {
@@ -144,6 +145,12 @@ impl Work {
         self.popup = None;
         self.panel_return = None;
         let admitted = match target {
+            DropZone::Intake(id)
+                if Some(id) == active && self.form.as_ref().is_some_and(Form::intake_review) =>
+            {
+                self.intake(paths, w, cx);
+                Ok(())
+            }
             DropZone::Surface if active.is_none() && !self.shell => {
                 self.dropped(paths, w, cx);
                 Ok(())

@@ -253,6 +253,101 @@ def mixed_home(exe, root, out, result):
                   diagnostic_as_paths_rejected=True)
 
 
+def append_home(exe, root, out, result):
+    inputs = fixtures(root)
+    extra = "追加.zip"
+    (inputs / extra).write_bytes(archive({"额外.txt": TEXT}))
+    sources = [FIRST, BOOK, extra, FOLDER + "/内页.txt"]
+    before = [proof(inputs / name) for name in sources]
+    with launch(exe, [], inputs.parent, out, result) as w:
+        w.wait_for(OPEN, Access.BUTTON)
+        drop(w, [FIRST, BOOK])
+        w.button("跳过")
+        skipped = "跳过    " + FIRST
+        w.wait_for(skipped)
+        drop(w, [extra], skipped)
+        w.wait_for("打开    " + extra)
+        w.absent("额外.txt")
+        drop(w, [FIRST, FOLDER, BOOK, FOLDER, extra], skipped)
+        w.wait_for("压缩    " + FOLDER)
+        drop(w, [BOOK, FIRST], skipped)
+        w.wait_for("这些来源已在清单中，未重复添加。")
+        expected = [skipped, "打开    " + BOOK, "打开    " + extra, "压缩    " + FOLDER]
+        actual = [n.name for n in w.ax.snapshot() if n.name in expected]
+        require(actual == expected, "Lost action, order or deduplication on append")
+        w.shot("01-appended")
+        w.button("全部一起压缩")
+        w.wait_for("共 4 项")
+        for name in (FIRST, BOOK, extra):
+            w.wait_for("文件  " + name)
+        w.shot("02-all")
+    require(before == [proof(inputs / name) for name in sources], "Changed original")
+    result.update(ordered=expected, preserved_decision=True, exact_sources=4)
+
+
+def paste_append(exe, root, out, result):
+    require_private_copy(exe)
+    inputs = fixtures(root)
+    profile = inputs.parent
+    before = [proof(inputs / name) for name in (FIRST, BOOK)]
+    with launch(exe, [inputs / BOOK], profile, out, result) as w:
+        w.button("首页.txt", Access.ENTRY)
+        w.button("复制", Access.BUTTON)
+        w.wait_for("已复制选中的文件")
+        drop(w, [FIRST, BOOK])
+        w.button("智能识别并打开")
+        w.button("跳过")
+        w.wait_for("跳过    " + FIRST)
+        w.button("粘贴文件", Access.BUTTON)
+        w.wait_for("压缩    首页.txt")
+        w.button("粘贴文件", Access.BUTTON)
+        w.wait_for("这些来源已在清单中，未重复添加。")
+        w.wait_for("跳过    " + FIRST)
+        w.shot("01-append")
+        w.button("继续", Access.BUTTON)
+        w.wait_for("共 1 项")
+        w.wait_for("文件  首页.txt")
+        w.absent("文件  " + FIRST)
+        w.shot("02-only-new")
+        w.key(wc.VK_ESCAPE)
+        w.wait_for("首页.txt", Access.ENTRY)
+        w.absent("新建压缩包")
+    require(before == [proof(inputs / name) for name in (FIRST, BOOK)], "Changed original")
+    require(not staged(profile), "Left a private clipboard copy behind")
+    result.update(private_clipboard=True, skip_honored=True, exact_sources=1)
+
+
+def cancel_append(exe, root, out, result):
+    inputs = fixtures(root)
+    body = archive({"已取消.txt": TEXT})
+    batch = [f"later-{i:03}.zip" for i in range(160)]
+    for name in batch:
+        (inputs / name).write_bytes(body)
+    with launch(exe, [], inputs.parent, out, result) as w:
+        w.wait_for(OPEN, Access.BUTTON)
+        drop(w, [FIRST, BOOK])
+        w.button("跳过")
+        w.wait_for("跳过    " + FIRST)
+        point = positions(w, "跳过    " + FIRST)
+        begin(w, batch, point)
+        message(w, DROP, point)
+        w.ax.find("正在识别追加的文件", timeout=.8)
+        drop(w, [FOLDER], "正在识别追加的文件", expected=NONE)
+        w.wait_for("正在处理，未添加这批文件。请稍后再拖入。")
+        w.key(wc.VK_ESCAPE)
+        w.wait_for("跳过    " + FIRST)
+        w.wait_for("打开    " + BOOK)
+        w.absent("压缩    " + FOLDER)
+        time.sleep(.8)
+        w.absent("打开    " + batch[0])
+        w.shot("01-kept")
+        w.button("全部一起压缩")
+        w.wait_for("共 2 项")
+        w.shot("02-original")
+    require(all((inputs / name).read_bytes() == body for name in batch), "Changed cancelled batch")
+    result.update(cancelled=len(batch), busy_rejected=True, original_count=2)
+
+
 def active_archive(exe, root, out, result):
     inputs = fixtures(root)
     original = proof(inputs / BOOK)
@@ -481,6 +576,7 @@ def private_failed(exe, root, out, result):
 
 CASES = {f.__name__: f for f in (hover_and_exit, denied, form_targets, mixed_home,
                                  active_archive, recovery_family, open_field, cancel_intake,
+                                 append_home, cancel_append, paste_append,
                                  activation_notice, private_copy, private_path, private_failed)}
 
 if __name__ == "__main__":

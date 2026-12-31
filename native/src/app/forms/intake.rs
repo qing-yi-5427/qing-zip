@@ -98,9 +98,13 @@ enum IntakePlan {
     Ready(String, Box<Loaded>),
     Group(Vec<Row>),
 }
-fn inspect(paths: Vec<String>, stop: &AtomicBool) -> Result<IntakePlan, String> {
+fn inspect(
+    paths: Vec<String>,
+    stop: &AtomicBool,
+    allow_direct: bool,
+) -> Result<IntakePlan, String> {
     let mut rows = vec![];
-    let single = paths.len() == 1;
+    let single = allow_direct && paths.len() == 1;
     for path in paths {
         if stop.load(Ordering::Acquire) {
             return Err("已停止检查。".into());
@@ -180,6 +184,32 @@ fn recovery_choice(rows: &[Row]) -> Recovery {
     }
 }
 
+impl Form {
+    pub(super) fn intake_review(&self) -> bool {
+        matches!(self.kind, FormType::Intake) && !self.rows.is_empty()
+    }
+
+    // Sources have been resolved by the intake service. Preserve the first
+    // occurrence, including any action already chosen for that row.
+    fn append_intake(&mut self, rows: Vec<Row>) -> usize {
+        let mut seen: std::collections::HashSet<_> =
+            self.sources.iter().map(PathBuf::from).collect();
+        let previous = self.sources.len();
+        for row in rows {
+            if seen.insert(PathBuf::from(&row.path)) {
+                let action = row.suggestion.label();
+                self.rows.push((
+                    format!("{action}    {}", caption(leaf(&row.path))),
+                    detail(&row.reason, &row.path),
+                ));
+                self.aliases.push(action.to_owned());
+                self.sources.push(row.path);
+            }
+        }
+        self.sources.len() - previous
+    }
+}
+
 impl Work {
     pub(in crate::app) fn queued_recovery(
         &mut self,
@@ -199,7 +229,19 @@ impl Work {
         if paths.is_empty() {
             return;
         }
-        let mut f = self.form(FormType::Intake, "正在识别文件", "");
+        // The review stays underneath a cancellable child sheet. Esc discards
+        // only this delivery. A single new archive must not bypass review.
+        let review = self
+            .form
+            .as_ref()
+            .filter(|f| f.intake_review())
+            .map(|f| f.id);
+        let title = if review.is_some() {
+            "正在识别追加的文件"
+        } else {
+            "正在识别文件"
+        };
+        let mut f = self.form(FormType::Intake, title, "");
         f.text(format!("检查 {} 个来源…", paths.len()));
         let stop = Arc::new(AtomicBool::new(false));
         f.cancel_task = Some(stop.clone());
@@ -207,8 +249,22 @@ impl Work {
         self.dialog_task(
             w,
             cx,
-            move || inspect(paths, &stop),
-            |v, plan, w, cx| {
+            move || inspect(paths, &stop, review.is_none()),
+            move |v, plan, w, cx| {
+                if let Some(id) = review {
+                    v.dismiss(w, cx);
+                    if let Some(parent) = v.form.as_mut().filter(|f| f.id == id && f.intake_review())
+                        && let IntakePlan::Group(rows) = plan
+                    {
+                        let count = parent.append_intake(rows);
+                        if count == 0 {
+                            v.announce_form("这些来源已在清单中，未重复添加。", cx);
+                        } else {
+                            v.announce_form("新来源已追加到清单末尾，请核对处理方式。", cx);
+                        }
+                    }
+                    return;
+                }
                 v.done(w, cx);
                 match plan {
                     IntakePlan::Ready(path, loaded) => {
@@ -234,20 +290,10 @@ impl Work {
                         if recovery == Recovery::Mixed {
                             f.warn("恢复卷来自不同组，不能合并恢复。选择尝试打开可按组核对，也可直接压缩这些文件。");
                         }
-                        f.sources = sources;
-                        f.table_with(
-                            rows.iter()
-                                .map(|r| {
-                                    (
-                                        format!("{}    {}", r.suggestion.label(), caption(leaf(&r.path))),
-                                        detail(&r.reason, &r.path),
-                                    )
-                                })
-                                .collect(),
-                            RowText::Report,
-                        );
+                        f.note("可继续拖入文件。重复来源保留原来的处理方式。");
+                        f.append_intake(rows);
+                        f.add(Part::Table(RowText::Report));
                         f.selected = Some(0);
-                        f.aliases = rows.into_iter().map(|r| r.suggestion.label().to_owned()).collect();
                         f.shortcuts([
                             (Action::Dialog("intake-skip"), "跳过", ""),
                             (Action::Dialog("intake-open"), "尝试打开", "open"),
@@ -256,6 +302,7 @@ impl Work {
                         ]);
                         f.shortcuts([
                             (Action::Dialog("pack-drop"), "全部一起压缩", "archive"),
+                            (Action::Dialog("paste"), "粘贴文件", "paste"),
                             (Action::Dialog("copy-intake"), "复制诊断", "copy"),
                         ]);
                         v.show(f, w, cx);
@@ -382,6 +429,32 @@ mod tests {
             suggestion: Suggestion::Pack,
             recovery: recovery_group(path, Some(CompressionSource::File)),
         }
+    }
+
+    #[test]
+    fn appending_keeps_the_selected_row_and_its_explicit_action() {
+        use crate::app::forms::{Form, FormType, Palette, Scheme, WindowAppearance};
+        let theme = Palette::resolve(Scheme::Light, WindowAppearance::Light);
+        let mut f = Form::new(1, None, theme, FormType::Intake, "选择处理方式", "继续");
+        assert!(!f.intake_review());
+        let first = r"C:\图片\封面.png";
+        let second = r"C:\资料\清单.txt";
+        assert_eq!(f.append_intake(vec![row(first), row(second)]), 2);
+        assert!(f.intake_review());
+        f.selected = Some(1);
+        f.aliases[1] = "跳过".into();
+        f.rows[1].0 = "跳过    清单.txt".into();
+        let old = f.rows.clone();
+        let third = r"C:\图片\清单.txt";
+        assert_eq!(
+            f.append_intake(vec![row(second), row(third), row(first), row(third)]),
+            1
+        );
+        assert_eq!(f.append_intake(vec![row(first)]), 0);
+        assert_eq!(f.rows[..2], old);
+        assert_eq!(f.sources, [first, second, third]);
+        assert_eq!(f.aliases, ["压缩", "跳过", "压缩"]);
+        assert_eq!(f.index(), Ok(1));
     }
 
     #[test]

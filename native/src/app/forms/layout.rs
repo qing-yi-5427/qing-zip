@@ -166,6 +166,10 @@ impl Work {
             })
             .overflow_hidden()
             .occlude()
+            .when(
+                f.intake_review() || (matches!(f.kind, FormType::Intake) && f.busy),
+                |sheet| DropZone::Intake(f.id).bind(sheet, t.tint, cx),
+            )
             .child(heading)
             .child(
                 f.scroll
