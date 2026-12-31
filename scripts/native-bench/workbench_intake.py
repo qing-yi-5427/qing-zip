@@ -528,6 +528,56 @@ def smart_mixed(exe, root, out, result):
                   complete=2, errors_stayed_visible=True)
 
 
+def queue_keep_individual(exe, root, out, result):
+    """Exercise consent reduction only. Isolated profiles always disable actual recycling."""
+    directory = data_dir(root)
+    first = directory / "当前.zip"
+    expected = {f"file-{i:04}.txt": str(i).encode() for i in range(1500)}
+    first.write_bytes(archive(expected))
+    pending = [directory / f"等待{i}.zip" for i in range(1, 4)]
+    for i, path in enumerate(pending):
+        path.write_bytes(archive({f"item-{i}.txt": b"waiting"}))
+    sources = [first, *pending]
+    before = [proof(p) for p in sources]
+    profile = root / "profile"
+    require(environment(profile.resolve(), False, {})["QING_ZIP_ISOLATED"] == "1", "Not isolated")
+    keep = [f"保留原包 {i} · {p.name}  —  {p}" for i, p in enumerate(pending, 1)]
+    remove = [f"移出 {i} · {p.name}  —  {p}" for i, p in enumerate(pending, 1)]
+    bulk = "等待项全部保留原包"
+    with launch(exe, ["--quick-extract", *sources], profile, out, result) as w:
+        w.button("本项后暂停", Access.BUTTON)
+        until(lambda: any(i.name == "队列已暂停  ·  等待 3 项" for i in w.ax.snapshot()),
+              "Queue did not pause", timeout=60)
+        w.button("管理队列", Access.BUTTON)
+        for name in [bulk, *keep, *remove]:
+            w.wait_for(name)
+        w.shot("01-original")
+        w.button(keep[1])
+        w.button("管理队列", Access.BUTTON)
+        for name in [bulk, keep[0], keep[2], *remove]:
+            w.wait_for(name)
+        w.absent(keep[1])
+        w.shot("02-single")
+        w.button(bulk)
+        w.button("管理队列", Access.BUTTON)
+        for name in remove:
+            w.wait_for(name)
+        for name in [bulk, *keep]:
+            w.absent(name)
+        w.shot("03-all")
+        w.key(wc.VK_ESCAPE)
+        w.button("继续队列")
+        until(lambda: len(list(directory.rglob("item-*.txt"))) == 3,
+              "Queued outputs not found", timeout=45)
+        w.wait_for("查看结果", Access.BUTTON)
+    require(before == [proof(p) for p in sources], "An original changed")
+    outputs = [p for p in directory.rglob("*") if p.is_file() and p not in sources]
+    expected.update({f"item-{i}.txt": b"waiting" for i in range(3)})
+    require(len(outputs) == len(expected) and {p.name: p.read_bytes() for p in outputs} == expected,
+            "Queue outputs differ")
+    result.update(kept_one=True, kept_all=True, exact_outputs=len(outputs))
+
+
 def quick_default(exe, root, out, result):
     # The app explicitly short-circuits registration lookup and source removal
     # in the driver's isolated profile. Do not run this against an installation.
@@ -583,7 +633,7 @@ CASES = {fn.__name__: fn for fn in (
     mixed, limits, recent, rev_groups, file_launch, partial,
     queue_skip, queue_remove, queue_keyboard, queue_clear, queue_rename, stale_target, stale_source,
     queue_password, queue_deep, edited_destination, queue_pause, queue_cancel,
-    smart_mixed, quick_default, multiple_conflicts,
+    smart_mixed, quick_default, queue_keep_individual, multiple_conflicts,
 )}
 
 # These two cases supply an ephemeral credential. They deliberately avoid

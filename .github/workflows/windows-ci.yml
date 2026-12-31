@@ -267,6 +267,24 @@ jobs:
             dist/candidate/qing-zip-*.exe
             dist/candidate/qing-zip-*.sha256
 
+      - name: Exercise single and bulk original retention on candidate bytes
+        shell: pwsh
+        run: |
+          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
+          python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
+          if ($LASTEXITCODE) { throw 'Missing UI dependencies' }
+          python scripts/native-bench/workbench_intake.py --exe $exe --out evidence/retention --cases queue_keep_individual
+          if ($LASTEXITCODE) { throw 'Incomplete retention tests' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: candidate-retention
+          if-no-files-found: warn
+          retention-days: 7
+          path: evidence/retention/
+
   published-file-workspace:
     if: github.event_name == 'workflow_dispatch' && inputs.portable_sha256 != ''
     runs-on: windows-2025
