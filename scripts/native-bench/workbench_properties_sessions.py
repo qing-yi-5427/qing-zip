@@ -316,6 +316,7 @@ def cancel_switch(exe, root, out, result):
         # On short displays the last row of tools starts below the viewport.
         w.button("搜索工具", Access.EDIT)
         characters(w, "搜索工具", "性能测试")
+        w.wait_for("找到 1 个工具")
         benchmark(w, 20)  # existing one-thread, minimum-dictionary scenario
         w.button("转到后台", Access.BUTTON)
         w.button(b.name, Access.TAB)
