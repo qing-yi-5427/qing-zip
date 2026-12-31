@@ -453,10 +453,17 @@ def sheet(exe, source, profile, out, result):
 
 
 def run(exe, root, out, result, *, case):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    hosted = (os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+              and os.environ.get("RUNNER_OS") == "Windows"
+              and os.environ.get("RUNNER_ARCH") == "X64"
+              and os.environ.get("QING_ZIP_ISOLATED") == "1"
+              and os.environ.get("GITHUB_WORKSPACE")
+              and os.path.samefile(os.environ["GITHUB_WORKSPACE"], ROOT)
+              and root.parent == ROOT / "evidence" / "scratch")
+    require((hosted or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve(strict=True) == root
             and root.is_relative_to((ROOT / "evidence").resolve(strict=True))
-            and not any(root.iterdir()), "Use a new G: worktree evidence temporary directory")
+            and not any(root.iterdir()), "Use a new G: worktree evidence directory or hosted scratch fixture")
     source = root / NAME
     profile = root / "profile"
     initial_presets = [legacy_iso()] if case == "legacy_iso" else []
