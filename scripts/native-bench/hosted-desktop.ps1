@@ -116,6 +116,16 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'preferences') {
+  $plan = [ordered]@{
+    settings_focus = 'light dark toolbox reading'
+    settings_race = 'shared'
+    legacy_creation = 'basic_store basic_max archive_default shell_first workspace_first'
+    options = 'preset shell_preset old_levels timestamps shell_times'
+    quick_queue = 'resume clear exit_changed menu_changed encodings'
+    quick_names = 'override ordinary unicode_path legacy nested'
+  }
+}
 elseif ($Group -eq 'destinations') {
   $plan = [ordered]@{
     extract_checks = 'compound_single compound_wrapped compound_mixed blocked_parent blocked_directory task_focus'
