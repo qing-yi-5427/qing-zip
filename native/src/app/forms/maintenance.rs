@@ -251,8 +251,9 @@ impl Work {
         match mode {
             "rename" => {
                 let name = f.value("name", cx);
-                if name.is_empty() {
-                    return Err("名称不能为空。".into());
+                if let Err(message) = check_rename(&name) {
+                    w.focus(&f.fields["name"].focus_handle(cx));
+                    return Err(message.into());
                 }
                 r.inputs.push(name);
             }
@@ -283,5 +284,57 @@ impl Work {
         self.done(w, cx);
         self.start(ticket, Intent::Mutate, w, cx);
         Ok(())
+    }
+}
+
+// Keep the original draft open and unchanged. The worker still checks the
+// proposed path and the archive snapshot before attempting any mutation.
+fn check_rename(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() {
+        return Err("名称不能为空。");
+    }
+    if qzip_core::engine::validate_new_member_name(name).is_ok() {
+        return Ok(());
+    }
+    for part in name.split(['/', '\\']) {
+        if part == ".." {
+            return Err("包内名称不能包含上级目录“..”。");
+        }
+        if part.ends_with(' ') {
+            return Err("文件名或文件夹名末尾有空格，请删除末尾的空格。");
+        }
+        if part != "." && part.ends_with('.') {
+            return Err("文件名或文件夹名不能以英文句点结尾。");
+        }
+    }
+    Err("请使用包内相对路径，避免空目录名、非法字符和 Windows 保留名称。")
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+
+    #[test]
+    fn preserve_spaces_inside_names_and_explain_invalid_components() {
+        for valid in [
+            "alpha 中文 β.txt",
+            "子 目录/图 片.png",
+            "./文档.txt",
+            "目录/",
+        ] {
+            assert_eq!(check_rename(valid), Ok(()));
+        }
+        for (bad, reason) in [
+            ("", "不能为空"),
+            ("alpha 中文 β.txt ", "空格"),
+            ("目录 /文件", "空格"),
+            (r"目录.\文件", "句点"),
+            ("../文件", "上级目录"),
+            ("NUL.txt", "保留名称"),
+            ("文件?.txt", "非法字符"),
+            ("C:/文件", "相对路径"),
+        ] {
+            assert!(check_rename(bad).unwrap_err().contains(reason), "{bad}");
+        }
     }
 }

@@ -1069,7 +1069,8 @@ fn normalized_member_name(name: &str) -> Result<std::borrow::Cow<'_, str>, Strin
     Ok(name.into())
 }
 
-pub(crate) fn validate_new_member_name(name: &str) -> Result<PathBuf, String> {
+/// Validate the proposed archive path using the same rules as a rename or add.
+pub fn validate_new_member_name(name: &str) -> Result<PathBuf, String> {
     normalized_member_name(name).and_then(|name| crate::extract::relative_path(&name))
 }
 fn parse_listing(bytes: &[u8]) -> Result<Vec<Entry>, String> {
