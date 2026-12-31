@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="msvalidate.01" content="C129273FCF9F0277CB3FF35B300BA668" />
+<title>qing-zip · Windows 免费开源压缩解压工具 · 原生 Rust 界面</title><meta name="description" content="qing-zip 是免费开源的 Windows x64 本地压缩工具。v0.20.0 的纯 Rust 桌面界面使用 GPUI，无需 WebView2。浏览 ZIP、7z 和 RAR，预览、按需解压、创建并校验归档。提供安装版、便携版和 SHA-256。"><meta name="theme-color" content="#050813">
+<link rel="canonical" href="https://qingzip.qyvega.top/">
+<link rel="alternate" hreflang="zh-Hans" href="https://qingzip.qyvega.top/"><link rel="alternate" hreflang="en" href="https://qingzip.qyvega.top/en/"><link rel="alternate" hreflang="x-default" href="https://qingzip.qyvega.top/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="qing-zip"><meta property="og:locale" content="zh_CN">
+<meta property="og:url" content="https://qingzip.qyvega.top/"><meta property="og:title" content="qing-zip · Windows 免费开源压缩解压工具 · 原生 Rust 界面"><meta property="og:description" content="qing-zip 是免费开源的 Windows x64 本地压缩工具。v0.20.0 的纯 Rust 桌面界面使用 GPUI，无需 WebView2。浏览 ZIP、7z 和 RAR，预览、按需解压、创建并校验归档。提供安装版、便携版和 SHA-256。"><meta property="og:image" content="https://qingzip.qyvega.top/native-icons.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
+<link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site-f27313cef2.css"><script src="/site-53f883439c.js" defer></script><script type="module" src="/latest-d2958c5297.js"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://qingzip.qyvega.top/","name":"qing-zip","description":"qing-zip 是免费开源的 Windows x64 本地压缩工具。v0.20.0 的纯 Rust 桌面界面使用 GPUI，无需 WebView2。浏览 ZIP、7z 和 RAR，预览、按需解压、创建并校验归档。提供安装版、便携版和 SHA-256。","inLanguage":"zh-Hans","@type":"SoftwareApplication","operatingSystem":"Windows x64","applicationCategory":"UtilitiesApplication","softwareVersion":"0.20.0","downloadUrl":"https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-setup.exe","softwareHelp":{"@type":"WebPage","url":"https://qingzip.qyvega.top/guides/"},"screenshot":"https://qingzip.qyvega.top/native-workbench.png","image":"https://qingzip.qyvega.top/native-icons.png","license":"https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/LICENSE","offers":{"@type":"Offer","price":0,"priceCurrency":"USD"}}</script>
+<noscript><style>.controller,.menu,.choices,.play-tour,.unpack{display:none} .bar{flex-wrap:wrap;height:auto} header{position:relative} header nav{display:flex;position:static;transform:none;flex-flow:row wrap;background:none;width:100%;order:3;padding:10px 0;justify-content:space-around;font-size:13px} .stage{padding-top:20px}.intro{padding-top:10px}</style></noscript>
+</head><body class="home"><a class="skip" href="#main">跳到正文</a>
+    <header><div class="wrap bar"><a class="brand" href="/"><img src="/icon.png" alt="" width="44" height="44">qing-zip</a>
+    <nav id="navigation" aria-label="主导航"><a href="/#tour">界面导览</a><a href="/#demo">功能体验</a><a href="/guides/">使用指南</a><a href="/#faq">常见问题</a></nav>
+    <div class="bar-actions"><a class="language" href="/en/" hreflang="en" aria-label="English"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20m-6 0c0 5.5-1.8 10-4 10s-4-4.5-4-10 1.8-10 4-10 4 4.5 4 10Z"/></svg> EN</a>
+    <a class="github" href="https://github.com/qing-yi-5427/qing-zip" aria-label="GitHub"><svg class="github-mark" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+    <path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943" />
+  </svg>
+</a>
+    <a class="btn small" href="/#download"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>下载</a>
+    <button class="menu round" aria-controls="navigation" aria-expanded="false" aria-label="菜单"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 17h18"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button></div></div></header><main id="main"><section class="hero" aria-labelledby="name">
+    <div class="sky" aria-hidden="true"><canvas id="waves"></canvas></div>
+    <div class="wrap stage">
+      <div class="intro">
+        <a class="release" href="https://github.com/qing-yi-5427/qing-zip/releases/tag/v0.20.0"><i></i><span data-version>v0.20.0</span><b></b>查看更新<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></a>
+        <h1 id="name" dir="ltr">qing-zip</h1>
+        <p class="tagline">Windows 原生压缩工具</p>
+        <p class="lead">拖入 ZIP、7z 或 RAR，先预览，再按需解压。<br><a href="#native">纯 Rust 界面</a>由 GPUI 绘制，无需 WebView2。</p>
+        <div class="actions">
+          <a class="btn main" href="https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-setup.exe" data-asset="setup"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>下载 Windows 版</a>
+          <a class="btn glass play-tour" href="#tour"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.4a1.3 1.3 0 0 1 2-1.1L21 11a1.15 1.15 0 0 1 0 2L8 20.7a1.3 1.3 0 0 1-2-1.1Z"/></svg>播放导览</a>
+        </div>
+        <div class="sub">Windows x64<span></span>免费开源<span></span><a href="#download">便携版与校验<svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></a></div>
+        
+      </div>
+      <div class="universe" aria-hidden="true">
+        <div class="scene">
+          <div class="orbit oa"></div><div class="orbit ob"></div>
+          <div class="stone"><img src="/crystal.webp" fetchpriority="high" alt="" width="1254" height="1254"></div>
+          <span class="sat s1"><svg viewBox="0 0 82 100" fill="none">
+    <defs>
+      <linearGradient id="sheet1" x1="0" y1="0" x2=".7" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".86"/><stop offset=".42" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity=".46"/>
+      </linearGradient>
+      <linearGradient id="edge1" x1=".22" y1="0" x2=".74" y2="1">
+        <stop stop-color="white"/><stop offset=".38" stop-color="currentColor"/><stop offset=".80" stop-color="currentColor" stop-opacity=".5"/><stop offset="1" stop-color="white"/>
+      </linearGradient>
+    </defs>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="#06122b" fill-opacity=".62" stroke="currentColor" stroke-opacity=".5" stroke-width="3.6" transform="translate(1 1.8)"/>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="url(#sheet1)" stroke="url(#edge1)" stroke-width="1.6"/>
+    <path d="M52 3v16q0 8 8 8h16" stroke="url(#edge1)" stroke-width="1.5" fill="url(#edge1)" fill-opacity=".58"/>
+    <path d="M10 46V14q0-6 6-6h29" stroke="white" opacity=".18" stroke-width="2"/>
+    <text x="40.5" y="67" fill="white" font-family="Manrope,Arial,sans-serif" font-weight="800" font-size="23" text-anchor="middle">ZIP</text></svg></span><span class="sat s2"><svg viewBox="0 0 82 100" fill="none">
+    <defs>
+      <linearGradient id="sheet2" x1="0" y1="0" x2=".7" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".86"/><stop offset=".42" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity=".46"/>
+      </linearGradient>
+      <linearGradient id="edge2" x1=".22" y1="0" x2=".74" y2="1">
+        <stop stop-color="white"/><stop offset=".38" stop-color="currentColor"/><stop offset=".80" stop-color="currentColor" stop-opacity=".5"/><stop offset="1" stop-color="white"/>
+      </linearGradient>
+    </defs>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="#06122b" fill-opacity=".62" stroke="currentColor" stroke-opacity=".5" stroke-width="3.6" transform="translate(1 1.8)"/>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="url(#sheet2)" stroke="url(#edge2)" stroke-width="1.6"/>
+    <path d="M52 3v16q0 8 8 8h16" stroke="url(#edge2)" stroke-width="1.5" fill="url(#edge2)" fill-opacity=".58"/>
+    <path d="M10 46V14q0-6 6-6h29" stroke="white" opacity=".18" stroke-width="2"/>
+    <text x="40.5" y="67" fill="white" font-family="Manrope,Arial,sans-serif" font-weight="800" font-size="27" text-anchor="middle">7z</text></svg></span><span class="sat s3"><svg viewBox="0 0 82 100" fill="none">
+    <defs>
+      <linearGradient id="sheet3" x1="0" y1="0" x2=".7" y2="1">
+        <stop stop-color="currentColor" stop-opacity=".86"/><stop offset=".42" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity=".46"/>
+      </linearGradient>
+      <linearGradient id="edge3" x1=".22" y1="0" x2=".74" y2="1">
+        <stop stop-color="white"/><stop offset=".38" stop-color="currentColor"/><stop offset=".80" stop-color="currentColor" stop-opacity=".5"/><stop offset="1" stop-color="white"/>
+      </linearGradient>
+    </defs>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="#06122b" fill-opacity=".62" stroke="currentColor" stroke-opacity=".5" stroke-width="3.6" transform="translate(1 1.8)"/>
+    <path d="M15 3H52L76 27V84Q76 94 66 94H15Q5 94 5 84V13Q5 3 15 3Z" fill="url(#sheet3)" stroke="url(#edge3)" stroke-width="1.6"/>
+    <path d="M52 3v16q0 8 8 8h16" stroke="url(#edge3)" stroke-width="1.5" fill="url(#edge3)" fill-opacity=".58"/>
+    <path d="M10 46V14q0-6 6-6h29" stroke="white" opacity=".18" stroke-width="2"/>
+    <text x="40.5" y="67" fill="white" font-family="Manrope,Arial,sans-serif" font-weight="800" font-size="23" text-anchor="middle">RAR</text></svg></span>
+          <i class="flare f1"></i><i class="flare f2"></i>
+        </div>
+      </div>
+    </div>
+  </section><section id="tour" aria-label="界面导览" class="wrap tour">
+    <div class="frame">
+      <div class="slides"><a class="slide active" href="/native-workbench.png" data-index="0" aria-label="放大 · 选择文件" ><img src="/native-workbench.png" alt="浅色工作台中选中快速入门.md，右上角显示解压选中 · qing-zip" width="1702" height="1183"  draggable="false"><span><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></span></a><a class="slide" href="/native-preview.png" data-index="1" aria-label="放大 · 空格预览" tabindex="-1" aria-hidden="true"><img src="/native-preview.png" alt="深色窗口内只读预览快速入门文档 · qing-zip" width="1702" height="1183" loading="lazy" fetchpriority="low" draggable="false"><span><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></span></a><a class="slide" href="/native-icons.png" data-index="2" aria-label="放大 · 大图标" tabindex="-1" aria-hidden="true"><img src="/native-icons.png" alt="深色大图标视图仍选中了快速入门.md · qing-zip" width="1702" height="1183" loading="lazy" fetchpriority="low" draggable="false"><span><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></span></a><a class="slide" href="/native-search.png" data-index="3" aria-label="放大 · 跨目录搜索" tabindex="-1" aria-hidden="true"><img src="/native-search.png" alt="层级 ZIP 中搜索照片编号，找到 B/Batch-02 下的一项 · qing-zip" width="1702" height="1183" loading="lazy" fetchpriority="low" draggable="false"><span><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></span></a></div>
+    </div>
+    <div class="controller">
+      <div class="selector"><button class="select" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7.5V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7.5Zm0 3h20"/></svg><span>选择文件</span><i></i></button><button class="select" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l5 5v15H5V2Zm7 0v6h6M9 13h6m-6 4h4"/></svg><span>空格预览</span><i></i></button><button class="select" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z"/></svg><span>大图标</span><i></i></button><button class="select" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM16 16l6 6"/></svg><span>跨目录搜索</span><i></i></button></div>
+      <div class="tools"><button class="round toggle" aria-label="播放导览"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.4a1.3 1.3 0 0 1 2-1.1L21 11a1.15 1.15 0 0 1 0 2L8 20.7a1.3 1.3 0 0 1-2-1.1Z"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></button><button class="round prev" aria-label="上一张"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="round next" aria-label="下一张"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button><button class="round expand" aria-label="放大截图"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button></div>
+    </div>
+    <div class="captions" aria-live="polite"><div class="caption" ><h2>只取一份说明书。</h2><p>拖入压缩包，勾选「快速入门.md」，再点右上角的「解压选中」。其他文件留在包里。</p></div><div class="caption" hidden><h2>先读一段，再决定。</h2><p>把光标移到文件上，按空格预览支持的文本或图片。是你要的那份，就点「解压此项」。</p></div><div class="caption" hidden><h2>换个视图，接着找。</h2><p>从详细信息切到大图标，刚才选中的文件还在。右下角可以调节图标大小，标题栏可以切换明暗主题。</p></div><div class="caption" hidden><h2>十万项中找到一个文件。</h2><p>按 Ctrl+F 搜文件名或路径，按 Ctrl+Enter 定位到所在目录。清除搜索，也可以回到刚才浏览的位置。</p></div></div>
+    <noscript><p><a href="/native-workbench.png">选择文件</a> · <a href="/native-preview.png">空格预览</a> · <a href="/native-icons.png">大图标</a> · <a href="/native-search.png">跨目录搜索</a></p></noscript>
+  </section>
+  <dialog class="viewer" aria-label="截图查看器">
+    <div class="view-bar"><span class="view-title"></span><div class="tools"><button class="round prev" aria-label="上一张"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="round next" aria-label="下一张"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button><button class="round zoom" aria-pressed="false" aria-label="原始大小"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM16 16l6 6M10 6v8m-4-4h8"/></svg></button><button class="round close" aria-label="关闭"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14M19 5 5 19"/></svg></button></div></div>
+    <div class="viewport"><img alt=""></div>
+  </dialog><section class="wrap native" id="native" aria-labelledby="native-title">
+    <div>
+      <div class="eyebrow"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg> Rust + GPUI</div>
+      <h2 id="native-title">打开十万项归档，<br>更早看到第一行。</h2>
+      <p>从主窗口到快捷解压，桌面界面都用 Rust 编写。GPUI 按可见范围绘制列表，搜索和排序在后台进行。打开多个包时，可以先查看已经载入的标签。</p>
+      <a class="text-link" href="https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/docs/native/ab25-classic-performance.md">查看测试方法与完整结果<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+    </div>
+    <figure>
+      <div class="metric">
+        <h3>启动到首行可辨识</h3>
+        <div><span>v0.18.0</span><i aria-hidden="true" style="width:100.00%"></i><strong>1006 ms</strong></div><div><span>v0.20.0</span><i aria-hidden="true" style="width:37.77%"></i><strong>380 ms</strong></div>
+      </div><div class="metric">
+        <h3>静置时的私有工作集</h3>
+        <div><span>v0.18.0</span><i aria-hidden="true" style="width:100.00%"></i><strong>180.5 MiB</strong></div><div><span>v0.20.0</span><i aria-hidden="true" style="width:38.39%"></i><strong>69.3 MiB</strong></div>
+      </div>
+      <figcaption>同一台 Windows 11 x64 电脑，独立桌面、新配置，各 10 次取中位数。时间按窗口截图判定，内存统计整个进程树。v0.20.0 数据来自发布前构建 fd0e3a2，实际表现因设备而异。</figcaption>
+    </figure>
+  </section><section class="layers" id="demo">
+    <div class="wrap deep">
+      <div class="stack" aria-hidden="true">
+        <div class="pool"></div>
+        <div class="layer photo"><img src="/peak.webp" alt="" width="640" height="360" loading="lazy"></div>
+        <div class="layer inner"><strong>7z</strong></div>
+        <div class="layer outer"><strong>ZIP</strong></div>
+      </div>
+      <div class="lab-controls">
+        <div class="eyebrow"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18v14H3ZM2 3h20v3H2Zm10 14V9m-3 3 3-3 3 3"/></svg> 深度解压</div>
+        <h2>一层又一层，<br>一次解开。</h2>
+        <p>ZIP 里又套着 7z？确认保存位置，qing-zip 就会逐层解压，保留照片所在的文件夹。遇到不同的密码，可以在任务里接着处理。</p>
+        <div class="deep-actions">
+          <button class="btn glass unpack" aria-controls="example-path">
+            <span><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.4a1.3 1.3 0 0 1 2-1.1L21 11a1.15 1.15 0 0 1 0 2L8 20.7a1.3 1.3 0 0 1-2-1.1Z"/></svg> 演示深度解压</span>
+            <span hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v6h6m-6 0a8.5 8.5 0 1 1 2 7"/></svg> 重置示例</span>
+          </button>
+          <a class="text-link" href="/guides/split-and-nested-archives/">查看指南 <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </div>
+        <div id="example-path" aria-live="polite">
+          <span>旅途.zip　›　精选.7z　›　照片 / 雪山日照.webp</span>
+          <span hidden>精选.7z　›　照片 / 雪山日照.webp</span>
+          <span hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m4 13 5 5L20 6"/></svg> 旅途 / 照片 / 雪山日照.webp</span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="demo"><div class="wrap lab">
+    <div class="lab-controls"><div class="eyebrow"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c4 3 6 3.5 9 4v6q0 6-9 10-9-4-9-10V6c3-.5 5-1 9-4Zm-4 10 3 3 5-6"/></svg> 同名文件处理</div>
+    <h2>同名照片，<br>怎么留？</h2>
+    <p>目标文件夹里已经有一张「雪山日照」。试着换一种解压方式，看看会留下哪一张。</p>
+    <div class="choices" role="group" aria-label="同名文件"><button aria-pressed="true" data-mode="0">改名</button><button aria-pressed="false" data-mode="1">跳过</button><button aria-pressed="false" data-mode="2">替换</button></div>
+    <small>仅使用示例图片，不会读取或修改你的文件。</small></div>
+    <div class="experiment" data-choice="0">
+      <div class="demo-photos">
+        <figure class="lake"><img alt="湖中倒影" src="/lake.webp" loading="lazy" width="640" height="360"><figcaption><span>已有照片</span>雪山日照.webp</figcaption></figure><figure class="peak"><img alt="雪峰日落" src="/peak.webp" loading="lazy" width="640" height="360"><figcaption><span>包内照片</span>雪山日照.webp</figcaption></figure>
+      </div>
+      <div class="outcome" aria-live="polite">
+        <strong><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7.5V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7.5Zm0 3h20"/></svg> 解压后的文件夹</strong>
+        <div class="result" ><div class="filelist"><span><img src="/lake.webp" width="40" height="30" alt="" loading="lazy">雪山日照.webp</span><span><img src="/peak.webp" width="40" height="30" alt="" loading="lazy">雪山日照 (1).webp</span></div><p>选「为新文件改名」，新照片另存一份，原来的照片留在原处。</p></div><div class="result" hidden><div class="filelist"><span><img src="/lake.webp" width="40" height="30" alt="" loading="lazy">雪山日照.webp</span></div><p>只保留已有照片。需要时可以单独重试跳过的文件。</p></div><div class="result" hidden><div class="filelist"><span><img src="/peak.webp" width="40" height="30" alt="" loading="lazy">雪山日照.webp</span></div><p>用包内照片替换已有照片。替换授权只对本次任务有效。</p></div>
+      </div>
+    </div>
+  </div></section><section class="wrap resources" id="guides">
+    <div class="section-title"><h2>使用指南</h2><a class="text-link" href="/guides/">全部指南<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+    <div class="guide-list"><a href="/guides/zip-filename-encoding/"><span>01</span><h3>ZIP 里的中文文件名乱码怎么办？</h3><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/guides/split-and-nested-archives/"><span>02</span><h3>如何解压 7z 分卷和多层压缩包？</h3><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/guides/extract-selected-files/"><span>03</span><h3>只解压选中的文件，怎样保留同名旧文件？</h3><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a><a href="/guides/create-and-verify-zip/"><span>04</span><h3>如何创建 ZIP 并用 SHA-256 核对传输结果？</h3><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+  </section><section class="wrap questions" id="faq"><h2>常见问题</h2><div><details><summary>可以打开哪些格式？能创建 RAR 吗？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>常见的 ZIP、7z、RAR、TAR 和 TAR.ZST 都可以打开。分享文件可创建 ZIP、7z 或 TAR 等格式。RAR 支持浏览和解压，无法新建。</p></details><details><summary>解压会覆盖同名文件或删除原包吗？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>可选「跳过已有文件」或「为新文件改名」。替换要先核对，只对本次任务生效。只解压选中项时保留原包。整包解压只有在你授权回收、全部成功并通过原件复核后，才会尝试将符合条件的原包移到回收站。升级后首次使用右键一键解压前，请检查「设置 → 资源管理器右键菜单 → 保留初始压缩包」。旧版的回收选择可能继续生效。</p></details><details><summary>文件和密码会上传吗？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>压缩、预览、校验和解压都在本机完成。新用户默认不自动保存密码。选择存进密码本后，记录由当前 Windows 账户保护。</p></details><details><summary>需要安装 WebView2 吗？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>从 v0.20.0 起，安装版和便携版的桌面界面全部用 Rust 和 GPUI 编写，不依赖 WebView2。不同格式仍会用到随包提供的第三方归档引擎和辅助程序。</p></details><details><summary>安装版和便携版怎么选？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>日常使用可选安装版。便携版请完整解压到新目录，保留 runtime 和辅助程序，再运行 qing-zip.exe。两版共用当前 Windows 账户下的设置和密码本。第一次换版前请备份重要资料。</p></details><details><summary>旧版命令行脚本需要更新吗？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>v0.20.0 的命令行入口改为 qzip.exe，桌面入口仍是 qing-zip.exe。后台任务和 ZPAQ 辅助程序分别叫 qzip-worker.exe 和 qzip-zpaq.exe。请保留它们在包内的位置。</p></details><details><summary>如何验证下载的安装包？<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></summary><p>当前版本未做 Windows 代码签名。请从本页链接的 GitHub Release 下载。在文件所在目录打开 PowerShell，运行以下命令。把文件名换成你下载的文件，与发布页提供的 .sha256 逐位比对。<code class="command">Get-FileHash -Algorithm SHA256 -LiteralPath '.\qing-zip-0.20.0-setup.exe'</code></p></details></div></section><section class="download" id="download"><div class="wrap"><img src="/icon.png" width="90" height="90" alt="" loading="lazy"><h2>下载 qing-zip</h2>
+    <p><span data-version>v0.20.0</span>　·　Windows x64</p>
+    
+    <div class="packages"><div class="package" data-package="setup">
+      <a class="btn main" href="https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-setup.exe"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></svg>安装版<small>EXE · 18.2 MiB</small></a>
+      <details><summary>SHA-256 <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><code>46bfd901499eae7d7dc7750f69c4c0883c660604159394403aea3f4d1a09ad4c</code><a href="https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-setup.exe.sha256">下载校验文件 <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></a></details></div><div class="package" data-package="portable">
+      <a class="btn glass" href="https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-portable.zip"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>便携版<small>ZIP · 27.8 MiB</small></a>
+      <details><summary>SHA-256 <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><code>4b3be00df537806c584d1e263eff2be7b422bbdc7c002c4f6e8c216c28b0ad23</code><a href="https://github.com/qing-yi-5427/qing-zip/releases/download/v0.20.0/qing-zip-0.20.0-portable.zip.sha256">下载校验文件 <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></a></details></div></div>
+    <p class="notice">此版本未签名，请在运行前核对 SHA-256。<br><a href="https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/docs/native/v0.20.md">从旧版升级须知</a>　·　<a href="https://github.com/qing-yi-5427/qing-zip/releases">全部版本</a>　·　<a data-notices href="https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/licenses/THIRD-PARTY-NOTICES.txt">第三方声明</a></p></div>
+  </section></main><footer><div class="wrap"><div><a class="brand" href="/"><img src="/icon.png" alt="" width="44" height="44">qing-zip</a><span>© 2026 qing-zip contributors</span></div>
+  <div><a href="/guides/">使用指南</a><a href="https://github.com/qing-yi-5427/qing-zip/issues">问题反馈<svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a href="https://github.com/qing-yi-5427/qing-zip">GitHub<svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"/></svg></a><a href="/credits.txt">素材与许可</a><a href="/en/">English</a></div></div></footer></body></html>

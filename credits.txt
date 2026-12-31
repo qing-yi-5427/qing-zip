@@ -1,0 +1,31 @@
+qing-zip · 官网素材与许可
+
+应用、版本与许可
+https://github.com/qing-yi-5427/qing-zip/releases/latest
+https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/licenses/THIRD-PARTY-NOTICES.txt
+官网图标沿用 0.15.0 版素材
+https://github.com/qing-yi-5427/qing-zip/blob/v0.15.0/assets/qing-zip.png
+
+官网原创代码和应用原创代码使用 MIT 许可，见 license.txt。
+https://github.com/qing-yi-5427/qing-zip-site
+第三方程序各自的许可、引擎源码和校验文件随 GitHub Release 提供。
+
+导览使用原生 Rust 与 GPUI 工作台开发过程中的 Windows x64 实窗原图，演示压缩包仅含合成文件和可再分发的项目资料。
+native-workbench.png 与项目 README 使用同一张图。native-preview.png 和 native-icons.png 来自 0.20.0 的深色导览样本。
+https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/assets/screenshots/native-workbench.png
+https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/scripts/native-bench/workbench_guide.py
+native-search.png 来自十万项 ZIP 的检索样本。同机测试图表采用 0.20.0 发布前构建 fd0e3a2 的第 25 轮记录。
+https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/docs/native/large-list.md
+https://github.com/qing-yi-5427/qing-zip/blob/v0.20.0/docs/native/ab25-classic-performance.md
+为保留既有链接，browse.webp、preview.webp、extract.webp、create.webp 和 share.jpg 仍提供 0.15.0 的旧图。
+同名文件与深度解压交互仅在浏览器中模拟，不会打开或修改访客的文件。
+
+主视觉依据应用图标，使用 OpenAI ImageGen 制作。湖景由同一工具生成。
+雪山图片取自「互」产品站使用 ImageGen 制作的 alpenglow.webp。
+https://github.com/qing-yi-5427/hu-remote-site/blob/96f62be6368c3144d13133b25def54504552eb66/public/alpenglow.webp
+
+Manrope Latin variable font · SIL Open Font License 1.1 · manrope.txt
+https://github.com/googlefonts/manrope
+GitHub mark · Primer Octicons mark-github-24 · MIT · octicons.txt
+https://github.com/primer/octicons/blob/3373ca66d742139a82ba6cac8e25bde287b79c15/icons/mark-github-24.svg
+GitHub、Windows 及其标志归各自所有者所有。

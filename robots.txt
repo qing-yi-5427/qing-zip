@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://qingzip.qyvega.top/sitemap.xml
