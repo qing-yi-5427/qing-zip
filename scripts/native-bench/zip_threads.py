@@ -66,6 +66,9 @@ def measure(cli, out):
                                          size=size, compressed=archive.stat().st_size,
                                          archive_sha256=digest(archive), measurement=sample))
             check_tree(source, expected)
+            case_rows = [row for row in rows if row["case"] == case]
+            require(len(case_rows) == 18 and len({row["archive_sha256"] for row in case_rows}) == 1,
+                    "Different ZIP bytes across thread choices")
             print(case, len(expected), size, flush=True)
     require(cli_binding(cli, "candidate") == binding, "Portable changed")
     result["complete"] = True
