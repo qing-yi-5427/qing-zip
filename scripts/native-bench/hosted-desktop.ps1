@@ -146,6 +146,7 @@ elseif ($Group -eq 'names') {
 elseif ($Group -eq 'review') {
   $plan = [ordered]@{
     sync_protection = 'protection'
+    refresh_position = 'details icons'
     sync_review = 'source_swap archive_swap change_sources change_mode stale_preview'
     maintenance_more = 'deletion_pages mixed_zipx'
     retained_versions = 'versions'

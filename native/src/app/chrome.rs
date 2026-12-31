@@ -584,10 +584,14 @@ impl Work {
                 "匹配"
             };
             bar = bar.child(sub(format!("{scope} {} 项", b.len()), t).flex_none());
-            if tab.pending {
+            if self.refreshing_directory(tab) {
+                let message = "正在刷新目录…";
+                if !tab.numbered() {
+                    bar = bar.child(self.ax.text(message.into(), accesskit::Role::Label));
+                }
+                bar = bar.child(sub(message, t).text_color(t.accent).flex_none());
+            } else if tab.pending {
                 bar = bar.child(sub("正在更新…", t));
-            } else if self.refreshing_directory(tab) {
-                bar = bar.child(sub("正在刷新目录…", t));
             } else if tab.stale {
                 bar = bar.child(label("请刷新目录", t.gold));
             } else if b.query().is_empty() && (self.width >= 860. || self.recent_job().is_none()) {

@@ -266,6 +266,10 @@ def commit(w, root, result, folder, generation, source_bytes, confirmed, after_s
     w.wait_for("keep.txt", Access.ENTRY)
     w.wait_for("marker-" + generation + ".txt", Access.ENTRY)
     result["folder_rect"] = w.wait_for(folder + "/", Access.ENTRY).rect
+    before = result["while_publishing"]
+    if before["refreshing"] and before["folder_rect"]:
+        require(before["folder_rect"] == result["folder_rect"],
+                "Folder moved under the pointer when the refresh notice disappeared")
     w.button(folder + "/", Access.ENTRY)
     if after_selection:
         size = len(source_bytes) + len(expected[f"{folder}/new.txt"])

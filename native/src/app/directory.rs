@@ -24,8 +24,11 @@ impl Work {
             body = body.child(self.toolbar(tab, width, cx));
         }
         body = body.child(self.pathbar(tab, width, cx));
-        if tab.stale || tab.numbered() {
-            let refreshing = self.refreshing_directory(tab);
+        // A temporary banner shifts every row under the pointer. Automatic
+        // refresh already has a status bar. Only reserve a banner for
+        // persistent warnings or a numbered listing that already has one.
+        let refreshing = self.refreshing_directory(tab);
+        if (tab.stale && !refreshing) || tab.numbered() {
             let message = if refreshing {
                 "正在刷新目录…".to_owned()
             } else if tab.stale {
