@@ -83,7 +83,7 @@ pub(super) fn confirm(
     unchanged(reg, slot, Some(saved))
 }
 
-fn unchanged(
+pub(super) fn unchanged(
     reg: &dyn RegistryStore,
     slot: &str,
     expected: Option<&RawValue>,

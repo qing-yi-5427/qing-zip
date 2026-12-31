@@ -1,3 +1,4 @@
+mod existing;
 mod ownership;
 use super::{RawValue, Registry};
 use ownership::Policy;
@@ -102,7 +103,7 @@ fn record(owner: &Path, link: &Path, file: &File, bytes: &[u8]) -> io::Result<Ra
     )
 }
 
-fn current_stamp(owner: &Path, link: &Path, file: &mut File) -> Result<Option<RawValue>, String> {
+fn link_bytes(file: &mut File) -> Result<Option<Vec<u8>>, String> {
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file()
         || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
@@ -117,6 +118,13 @@ fn current_stamp(owner: &Path, link: &Path, file: &mut File) -> Result<Option<Ra
     if bytes.len() > MAX_LINK || metadata.len() != bytes.len() as u64 {
         return Ok(None);
     }
+    Ok(Some(bytes))
+}
+
+fn current_stamp(owner: &Path, link: &Path, file: &mut File) -> Result<Option<RawValue>, String> {
+    let Some(bytes) = link_bytes(file)? else {
+        return Ok(None);
+    };
     record(owner, link, file, &bytes)
         .map(Some)
         .map_err(|e| e.to_string())
@@ -133,7 +141,7 @@ fn install(
 }
 
 fn install_checked(
-    reg: &Registry,
+    reg: &dyn super::RegistryStore,
     owner: &Path,
     slot: &str,
     link: &Path,
@@ -158,13 +166,21 @@ fn install_checked(
             if policy == Policy::Legacy {
                 return Ok(());
             }
-            let previous = previous.as_ref().ok_or(ownership::CONFLICT)?;
             let mut existing = OpenOptions::new()
                 .read(true)
                 .share_mode(FILE_SHARE_READ.0)
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
                 .open(link)
                 .map_err(|e| e.to_string())?;
+            let Some(previous) = previous.as_ref() else {
+                // Old installers left working links without receipts. Never claim
+                // these links or grant the uninstaller permission to delete them.
+                let data = link_bytes(&mut existing)?.ok_or(ownership::CONFLICT)?;
+                if !existing::matches(owner, slot, &data) {
+                    return Err(ownership::CONFLICT.into());
+                }
+                return ownership::unchanged(reg, slot, None);
+            };
             return ownership::confirm(
                 reg,
                 slot,
@@ -195,7 +211,7 @@ fn remove(reg: &Registry, owner: &Path, slot: &str, link: &Path) -> Result<bool,
 }
 
 fn remove_checked(
-    reg: &Registry,
+    reg: &dyn super::RegistryStore,
     owner: &Path,
     slot: &str,
     link: &Path,
