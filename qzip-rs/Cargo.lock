@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "qzip-rs"
-version = "0.20.10"
+version = "0.20.11"
 dependencies = [
  "aescrypt-rs",
  "blake3",
