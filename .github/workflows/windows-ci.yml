@@ -350,6 +350,19 @@ jobs:
           $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
           python scripts/native-bench/ordinary_interop.py --release dist/baseline --candidate $exe --pin $pin --seven "$env:ProgramFiles/7-Zip/7z.exe" --out evidence/compatibility
           if ($LASTEXITCODE) { throw 'Incomplete interoperability checks' }
+          python scripts/native-bench/compare_cli.py --release dist/baseline --candidate $exe --pin $pin --out evidence/compatibility/commands
+          if ($LASTEXITCODE) { throw 'Incomplete CLI checks' }
+      - name: Record paired CLI timing with no cache flush
+        shell: pwsh
+        run: |
+          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+          $tools = @('--baseline','dist/baseline/release/obz.exe','--candidate',"dist/candidate/qing-zip-$($record.version)-portable/qzip.exe")
+          $out = 'evidence/compatibility/timing'
+          $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+          python scripts/native-bench/throughput.py @tools --rounds 5 --out $out
+          if ($LASTEXITCODE) { throw 'Incomplete timing' }
+          python scripts/native-bench/cli_launch.py @tools --rounds 10 --reference "$out/cli.json" --out "$out/launch"
+          if ($LASTEXITCODE) { throw 'Incomplete launch diagnostics' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

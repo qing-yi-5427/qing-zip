@@ -20,11 +20,12 @@ from verify import validate_package
 
 
 # P06 is absent in the native version. Compare the complete help of each
-# pinned package, allowing only the reviewed removal and the program rename.
+# pinned package, allowing only the reviewed removal, rename and stdin limit note.
 USAGE_SHA256 = {
     "baseline": "ae36a7350f006e85342e958543735204d32fe8e6f3ee79ab91697d28e50d6c55",
     "ab25": "39d4cd98a7a4047dfddc4a5755da0ed1aba8cac4014ada6f20701ed979a7886a",
-    "candidate": "1268e53908d4e1d049919130e6067e1c6308b4d2564fdb4252f4e3631dd33bd0",
+    "candidate": "cc9078ec073621089d34edbbc985448b0406514cb20d61782e631b5bec243976",
+    "before_limit_note": "1268e53908d4e1d049919130e6067e1c6308b4d2564fdb4252f4e3631dd33bd0",
 }
 HELP_CASES = ("default", "help-long", "help-short", "unknown")
 CASES = HELP_CASES + (
@@ -33,9 +34,11 @@ CASES = HELP_CASES + (
 )
 
 
-def reviewed_help(usage, command):
+def reviewed_help(usage, command, limit_note):
     for role, text in usage.items():
         key = "ab25" if role == "candidate" and command == "obz" else role
+        if key == "candidate" and not limit_note:
+            key = "before_limit_note"
         require(hashlib.sha256(text.encode()).hexdigest() == USAGE_SHA256[key],
                 f"Unreviewed {role} usage text")
     old = usage["baseline"].splitlines(keepends=True)
@@ -44,6 +47,9 @@ def reviewed_help(usage, command):
             == "08356e8d236c0007b89cd32772f74d039414308579f024f240e06270f80b31aa",
             "Unexpected help entry changed")
     expected = "".join(old).replace("obz ", command + " ")
+    if command == "qzip" and limit_note:
+        expected = expected.replace("(otherwise read JSON from stdin)",
+                                    "(otherwise read JSON from stdin, up to 16 MiB)")
     require(expected == usage["candidate"], "Further help differences")
 
 
@@ -115,7 +121,7 @@ def verify(proc, expected, usage, command):
             require(out.endswith("\n") and json.loads(out) == expected, "Wrong JSON result")
 
 
-def compare(root, tools, report):
+def compare(root, tools, report, *, limit_note=True):
     work = root / "普通 校验"
     work.mkdir()
     cases = fixtures(work)
@@ -150,7 +156,7 @@ def compare(root, tools, report):
                 )
         row["identical"] = row["baseline"] == row["candidate"]
         if name == "default":
-            reviewed_help(usage, tools["candidate"].stem)
+            reviewed_help(usage, tools["candidate"].stem, limit_note)
         # verify() checks the entire output against that package's help,
         # including the exact diagnostic and separator on the error path.
         row["expected_help_difference"] = name in HELP_CASES
@@ -196,7 +202,9 @@ def main():
     try:
         with temporary_data() as root:
             require(root.parent == scratch, "Unexpected test directory")
-            passed = compare(root, tools, report)
+            record = json.loads((candidate.parent.parent / "build.json").read_bytes())
+            version = tuple(map(int, record["version"].split("-")[0].split("+")[0].split(".")))
+            passed = compare(root, tools, report, limit_note=version >= (0, 20, 11))
         require(bindings() == report["bindings"], "Build or driver changed during comparison")
         report["complete"] = passed
     finally:
