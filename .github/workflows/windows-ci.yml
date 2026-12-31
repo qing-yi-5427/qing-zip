@@ -208,10 +208,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Bind release builds to the reviewed Windows x64 Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.0-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE) { throw 'Release toolchain unavailable' }
+          'RUSTUP_TOOLCHAIN=1.99.0-x86_64-pc-windows-msvc' >> $env:GITHUB_ENV
       - name: Build and package hardened product from this checkout
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          rustc -Vv
+          cargo -V
           python scripts/verify-runtime.py
           if ($LASTEXITCODE) { throw 'Runtime provenance failed' }
           . ./scripts/native-env.ps1

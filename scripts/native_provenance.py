@@ -77,7 +77,11 @@ def check_artifacts(raw, *, gui):
             libraries = [Path(f) for f in event["filenames"] if f.endswith(".rlib")]
             if (target["kind"] != ["lib"] or exe is not None or len(libraries) != 1
                     or libraries[0].parent != BIN / "deps" or not libraries[0].name.startswith("libgpui-")):
-                raise ValueError("Unexpected GPUI library artifact")
+                raise ValueError(
+                    f"Unexpected GPUI library artifact: kind={target['kind']!r}, "
+                    f"executable={exe is not None}, rlibs={len(libraries)}, "
+                    f"expected_parent={[p.parent == BIN / 'deps' for p in libraries]}, "
+                    f"filenames={[Path(f).name for f in event['filenames']]}")
         elif target["kind"] != ["bin"] or not exe or Path(exe) != BIN / (name + ".exe"):
             raise ValueError(f"Unexpected executable for {name}")
         seen[name] = manifest
