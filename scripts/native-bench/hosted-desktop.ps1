@@ -11,6 +11,13 @@ $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
 $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
 $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+if ($Group -eq 'threads') {
+  $cli = "dist/candidate/qing-zip-$($record.version)-portable/qzip.exe"
+  if ((Get-FileHash -LiteralPath $cli).Hash -ne $record.files.'qzip.exe') { throw 'Unexpected CLI' }
+  python scripts/native-bench/zip_threads.py --candidate $cli --out evidence/compatibility/zip-threads
+  if ($LASTEXITCODE) { throw 'Incomplete ZIP timing or output mismatch' }
+  return
+}
 if ($Group -eq 'deep') {
   $plan = [ordered]@{
     batch = 'integrity conflict skipped'

@@ -1,0 +1,70 @@
+"""Paired ordinary ZIP creation measurements on a single pinned portable CLI."""
+import argparse
+import itertools
+import json
+import os
+from pathlib import Path
+import random
+import tempfile
+
+from host import digest, environment, require, temporary_data
+from metrics import platform_info
+from throughput import check_tree, check_zip, cli_binding, create, invoke, reference
+
+
+def corpus(root, group):
+    if group in ("small", "mixed", "single"):
+        return reference(group, root)
+    count, size = {"one": (1, 4096), "few": (4, 4096), "random2": (16, 128 * 1024),
+                   "blocks": (8, 1024 * 1024)}[group]
+    expected = {}
+    rng = random.Random(812)
+    (root / "payload").mkdir(parents=True)
+    for i in range(count):
+        path = root / "payload" / f"sample-{i}.bin"
+        path.write_bytes(rng.randbytes(size))
+        expected[path.relative_to(root).as_posix()] = [size, digest(path)]
+    return expected
+
+
+def measure(cli, out):
+    out.mkdir(parents=True, exist_ok=False)
+    binding = cli_binding(cli, "candidate")
+    rows = []
+    result = dict(complete=False, binding=binding, platform=platform_info(), rows=rows,
+                  driver=digest(Path(__file__)), scope="Level 5 ZIP. No cache flush. Whole CLI job.")
+    with temporary_data() as root:
+        env = environment(root / "profile", False, None)
+        for case in ("one", "few", "random2", "small", "blocks", "single", "mixed"):
+            source = root / case
+            expected = corpus(source, case)
+            size = sum(v[0] for v in expected.values())
+            for path in [*source.rglob("*"), source]:
+                os.utime(path, (1755473400, 1755473400))
+            check_tree(source, expected)
+            # Rotate all six orders. Verify the complete member set outside the timer.
+            for n, order in enumerate(itertools.permutations(("auto", "1", "2")), 1):
+                for threads in order:
+                    with tempfile.TemporaryDirectory(dir=root) as work:
+                        archive = Path(work) / "test.zip"
+                        args = create(archive, source / "payload")
+                        if threads != "auto":
+                            args += ["--threads", threads]
+                        sample = invoke(cli, args, Path(work), env, size)
+                        check_zip(archive, expected)
+                        rows.append(dict(case=case, rep=n, threads=threads, files=len(expected),
+                                         size=size, compressed=archive.stat().st_size,
+                                         archive_sha256=digest(archive), measurement=sample))
+            check_tree(source, expected)
+            print(case, len(expected), size, flush=True)
+    require(cli_binding(cli, "candidate") == binding, "Portable changed")
+    result["complete"] = True
+    (out / "threads.json").write_text(json.dumps(result), encoding="utf8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    options = parser.parse_args()
+    measure(options.candidate.resolve(strict=True), options.out)
