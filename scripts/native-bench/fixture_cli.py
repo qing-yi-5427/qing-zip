@@ -3,6 +3,7 @@
 Windows Actions only. Copy fixtures to a private profile, never launch extracted
 files, and retain only hashes, counts and exit codes in the workflow artifact.
 """
+import gzip
 import hashlib
 import json
 import os
@@ -87,11 +88,23 @@ def trial(exe, folder, name, work, row):
             reference = FIXTURES/"original-bandizip"/("noise.bin" if name == "split.zip" else "hello.txt")
         elif folder == "envelopes":
             reference = FIXTURES/"envelopes/payload.expected"
+        elif folder == "legacy":
+            reference = ROOT/"licenses/rust/unarc-rs-0.8.0/LICENSE"
         if reference:
-            require(any(digest == sha(reference) for _, digest in files.values()), "Unexpected decoded bytes")
-            row["expected"] = sha(reference)
+            expected = row["expected"] = sha(reference)
+            require(len(files) == 1 and next(iter(files.values()))[1] == expected,
+                    "Unexpected decoded bytes")
+        if folder == "zpaq":
+            expected = row["expected"] = hashlib.sha256(b"Open Archive ZPAQ fixture\n").hexdigest()
+            require(files["hello.txt"][1] == expected, "Different ZPAQ text")
+        if name == "test_archives_pmarc124_pm0.pma":
+            with gzip.open(full/"GPL-2.GZ", "rb") as member:
+                raw = member.read(18177)
+            require(len(raw) == 18176, "Wrong PM0 reference size")
+            row["expanded"] = hashlib.sha256(raw).hexdigest()
         one = work / "单项"
-        selected = entries[0]["name"]
+        selected = max(entries, key=lambda e: e["size"])["name"]
+        row["selected"] = selected
         key = selected.replace("\\", "/").removeprefix("./")
         invoke("extract", one, "--include", selected)
         require(inventory(one) == {key: files[key]}, "Selection differs from full extraction")
@@ -128,7 +141,17 @@ def main():
                     failed.append(name)
                     row.update(passed=False, error=str(error)[:350])
                     print(name, row["error"], flush=True)
-    report["complete"] = not failed
+    if not failed:
+        cases = report["cases"]
+        for group in (("store5.egg", "lzma5.egg", "store_empty.alz"),
+                      ("split_store.vol1.egg", "split_store.alz")):
+            first, *others = (cases["korean/" + name]["outputs"] for name in group)
+            if not all(files == first for files in others):
+                failed.append("Different EGG and ALZ outputs " + str(group))
+        if (cases["pma/test_archives_pmarc124_pm0.pma"]["expanded"] !=
+                cases["pma/test_archives_pmarc2_pm2.pma"]["outputs"]["GPL-2"][1]):
+            failed.append("PM0 and PM2 text disagree")
+    report.update(complete=not failed, failed=failed)
     (OUT/"fixtures.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf8")
     require(not failed, f"Incomplete compatibility checks: {failed}")
 
