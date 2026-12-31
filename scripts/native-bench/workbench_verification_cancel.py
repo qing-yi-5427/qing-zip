@@ -2,7 +2,7 @@
 
 The read-sharing observation is evidence of handle lifetime only. It does
 not identify an engine, prove a cache hit, or replace integrity tests.
-Use the same private workbench, G: evidence TEMP and prepared debug/release
+Use the same private workbench, isolated evidence TEMP and prepared debug/release
 bundle as workbench_verification_tabs.py. No shell or clipboard actions.
 """
 import win32con as wc

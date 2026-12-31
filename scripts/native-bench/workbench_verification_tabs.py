@@ -14,7 +14,7 @@ import pywintypes
 import win32con as wc
 import win32file
 from creation_controls import seed
-from workbench import Access, Window, launch, main, require, until
+from workbench import Access, hosted_scratch, Window, launch, main, require, until
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRST = b"explicit first selection\n"
@@ -51,9 +51,9 @@ def payload(index):
 
 
 def fixture(root):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
-            and not any(root.iterdir()), "Use an independent G: worktree evidence TEMP")
+            and not any(root.iterdir()), "Use an independent isolated worktree evidence TEMP")
     archive, side = root / "source.zip", root / "side.zip"
     # Enough publication time even if the private desktop refreshes slowly.
     count = 13400 if Window.functional_delay >= .1 else 8700

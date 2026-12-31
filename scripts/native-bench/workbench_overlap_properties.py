@@ -10,7 +10,7 @@ import zipfile
 import win32con as wc
 
 from browser import hashes, only, view
-from workbench import Access, ROOT, launch, main, require, until
+from workbench import Access, hosted_scratch, ROOT, launch, main, require, until
 from workbench_header import CHECK, expect as header
 from workbench_list_focus import inspect_selection
 
@@ -64,9 +64,9 @@ def timestamp(w):
 
 
 def overlap(exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
-            and not any(root.iterdir()), "Expected a fresh private G: worktree TEMP")
+            and not any(root.iterdir()), "Expected a fresh private worktree TEMP")
     source, profile = root / "Overlap.zip", root / "profile"
     with zipfile.ZipFile(source, "x", zipfile.ZIP_STORED) as archive:
         for name, body in TEXT.items():

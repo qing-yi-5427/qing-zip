@@ -26,6 +26,47 @@ if ($Group -eq 'threads') {
 if ($Group -eq 'queued') {
   $plan = [ordered]@{ quick_queue = 'stale' }
 }
+elseif ($Group -eq 'creation') {
+  $plan = [ordered]@{
+    create = 'interrupted remaining_one'
+    aliases = 'review'
+    sources = 'multiple parents custom'
+    created_large = 'zip 7z'
+    manifest = 'mixed large'
+    digests = 'single chooser tree manifest search'
+  }
+}
+elseif ($Group -eq 'controls') {
+  $plan = [ordered]@{
+    focus_windows = 'panes create_folder batch_path system_tabs details tiles large_cursor'
+    column_tabs = 'tabs'
+    compact_sizes = 'light dark'
+    menu = 'popups'
+    local_creation = 'address create address_history'
+    overlap_properties = 'overlap'
+  }
+}
+elseif ($Group -eq 'reading') {
+  $plan = [ordered]@{
+    deep_companion = 'companion history'
+    readonly_edit = 'numbered split'
+    member_suffix = 'plain explicit automatic'
+    limits_draft = 'cancel once success ordinary settings'
+    verification_cancel = 'cancel_selected'
+    verification_tabs = 'unrelated'
+    auto_close = 'disagree agree cancel'
+    encoding_review = 'direct changed_before_preview changed_before_apply'
+    deep_records = 'records'
+    comment_encoding = 'utf8_auto utf8_with_gbk gbk_with_gbk limit'
+    repair_cancel = 'descriptor_256m'
+  }
+}
+elseif ($Group -eq 'encryption') {
+  $plan = [ordered]@{
+    encrypted = 'zip_aes256 zip_aes192 zip_aes128 zip_zipcrypto zipx_aes256 zipx_aes192 zipx_aes128 7z_locked 7z_visible validate'
+    retry = 'edited_destination'
+  }
+}
 elseif ($Group -eq 'deep') {
   $plan = [ordered]@{
     batch = 'integrity conflict skipped'

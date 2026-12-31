@@ -1,12 +1,12 @@
 """Deep continuation and read-only records on a private native desktop.
 
-Use generated ZIP/TXT data in the existing G: worktree fixture only. No
+Use generated ZIP/TXT data in the existing isolated worktree fixture only. No
 clipboard, shell reveal, external viewer or recycling action is invoked.
 """
 import win32con as wc
 
 from creation_controls import seed
-from workbench import Access, ROOT, archive, cached_observation, launch, main, require, same_archive, until
+from workbench import Access, hosted_scratch, ROOT, archive, cached_observation, launch, main, require, same_archive, until
 from workbench_deep_session import reach
 from workbench_focus import focus
 from workbench_many_results import detail, put, stamps, tall
@@ -133,9 +133,9 @@ def historical(w, sample, names, label, stage, shot):
 
 
 def records(exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT/"evidence").resolve())
-            and not any(root.iterdir()), "Use a new private G: worktree evidence directory")
+            and not any(root.iterdir()), "Use a new private worktree evidence directory")
     sample, stage_base, profile = root/"continuation-archive.zip", root/"staged", root/"profile"
     stage_base.mkdir()
     seed(profile, sameFolder=True, deepExtract=True, overwrite="rename", reduceMotion=True,
