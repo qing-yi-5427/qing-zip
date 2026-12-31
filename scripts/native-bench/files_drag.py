@@ -395,7 +395,7 @@ def locate_batch(gui, folder, before):
     require(renamed.read_bytes() == b"index" and (folder/"其他.txt").read_bytes() == b"keep",
             "Incorrect outputs")
     gui.click(*gui.access.point("右侧 搜索  Ctrl+F", Access.BUTTON))
-    gui.input.text("新增")
+    gui.input.text("zip")  # Hide both outputs, leaving only the source archive.
     gui.access.find("右侧，1 项，已选 0 项")
     gui.key(wc.VK_RETURN)
     gui.snap("01-filter")
