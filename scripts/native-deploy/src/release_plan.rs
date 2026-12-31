@@ -235,16 +235,13 @@ fn reinstall_with_remnants(package: &Candidate) {
     );
     let (code, notice) = package.invoke(Mode::Install, &root, &mut state, 0).unwrap();
     assert_eq!(code, 0);
-    assert!(notice.contains("qing-zip-legacy-python"));
+    assert!(notice.is_empty(), "{notice}");
     assert_eq!(
         observed(&root, &expected, &package.files).unwrap(),
         package.files
     );
-    let backup = root.join("qing-zip-legacy-python");
-    assert_eq!(
-        observed(&backup, &expected, &Files::new()).unwrap(),
-        expected
-    );
+    assert!(!root.join("qing-zip-legacy-python").try_exists().unwrap());
+    assert!(!root.join(PENDING).try_exists().unwrap());
     assert_eq!(
         fs::read(root.join("runtime/python/notes.txt")).unwrap(),
         b"keep"

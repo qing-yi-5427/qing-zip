@@ -286,7 +286,7 @@ fn retired_python_upgrade_is_exact_and_reversible() {
 }
 
 #[test]
-fn reinstall_after_uninstall_preserves_orphans_and_rolls_back() {
+fn reinstall_after_uninstall_cleans_verified_remnants_only_after_success() {
     let temp = Scratch::new();
     let root = temp.target();
     let (source, mut new) = temp.payload(NEW);
@@ -328,12 +328,10 @@ fn reinstall_after_uninstall_preserves_orphans_and_rolls_back() {
     assert!(!root.join(PENDING).exists());
     let (code, notice) = run(false).unwrap();
     assert_eq!(code, 0);
-    assert!(notice.contains("qing-zip-legacy-python-2"), "{notice}");
-    assert!(!root.join(name).exists());
-    assert_eq!(
-        files::observed(&root.join("qing-zip-legacy-python-2").join(name)).unwrap(),
-        Some(digest)
-    );
+    assert!(notice.is_empty(), "{notice}");
+    assert!(!root.join(name).try_exists().unwrap());
+    assert!(!root.join(PENDING).try_exists().unwrap());
+    assert!(!root.join("qing-zip-legacy-python-2").try_exists().unwrap());
     assert_eq!(
         fs::read(root.join("runtime/python/notes.txt")).unwrap(),
         b"keep"

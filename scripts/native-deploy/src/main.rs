@@ -179,8 +179,7 @@ fn deploy(
         retired_python::include_verified(root, &mut old, &new)?;
     }
     let seen = observed(root, &old, &new)?;
-    let mut changes = catalog::plan(&old, &new, &seen)?;
-    changes.retain_orphan_backup = remnants && !changes.take.is_empty();
+    let changes = catalog::plan(&old, &new, &seen)?;
     preflight(&changes, |name| files::preflight_removal(&root.join(name)))?;
     if mode == Mode::Check {
         // Missing, changed or unreviewed code must never be launched with

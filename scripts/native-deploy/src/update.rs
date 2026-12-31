@@ -58,24 +58,6 @@ fn empty_dirs(root: &Path, names: &[String]) {
     }
 }
 
-// Reserve a fresh ordinary directory. Never merge with a previous backup.
-fn reserve_backup(root: &Path) -> Result<std::path::PathBuf> {
-    for i in 1..=100 {
-        let name = if i == 1 {
-            "qing-zip-legacy-python".to_owned()
-        } else {
-            format!("qing-zip-legacy-python-{i}")
-        };
-        let dest = root.join(name);
-        match fs::create_dir(&dest) {
-            Ok(()) => return Ok(dest),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("无法备份旧版组件。{e}")),
-        }
-    }
-    Err("无法分配新的旧版组件备份目录。请检查安装位置。".into())
-}
-
 pub fn apply(
     root: &Path,
     source: &Path,
@@ -87,16 +69,13 @@ pub fn apply(
     let pending = root.join(PENDING);
     fs::create_dir(&pending)
         .map_err(|e| format!("无法建立安装暂存目录。请检查是否有其他安装程序正在运行。{e}"))?;
-    let mut saved = pending.join("previous");
+    let saved = pending.join("previous");
     let next = pending.join("new");
     let mut staged = Vec::new();
     let result = (|| {
         for name in &changes.put {
             files::copy(&source.join(name), &next.join(name), &new[name])?;
             staged.push(name.clone());
-        }
-        if changes.retain_orphan_backup {
-            saved = reserve_backup(root)?;
         }
         switch(
             changes,
@@ -112,12 +91,12 @@ pub fn apply(
             register,
         )
     })();
-    if result.is_ok() && !changes.retain_orphan_backup {
+    if result.is_ok() {
         for name in &changes.take {
             let _ = files::discard_checked(&saved.join(name), &old[name]);
         }
         empty_dirs(root, &changes.take);
-    } else if result.is_err() {
+    } else {
         // Even during rollback never discard original files. Keep the
         // backup in place if an occupant prevented its restoration.
         for name in &staged {
@@ -136,15 +115,7 @@ pub fn apply(
     } else {
         String::new()
     };
-    let backup = if changes.retain_orphan_backup && saved.exists() {
-        format!("旧版组件已备份到「{}」。", saved.display())
-    } else {
-        String::new()
-    };
-    result.map_err(|e| format!("{e}{left}{backup}"))?;
-    if changes.retain_orphan_backup {
-        return Ok(format!("{backup}{left}"));
-    }
+    result.map_err(|e| format!("{e}{left}"))?;
     if let Some(name) = changes.preserved.first() {
         Ok(format!(
             "保留了 {} 个更改过的文件，包括「{name}」。{left}",
