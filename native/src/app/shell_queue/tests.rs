@@ -7,6 +7,7 @@ fn request(name: &str) -> ShellExtraction {
         smart: true,
         quick: false,
         keep_initial: true,
+        queued_revision: None,
         reviewed: None,
     }
 }

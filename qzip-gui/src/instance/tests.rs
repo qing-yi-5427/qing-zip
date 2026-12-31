@@ -67,6 +67,13 @@ fn shell_extraction_queue_keeps_the_first_original_until_keep_overrides_it() {
     std::fs::write(&path, b"first").unwrap();
     let first = capture(StartupMode::QuickExtract);
     assert!(first.reviewed.is_some());
+    let keep = capture(StartupMode::QuickExtractKeep);
+    assert!(keep.reviewed.is_none() && keep.queued_revision.is_some());
+    assert_eq!(keep.queued_revision, first.queued_revision);
+    assert!(serde_json::to_value(&keep)
+        .unwrap()
+        .get("queued_revision")
+        .is_none());
     assert!(serde_json::to_value(&first)
         .unwrap()
         .get("reviewed")
@@ -75,6 +82,7 @@ fn shell_extraction_queue_keeps_the_first_original_until_keep_overrides_it() {
     std::fs::write(&path, b"first").unwrap();
     let replacement = capture(StartupMode::QuickExtract);
     assert_ne!(first.reviewed, replacement.reviewed);
+    assert_ne!(keep.queued_revision, replacement.queued_revision);
     let mut queue = std::collections::VecDeque::from([first.clone()]);
     queue_extractions(&mut queue, [replacement.clone()]);
     assert_eq!(queue.len(), 1);
@@ -85,6 +93,7 @@ fn shell_extraction_queue_keeps_the_first_original_until_keep_overrides_it() {
     );
     assert_eq!(queue.len(), 1);
     assert!(queue[0].keep_initial && queue[0].reviewed.is_none());
+    assert_eq!(queue[0].queued_revision, first.queued_revision);
     assert_eq!(std::fs::read(&path).unwrap(), b"first");
 }
 

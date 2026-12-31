@@ -28,6 +28,13 @@ impl ReviewedSources {
         Ok(Self(sources))
     }
 
+    pub(crate) fn single_revision(&self, path: &str) -> Option<&str> {
+        match self.0.as_slice() {
+            [(source, revision)] if source == path => Some(revision),
+            _ => None,
+        }
+    }
+
     // Called after acquiring the session's existing ArchiveRecycleGuards.
     // A failed guard already disables recycling for the whole group.
     pub(super) fn verify(self, inputs: &[String], control: &JobControl) -> Result<(), String> {

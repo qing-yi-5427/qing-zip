@@ -139,6 +139,9 @@ fn ticket(shell: instance::ShellExtraction, prefs: &Preferences) -> Ticket {
     req.options.overwrite = prefs.overwrite.clone();
     req.capture_revision = true;
     if shell.quick {
+        // The engine compares the revision under its read pins, including on
+        // resume. A queue delay must not silently select a replacement.
+        req.options.reviewed_archive = shell.queued_revision;
         let mut settings = prefs.deep_limits.clone();
         settings.dedicated_output = true;
         req.deep = Some(settings);
@@ -201,12 +204,20 @@ mod tests {
             smart: true,
             quick: true,
             keep_initial: true,
+            queued_revision: None,
             reviewed: None,
         }
     }
     #[test]
     fn optimized_route_cannot_replace_or_recycle() {
-        let mut req = ticket(example(), &Preferences::default());
+        let mut queued = example();
+        queued.queued_revision = Some("original".into());
+        let mut req = ticket(queued, &Preferences::default());
+        assert_eq!(
+            req.request.options.reviewed_archive.as_deref(),
+            Some("original")
+        );
+        assert!(req.shell_sources.is_none() && !req.recycle);
         assert!(early_safe(&req));
         assert!(req.request.capture_revision && req.request.smart);
         assert!(req.request.deep.as_ref().unwrap().dedicated_output);

@@ -30,6 +30,10 @@ pub struct ShellExtraction {
     pub smart: bool,
     pub quick: bool,
     pub keep_initial: bool,
+    // Read identity survives a decision to retain the original. It is not
+    // authority to recycle anything. Always derive it in the receiving process.
+    #[serde(skip)]
+    pub queued_revision: Option<String>,
     // Local evidence only. Never accept an identity or approval over IPC.
     #[serde(skip)]
     pub reviewed: Option<crate::deep_extract::ReviewedSources>,
@@ -192,7 +196,19 @@ fn extraction_requests(paths: Vec<String>, mode: StartupMode) -> Vec<ShellExtrac
                         .ok()?,
                 )
             };
+            let queued_revision = if let Some(sources) = &reviewed {
+                sources.single_revision(&path).map(str::to_owned)
+            } else if quick {
+                let control = qzip_core::engine::JobControl::new();
+                let input = qzip_core::engine::ReviewedInput::capture(Path::new(&path), &control)
+                    .map_err(|e| alert(format!("无法核对快捷解压来源 {path}，未加入队列。{e}")))
+                    .ok()?;
+                Some(input.revision().to_owned())
+            } else {
+                None
+            };
             Some(ShellExtraction {
+                queued_revision,
                 reviewed,
                 path,
                 dest,

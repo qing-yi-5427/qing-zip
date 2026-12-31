@@ -180,6 +180,7 @@ mod tests {
             smart: true,
             quick: true,
             keep_initial,
+            queued_revision: None,
             reviewed: None,
         }
     }
