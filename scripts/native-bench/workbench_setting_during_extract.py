@@ -10,7 +10,7 @@ import re
 
 import win32con as wc
 from creation_controls import read_prefs, seed
-from workbench import Access, launch, main, require, until
+from workbench import Access, hosted_scratch, launch, main, require, until
 from workbench_extract_preferences import at, roomy, start
 from workbench_parallel import digest, payload, running_pack
 
@@ -34,7 +34,7 @@ def check_sheet(w, base, expected, shot):
 
 
 def exercise(choice, exe, root, out, result):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve().is_relative_to((ROOT / "evidence").resolve()),
             "Use an independent G: workspace evidence TEMP")
     archive, count, before = running_pack(root, "sample", 8700, 26100)

@@ -116,6 +116,39 @@ elseif ($Group -eq 'sessions') {
     preview_password = 'navigation'
   }
 }
+elseif ($Group -eq 'browsing') {
+  $plan = [ordered]@{
+    filter_keys = 'escape'
+    encoding_keys = 'single alternating'
+    recent_changed = 'changed'
+    recent_focus = 'same_name'
+    tree_order = 'ascii chinese'
+    sort_headers = 'identity combined'
+    header = 'header'
+    list_focus = 'details tiles panes'
+    row_info = 'files'
+    tab_close_focus = 'selected pristine menu'
+    tab_identity = 'single double nested'
+    tab_views = 'layout relative'
+    search_ready = 'click keyboard committed'
+    large_list = 'search density selection switch_folder switch_tree'
+    scope = 'mixed headers optional_root'
+    setting_during_extract = 'overwrite smart'
+  }
+}
+elseif ($Group -eq 'repair') {
+  # The 0.11.0 RAR samples live in the locked Cargo dependency.
+  cargo fetch --locked --manifest-path qzip-rs/Cargo.toml --target x86_64-pc-windows-msvc
+  if ($LASTEXITCODE) { throw 'Failed to prepare pinned RAR fixtures' }
+  $plan = [ordered]@{
+    rar = 'rr explicit_directory replace_set recover_repack split_volumes'
+    repair_encoding = 'history new_source changed'
+    repair_offer = 'occupied crc'
+    volume_resupply = 'supply_7z open_later open_gap'
+    refresh_retry = 'retry fallback'
+    deep_identity = 'extensionless same_leaf root_skip'
+  }
+}
 elseif ($Group -eq 'profile') {
   $plan = [ordered]@{ profile = 'synthetic' }
 }

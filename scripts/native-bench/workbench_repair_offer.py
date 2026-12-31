@@ -7,13 +7,13 @@ CRC failure must still offer repair. Never activate repair or the shell.
 import win32con as wc
 
 from browser import only, zip_file
-from workbench import Access, ROOT, launch, main, require, until
+from workbench import Access, ROOT, hosted_scratch, launch, main, require, until
 from workbench_interrupted_edit import held_read, identity, phase
 from workbench_recovery import damage
 
 
 def isolated(root):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
+    require((hosted_scratch(root) or root.drive.upper() == "G:") and root.name.startswith("qing-native-")
             and root.resolve() == root and root.is_relative_to((ROOT / "evidence").resolve())
             and not any(root.iterdir()), "Use a fresh private G: worktree evidence TEMP")
 
