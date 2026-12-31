@@ -73,7 +73,7 @@ impl Work {
             let sym = if checked { "check" } else { item.symbol };
             let focused = page.cursor == Some(i);
             let accessible = match &item.source {
-                Some(source) => format!("{}  —  {source}", item.name),
+                Some(source) => format!("{}  —  {}", item.name, source.path),
                 None => item.name.clone(),
             };
             let entry = row()
@@ -91,18 +91,13 @@ impl Work {
                 .child(row().w(px(17.)).flex_none().when(!sym.is_empty(), |e| {
                     e.child(icon(sym, 16., if checked { t.accent } else { color }))
                 }))
-                .when_some(item.source.as_ref(), |e, path| {
-                    let text: SharedString = path.clone().into();
+                .when_some(item.source.as_ref(), |e, source| {
+                    let text: SharedString = source.path.clone().into();
                     e.tooltip(move |_, cx| cx.new(|_| actions::Hint(text.clone(), t)).into())
                 })
                 .child(label(item.name.clone(), color).flex_1())
                 .when_some(item.source.as_ref(), |e, source| {
-                    let parent = std::path::Path::new(source)
-                        .parent()
-                        .and_then(|p| p.file_name())
-                        .unwrap_or_default()
-                        .to_string_lossy();
-                    e.child(sub(parent.into_owned(), t).max_w(px(76.)).truncate())
+                    e.child(sub(source.folder.clone(), t).max_w(px(84.)).truncate())
                 })
                 .child(sub(item.hint, t).flex_none())
                 .child(

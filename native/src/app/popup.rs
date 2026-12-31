@@ -50,11 +50,46 @@ impl Popup {
     }
 }
 
+#[derive(Clone)]
+struct WaitingSource {
+    path: String,
+    folder: String,
+}
+
+// Compute labels once per menu. Preserve launch order and the original
+// action indices even when adjacent folders or archive names coincide.
+fn waiting_sources<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<WaitingSource> {
+    let mut groups = std::collections::HashMap::<String, Vec<usize>>::new();
+    let mut sources = Vec::new();
+    for path in paths {
+        let path = caption(path);
+        groups
+            .entry(leaf(&path).to_lowercase())
+            .or_default()
+            .push(sources.len());
+        sources.push(WaitingSource {
+            path,
+            folder: String::new(),
+        });
+    }
+    for indices in groups.values() {
+        let labels = navigation::distinguishing_parents(
+            indices
+                .iter()
+                .map(|&i| (i as u64 + 1, sources[i].path.as_str())),
+        );
+        for (&index, folder) in indices.iter().zip(labels) {
+            sources[index].folder = folder;
+        }
+    }
+    sources
+}
+
 struct Item {
     symbol: &'static str,
     name: String,
     hint: &'static str,
-    source: Option<String>,
+    source: Option<WaitingSource>,
     action: Action,
     check: Option<bool>,
     divider: bool,
@@ -340,21 +375,22 @@ impl Work {
             }
             Menu::Waiting(id) => {
                 let mut removals = Vec::new();
-                for (index, (source, action, keep)) in
-                    self.shell_queue.waiting_actions(id).enumerate()
+                let waiting = self.shell_queue.waiting_actions(id).collect::<Vec<_>>();
+                let sources = waiting_sources(waiting.iter().map(|v| v.0));
+                for (index, ((_, action, keep), source)) in
+                    waiting.into_iter().zip(sources).enumerate()
                 {
-                    let path = std::path::Path::new(source);
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let name = leaf(&source.path);
                     let mut entry =
                         item(action, "close", format!("移出 {} · {name}", index + 1), "");
-                    entry.source = Some(source.into());
-                    removals.push(entry);
                     if let Some(keep) = keep {
                         let title = format!("保留原包 {} · {name}", index + 1);
                         let mut option = item(keep, "archive", title, "");
-                        option.source = Some(source.into());
+                        option.source = Some(source.clone());
                         items.push(option);
                     }
+                    entry.source = Some(source);
+                    removals.push(entry);
                 }
                 // Keep per-file choices separate from removing requests. For
                 // one eligible item, the named choice is enough.
@@ -503,5 +539,30 @@ impl Work {
         } else if matches!(key, "up" | "down" | "home" | "end") {
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::waiting_sources;
+    #[test]
+    fn waiting_sources_keep_order_and_identify_matching_inboxes() {
+        let sources = waiting_sources(
+            [
+                r"D:\上海\收件箱\B.zip",
+                r"D:\上海\收件箱\C.zip",
+                r"D:\北京\收件箱\b.ZIP",
+                r"E:\D.zip",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            sources
+                .iter()
+                .map(|s| s.folder.as_str())
+                .collect::<Vec<_>>(),
+            [r"上海\收件箱", "收件箱", r"北京\收件箱", "E:"]
+        );
+        assert_eq!(sources[2].path, r"D:\北京\收件箱\b.ZIP");
     }
 }
