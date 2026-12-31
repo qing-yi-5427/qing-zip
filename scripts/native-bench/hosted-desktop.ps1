@@ -1,0 +1,138 @@
+# Only run ordinary fixtures on a disposable Windows Actions runner.
+param([Parameter(Mandatory)][string]$Group)
+$ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
+    $env:QING_ZIP_ISOLATED -ne '1' -or !$IsWindows) { throw 'Expected isolated x64 Windows runner' }
+
+$plan = $null
+$record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
+$exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
+if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
+$env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+if ($Group -eq 'deep') {
+  $plan = [ordered]@{
+    batch = 'integrity conflict skipped'
+    batch_deep = 'limited containers reserve republish partial_publish'
+    deep_session = 'limits queue_resume queue_end'
+    deep_scope = 'selection folder all'
+    deep_exit = 'quick_resume quick_exit main_resume main_exit'
+    deep_root_limit = 'root_limit volume_family occupied'
+    deep_tail = 'tail'
+    deep_attention = 'search'
+  }
+}
+elseif ($Group -eq 'preview') {
+  $plan = [ordered]@{
+    preview = 'text limits images grid changed_source'
+    preview_restore = 'text_position picture picture_changed'
+    preview_overlay = 'guarded_grid long_folder popup_scope'
+    preview_integrity = 'store deflate descriptor eviction restore_changed'
+    preview_album = 'large direct'
+    preview_formats = 'rasters plaintext'
+  }
+}
+elseif ($Group -eq 'refresh') {
+  python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/keep-both --keep-both
+  if ($LASTEXITCODE) { throw 'Keep-both receipt did not match the actual output' }
+  $plan = [ordered]@{
+    parent_refresh = 'comment rename_member'
+    updates = 'add update fresh scoped'
+    properties = 'changed_source changed_before_test changed_after_test'
+    focus = 'typing rename_draft fields'
+  }
+}
+elseif ($Group -eq 'iso') {
+  $plan = [ordered]@{ formats = 'iso iso_cancel' }
+}
+elseif ($Group -eq 'formats') {
+  $plan = [ordered]@{
+    formats = 'zip 7z zipx tar tgz tbz2 txz tzst gzip bzip2 xz zstd brotli lz4 lz5 lizard wim iso lzh 7z_lzma 7z_zstd 7z_brotli 7z_lz4 7z_lz5 7z_lizard 7z_kanzi 7z_ppmd 7z_bzip2 multiple folder'
+    format_controls = 'archives tar streams raw other method_rules word_format word_valid preset_iso empty_password write_tgz write_zipx legacy_iso'
+  }
+}
+elseif ($Group -eq 'names') {
+  $plan = [ordered]@{
+    encodings = 'utf8 gbk big5 korean japanese oem cyrillic wide edge'
+    encoding_edit = 'utf8 gbk big5 korean japanese oem cyrillic big5_rename_guard big5_delete_guard'
+    properties = 'archive_and_history changed_source changed_before_test changed_after_test shared offset dismiss'
+    changes = 'comment binary long_comment directory large_tree replaced'
+    updates = 'add update fresh scoped'
+  }
+}
+elseif ($Group -eq 'rename') {
+  $plan = [ordered]@{ focus = 'typing rename_draft fields' }
+}
+elseif ($Group -eq 'files') {
+  $plan = [ordered]@{
+    recovery = 'zip_repair zip_retry selection reject_broken'
+    save_as = 'standard conflict replaced nested directory_claim split chain'
+    selection_burst = 'details tiles header toolbar totals'
+    preview_tabs = 'tabs'
+    preview_extract = 'nested custom image mixed'
+    preview_password = 'navigation'
+    reopen_password = 'outer inner'
+  }
+}
+elseif ($Group -eq 'migration') {
+  $runtimes = @(Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue)
+  Write-Host "WebView2 runtime files on runner: $($runtimes.Count)"
+  python scripts/native-bench/stage_release.py --source dist/older --out evidence/baseline
+  if ($LASTEXITCODE) { throw 'Unexpected 0.18.0 reference for settings migration' }
+  $plan = [ordered]@{ upgrade = 'migration' }
+}
+elseif ($Group -eq 'desktop') {
+  $plan = [ordered]@{
+    appearance = 'light dark'
+    profile_failure = 'corrupt future valid'
+    frame_wake = 'maximize duplicate keyboard'
+    window_restore = 'placement'
+    theme_windows = 'multiwindow'
+    motion = 'system reduced'
+    focus = 'checkbox tabs fields typing confirmation automation scrolling'
+    compact = 'workbench files folder smart here quick'
+    menu_back = 'view_left selection_escape tab_exit view_escape root_left checks toolbar_escape'
+    menu_pointer = 'view_mouse selection_mouse'
+  }
+}
+elseif ($Group -eq 'tasks') {
+  $plan = [ordered]@{
+    batch_resume = 'stopped cancelled interrupted damaged'
+    parallel = 'overlap cancel_one retained retarget close_busy'
+    folder_queue = 'resume skip abandon cancel_running'
+    repack = 'background cancel'
+  }
+}
+elseif ($Group -eq 'sessions') {
+  $plan = [ordered]@{
+    sessions = 'close_all close_others save_exit conflict password_cancel bad_inner forward_during_exit files_hold rejected_edit cross_tab'
+    properties_sessions = 'solid_split partial_header layers cancel_switch'
+    reopen_password = 'outer inner'
+    preview_password = 'navigation'
+  }
+}
+elseif ($Group -eq 'results') {
+  $plan = [ordered]@{
+    created = 'iso lzh zip 7z tgz tzst wim zipx zip_split 7z_split tar_split zip_folder 7z_folder zip_unchecked iso_unchecked zip_single_volume'
+    many_results = 'created cancelled conflicts narrow compact'
+    created_select = 'selected'
+    batch_outcomes = 'details'
+  }
+}
+if (!$plan.Count) { throw 'Unknown desktop suite' }
+$failed = @()
+foreach ($suite in $plan.Keys) {
+  $cases = $plan[$suite].Split(' ')
+  $out = "evidence/compatibility/$suite"
+  $driver = if ($Group -eq 'preview') { $suite } else { "workbench_$suite" }
+  python "scripts/native-bench/$driver.py" --exe $exe --out $out --cases @cases
+  if ($LASTEXITCODE -or !(Test-Path "$out/workbench.json")) {
+    $failed += $suite
+    continue
+  }
+  $receipt = Get-Content "$out/workbench.json" -Raw | ConvertFrom-Json -AsHashtable
+  if ($receipt.hash -ne $record.files.'qing-zip.exe' -or $receipt.cases.Count -ne $cases.Count) { throw 'Mismatched suite' }
+  foreach ($case in $cases) {
+    if ($receipt.cases[$case].status -ne 'passed') { $failed += "$suite/$case" }
+  }
+}
+if ($failed.Count) { throw "Incomplete archive checks $failed" }

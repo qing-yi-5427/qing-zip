@@ -8,10 +8,10 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, formats, names, iso, refresh, preview, tasks, sessions, results, rebuild, soak]
         default: compatibility
       compatibility_artifact:
-        description: x64 candidate artifact ID for the 27-case compatibility suite
+        description: x64 candidate artifact ID for the selected suite
         type: string
       compatibility_pin:
         description: SHA-256 of the trusted Actions artifact ZIP
@@ -391,129 +391,30 @@ jobs:
           if ($LASTEXITCODE) { throw 'Soak harness failed' }
           python scripts/soak-ordinary-archives.py --cli "$root/qzip.exe" --out evidence/compatibility/soak --duration-seconds 1800 --interval-seconds 0.5
           if ($LASTEXITCODE) { throw 'Incomplete simultaneous archive runs' }
-      - name: Prepare the reference and desktop tools
-        if: inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
+      - name: Prepare the comparison release
+        if: inputs.candidate_checks == 'compatibility' || inputs.candidate_checks == 'migration'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist/older, evidence/scratch | Out-Null
+          New-Item -ItemType Directory dist/older | Out-Null
           foreach ($file in 'qing-zip-0.18.0-portable.zip','qing-zip-0.18.0-portable.zip.sha256') {
             curl.exe -fsSL --retry 3 "https://github.com/qing-yi-5427/qing-zip/releases/download/v0.18.0/$file" -o "dist/older/$file"
             if ($LASTEXITCODE) { throw 'Baseline download failed' }
           }
           python scripts/native-bench/stage_release.py --source dist/older --out dist/baseline
           if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+      - name: Prepare the desktop tools
+        if: inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory evidence/scratch | Out-Null
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
-      - name: Exercise batch and recovery flows in an isolated desktop
-        if: contains(fromJSON('["deep","desktop","rename","migration","files","formats","names","iso","refresh","preview"]'), inputs.candidate_checks)
+      - name: Exercise pinned candidate in an isolated desktop
+        if: inputs.candidate_checks != 'compatibility' && inputs.candidate_checks != 'rebuild' && inputs.candidate_checks != 'soak'
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
-        run: |
-          $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
-          $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
-          if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
-          $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
-          $plan = [ordered]@{
-            batch = 'integrity conflict skipped'
-            batch_deep = 'limited containers reserve republish partial_publish'
-            deep_session = 'limits queue_resume queue_end'
-            deep_scope = 'selection folder all'
-            deep_exit = 'quick_resume quick_exit main_resume main_exit'
-            deep_root_limit = 'root_limit volume_family occupied'
-            deep_tail = 'tail'
-            deep_attention = 'search'
-          }
-          if ($env:GROUP -eq 'preview') {
-            $plan = [ordered]@{
-              preview = 'text limits images grid changed_source'
-              preview_restore = 'text_position picture picture_changed'
-              preview_overlay = 'guarded_grid long_folder popup_scope'
-              preview_integrity = 'store deflate descriptor eviction restore_changed'
-              preview_album = 'large direct'
-              preview_formats = 'rasters plaintext'
-            }
-          }
-          if ($env:GROUP -eq 'refresh') {
-            python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/keep-both --keep-both
-            if ($LASTEXITCODE) { throw 'Keep-both receipt did not match the actual output' }
-            $plan = [ordered]@{
-              parent_refresh = 'comment rename_member'
-              updates = 'add update fresh scoped'
-              properties = 'changed_source changed_before_test changed_after_test'
-              focus = 'typing rename_draft fields'
-            }
-          }
-          if ($env:GROUP -eq 'iso') {
-            $plan = [ordered]@{ formats = 'iso iso_cancel' }
-          }
-          if ($env:GROUP -eq 'formats') {
-            $plan = [ordered]@{
-              formats = 'zip 7z zipx tar tgz tbz2 txz tzst gzip bzip2 xz zstd brotli lz4 lz5 lizard wim iso lzh 7z_lzma 7z_zstd 7z_brotli 7z_lz4 7z_lz5 7z_lizard 7z_kanzi 7z_ppmd 7z_bzip2 multiple folder'
-              format_controls = 'archives tar streams raw other method_rules word_format word_valid preset_iso empty_password write_tgz write_zipx legacy_iso'
-            }
-          }
-          if ($env:GROUP -eq 'names') {
-            $plan = [ordered]@{
-              encodings = 'utf8 gbk big5 korean japanese oem cyrillic wide edge'
-              encoding_edit = 'utf8 gbk big5 korean japanese oem cyrillic big5_rename_guard big5_delete_guard'
-              properties = 'archive_and_history changed_source changed_before_test changed_after_test shared offset dismiss'
-              changes = 'comment binary long_comment directory large_tree replaced'
-              updates = 'add update fresh scoped'
-            }
-          }
-          if ($env:GROUP -eq 'rename') {
-            $plan = [ordered]@{ focus = 'typing rename_draft fields' }
-          }
-          if ($env:GROUP -eq 'files') {
-            $plan = [ordered]@{
-              recovery = 'zip_repair zip_retry selection reject_broken'
-              save_as = 'standard conflict replaced nested directory_claim split chain'
-              selection_burst = 'details tiles header toolbar totals'
-              preview_tabs = 'tabs'
-              preview_extract = 'nested custom image mixed'
-              preview_password = 'navigation'
-              reopen_password = 'outer inner'
-            }
-          }
-          if ($env:GROUP -eq 'migration') {
-            $runtimes = @(Get-ChildItem "${env:ProgramFiles(x86)}/Microsoft/EdgeWebView/Application/*/msedgewebview2.exe" -ErrorAction SilentlyContinue)
-            Write-Host "WebView2 runtime files on runner: $($runtimes.Count)"
-            python scripts/native-bench/stage_release.py --source dist/older --out evidence/baseline
-            if ($LASTEXITCODE) { throw 'Unexpected 0.18.0 reference for settings migration' }
-            $plan = [ordered]@{ upgrade = 'migration' }
-          }
-          if ($env:GROUP -eq 'desktop') {
-            $plan = [ordered]@{
-              appearance = 'light dark'
-              profile_failure = 'corrupt future valid'
-              frame_wake = 'maximize duplicate keyboard'
-              window_restore = 'placement'
-              theme_windows = 'multiwindow'
-              motion = 'system reduced'
-              focus = 'checkbox tabs fields typing confirmation automation scrolling'
-              compact = 'workbench files folder smart here quick'
-              menu_back = 'view_left selection_escape tab_exit view_escape root_left checks toolbar_escape'
-              menu_pointer = 'view_mouse selection_mouse'
-            }
-          }
-          $failed = @()
-          foreach ($suite in $plan.Keys) {
-            $cases = $plan[$suite].Split(' ')
-            $out = "evidence/compatibility/$suite"
-            $driver = if ($env:GROUP -eq 'preview') { $suite } else { "workbench_$suite" }
-            python "scripts/native-bench/$driver.py" --exe $exe --out $out --cases @cases
-            if ($LASTEXITCODE -or !(Test-Path "$out/workbench.json")) {
-              $failed += $suite
-              continue
-            }
-            $receipt = Get-Content "$out/workbench.json" -Raw | ConvertFrom-Json -AsHashtable
-            if ($receipt.hash -ne $record.files.'qing-zip.exe' -or $receipt.cases.Count -ne $cases.Count) { throw 'Mismatched suite' }
-            foreach ($case in $cases) {
-              if ($receipt.cases[$case].status -ne 'passed') { $failed += "$suite/$case" }
-            }
-          }
-          if ($failed.Count) { throw "Incomplete archive checks $failed" }
+        run: ./scripts/native-bench/hosted-desktop.ps1 -Group $env:GROUP
       - name: Check both directions with independent tools and verify output bytes
         if: inputs.candidate_checks == 'compatibility'
         shell: pwsh
