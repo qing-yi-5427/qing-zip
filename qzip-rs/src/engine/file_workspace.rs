@@ -14,6 +14,7 @@ mod stamp;
 #[path = "file_workspace_selection.rs"]
 mod selection;
 pub use selection::ReviewedSelection;
+pub(super) use selection::SelectionCheck;
 #[path = "file_workspace_review.rs"]
 mod review;
 pub use review::{review_targets, ReviewSource, ReviewedTargets};
@@ -857,7 +858,11 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
     let mut sources = CheckedDirectories::default();
     let mut nodes = Vec::new();
     let mut source_budget = 0;
-    for path in &paths {
+    if let Some(review) = &opts.reviewed_local_inputs {
+        review.check_count(paths.len())?;
+    }
+    for (index, path) in paths.iter().enumerate() {
+        let start = nodes.len();
         sources.check(path.parent().ok_or("缺少源父目录")?)?;
         if let Some(capture)=capture.as_deref_mut(){
             collect_archive(path,&mut nodes,capture,&ctl)?;
@@ -871,12 +876,13 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             &ctl,
         )?;
         }
-    }
-    if let Some(review) = &opts.reviewed_local_inputs {
-        review.check_count(paths.len())?;
-        for (i, path) in paths.iter().enumerate() {
-            ctl.check()?;
-            review.check(i, path)?;
+        if let Some(review) = &opts.reviewed_local_inputs {
+            let mut tree = review.begin(index)?;
+            for node in &nodes[start..] {
+                ctl.check()?;
+                tree.visit(&node.path, node.handle.as_ref().ok_or("无法核对来源")?)?;
+            }
+            tree.finish()?;
         }
     }
     // Recheck all projected conflicts on the actual, pinned source tree.

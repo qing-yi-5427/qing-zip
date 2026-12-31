@@ -182,8 +182,8 @@ fn snapshot(
     snapshot_root: &Path,
     opts: &EngineOptions,
     skip_conflict: Option<(bool, &mut Projection)>,
-    selected_root: Option<usize>,
-) -> Result<(), String> {
+    mut selection: Option<&mut file_workspace::SelectionCheck<'_>>,
+) -> Result<bool, String> {
     use sha2::{Digest, Sha256};
     use std::os::windows::{
         fs::{MetadataExt, OpenOptionsExt},
@@ -198,15 +198,15 @@ fn snapshot(
     if meta.file_attributes() & 0x400 != 0 || (!meta.is_file() && !meta.is_dir()) {
         return Err("不能添加链接或特殊对象".into());
     }
-    if let (Some(review), Some(index)) = (&opts.reviewed_local_inputs, selected_root) {
-        review.check(index, source)?;
+    if let Some(tree) = selection.as_deref_mut() {
+        tree.visit(source, &input)?;
     }
     // This projected root has no encoder or deletion consumer when its
     // already-resolved destination conflict selects Skip.
     if skip_conflict.is_some_and(|(target_dir, projection)| {
         projection.skip_existing(meta.is_dir(), target_dir)
     }) {
-        return Ok(());
+        return Ok(false);
     }
     if meta.is_file(){if let Some(report)=&opts.input_atime_report{report.lock().unwrap_or_else(|e|e.into_inner()).record(source,status);}}
     let mut primary_sha = None;
@@ -215,7 +215,7 @@ fn snapshot(
         for child in fs::read_dir(source).map_err(|e| e.to_string())? {
             ctl.check()?;
             let child = child.map_err(|e| e.to_string())?;
-            snapshot(&child.path(), &target.join(child.file_name()), ctl, parents, proof, snapshot_root, opts, None, None)?;
+            snapshot(&child.path(), &target.join(child.file_name()), ctl, parents, proof, snapshot_root, opts, None, selection.as_deref_mut())?;
         }
         File::options()
             .access_mode(0xc0000100)
@@ -337,7 +337,8 @@ fn snapshot(
     if let Some(p)=proof {
         p.capture(source, target.strip_prefix(snapshot_root).map_err(|e|e.to_string())?, &input, meta.is_dir(), meta.len(), primary_sha)?;
     }
-    ctl.check()
+    ctl.check()?;
+    Ok(true)
 }
 
 pub(super) fn prepare(
@@ -407,7 +408,9 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
         } else {
             None
         };
-        snapshot(
+        let mut selection = opts.reviewed_local_inputs.as_deref()
+            .map(|review| review.begin(index)).transpose()?;
+        let staged = snapshot(
             path,
             &dest.join(leaf),
             &ctl,
@@ -416,8 +419,12 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
             directory.path(),
             opts,
             skip_conflict,
-            Some(index),
+            selection.as_mut(),
         )?;
+        // A skipped root has no staged children and cannot reach the encoder.
+        if staged {
+            if let Some(tree) = selection { tree.finish()?; }
+        }
     }
     let cwd = directory.path().to_owned();
     if compression {

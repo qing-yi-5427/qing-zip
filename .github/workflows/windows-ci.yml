@@ -149,6 +149,7 @@ jobs:
             'engine::zip_threads::serial_only_for_automatic_single_or_small_deflate'
             'engine::file_workspace::progress::bytes_only_measure_the_current_pass'
             'engine::file_workspace::selection::confirmation_covers_every_selected_root_before_copy_or_archive_staging'
+            'engine::file_workspace::selection::confirmed_tree_matches_each_child_once_and_checks_nested_rewrites'
             'engine::release_helpers_use_only_the_bundled_runtime'
           )
           foreach ($testName in $tests) {

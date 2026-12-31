@@ -48,6 +48,16 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 // Read attributes through one handle. ChangeTime detects edits even when a
 // program restores the original modification time; access time is irrelevant.
 pub(super) fn stamp(path: &Path, hash: &mut Sha256) -> Result<fs::Metadata, String> {
+    let file = File::options()
+        .access_mode(0x80)
+        .share_mode(7)
+        .custom_flags(0x02200000)
+        .open(path)
+        .map_err(|e| format!("{}：{e}", path.display()))?;
+    stamp_open(path, &file, hash)
+}
+
+pub(super) fn stamp_open(path: &Path, file: &File, hash: &mut Sha256) -> Result<fs::Metadata, String> {
     #[repr(C)]
     #[derive(Default)]
     struct BasicInfo {
@@ -66,17 +76,11 @@ pub(super) fn stamp(path: &Path, hash: &mut Sha256) -> Result<fs::Metadata, Stri
             size: u32,
         ) -> i32;
     }
-    let file = File::options()
-        .access_mode(0x80)
-        .share_mode(7)
-        .custom_flags(0x02200000)
-        .open(path)
-        .map_err(|e| format!("{}：{e}", path.display()))?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if meta.file_attributes() & 0x400 != 0 {
         return Err(format!("不能检查链接：{}", path.display()));
     }
-    let (volume, index) = directory_identity(&file)?;
+    let (volume, index) = directory_identity(file)?;
     let mut basic = BasicInfo::default();
     if unsafe {
         GetFileInformationByHandleEx(
