@@ -46,9 +46,15 @@ def identity(file):
 
 
 def fixture(root, policy):
-    require(root.drive.upper() == "G:" and root.name.startswith("qing-native-")
-            and root.resolve() == root and root.is_relative_to((ROOT/"evidence").resolve())
-            and not any(root.iterdir()), "Use a new private G: worktree evidence directory")
+    evidence = ROOT / "evidence"
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        allowed = (os.environ.get("RUNNER_ARCH") == "X64"
+                   and os.environ.get("QING_ZIP_ISOLATED") == "1"
+                   and root.parent == evidence / "scratch")
+    else:
+        allowed = root.drive.upper() == "G:" and root.is_relative_to(evidence.resolve())
+    require(allowed and root.name.startswith("qing-native-") and root.resolve(strict=True) == root
+            and not any(root.iterdir()), "Use a new private worktree evidence directory")
     path, existing, profile = root/"source.zip", root/MEMBER, root/"profile"
     seed(profile, overwrite=policy, sameFolder=False, deepExtract=False, reduceMotion=True,
          openAfter=False, closeAfter=False)
