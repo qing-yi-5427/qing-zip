@@ -44,6 +44,31 @@ def placeholder(stage):
     return manifest(stage)
 
 
+class RebuildEvidence(unittest.TestCase):
+    def test_image_sections_do_not_replace_file_identity(self):
+        facts = runpy.run_path(str(ROOT / "scripts/rebuild-native-source.py"))["image_facts"]
+        data = bytearray(256)
+        struct.pack_into("<I", data, 60, 64)
+        struct.pack_into("<4sHHI", data, 64, b"PE\0\0", 0x8664, 2, 42)
+        struct.pack_into("<H", data, 84, 32)
+        for index in (0, 1):
+            struct.pack_into("<8sIIII", data, 120 + index * 40, b".text", 3,
+                             (index + 1) * 4096, 4, 200 + index * 4)
+        first = facts(data)
+        self.assertEqual(first["coff_timestamp"], 42)
+        self.assertEqual([r["name"] for r in first["sections"]], [".text", ".text"])
+        data[-1] = 1
+        second = facts(data)
+        self.assertNotEqual(first["sha256"], second["sha256"])
+        self.assertEqual(first["sections"], second["sections"])
+        data[204] = 1
+        third = facts(data)
+        self.assertEqual(first["sections"][0], third["sections"][0])
+        self.assertNotEqual(first["sections"][1]["sha256"], third["sections"][1]["sha256"])
+        with self.assertRaisesRegex(ValueError, "Incomplete image section"):
+            facts(data[:207])
+
+
 class Configuration(unittest.TestCase):
     def test_upgrade_rehearsal_requires_pinned_clean_inputs(self):
         script = runpy.run_path(str(ROOT / "scripts/check-native-upgrade.py"))

@@ -95,8 +95,21 @@ def image_facts(data):
     """Compare link metadata as well as hashes. Never rewrite or execute these bytes."""
     offset = struct.unpack_from("<I", data, 60)[0]
     require(data[offset:offset+4] == b"PE\0\0", "Not a Windows image")
-    stamp = struct.unpack_from("<I", data, offset + 8)[0]
-    return dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data), coff_timestamp=stamp)
+    count, stamp = struct.unpack_from("<HI", data, offset + 6)
+    optional, = struct.unpack_from("<H", data, offset + 20)
+    table = offset + 24 + optional
+    require(count and table + count * 40 <= len(data), "Missing section table")
+    # Preserve order and repeated names. The complete file hash is authoritative,
+    # including headers, alignment gaps and bytes outside the section table.
+    sections = []
+    for row in range(table, table + 40 * count, 40):
+        name, size, address, length, start = struct.unpack_from("<8sIIII", data, row)
+        require(start + length <= len(data), "Incomplete image section")
+        raw = memoryview(data)[start:start + length]
+        sections.append(dict(name=name.rstrip(b"\0").decode("ascii"), rva=address,
+                             virtual_size=size, raw_size=length, sha256=hashlib.sha256(raw).hexdigest()))
+    return dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data), coff_timestamp=stamp,
+                sections=sections)
 
 
 def examine(folder, build, nsis, reference):
