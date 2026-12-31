@@ -137,6 +137,7 @@ jobs:
             'engine::parent_round_robin_preserves_every_index_and_parent_order',
             'engine::rar15_stored::tests::ordinary_volume_headers_share_one_metadata_budget',
             'engine::parent_round_robin_requires_owned_direct_memory_error_publication'
+            'engine::file_workspace::progress::bytes_only_measure_the_current_pass'
             'engine::release_helpers_use_only_the_bundled_runtime'
           )
           foreach ($testName in $tests) {

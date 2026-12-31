@@ -65,6 +65,10 @@ elseif ($Group -eq 'rename') {
   $plan = [ordered]@{ focus = 'typing rename_draft fields' }
 }
 elseif ($Group -eq 'files') {
+  python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/copy-progress --progress
+  if ($LASTEXITCODE) { throw 'Copy and read-back progress or output mismatch' }
+  python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/copy-stop --interrupt
+  if ($LASTEXITCODE) { throw 'Partial copy receipt did not match the files' }
   $plan = [ordered]@{
     recovery = 'zip_repair zip_retry selection reject_broken'
     save_as = 'standard conflict replaced nested directory_claim split chain'

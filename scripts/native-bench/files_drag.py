@@ -1,6 +1,7 @@
 """Exercise the F6 file lists with ordinary ZIP and text fixtures on a private desktop."""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import re
 import time
@@ -10,7 +11,7 @@ import win32api
 import win32con as wc
 import win32gui
 
-from files import Driver, TITLE, debug_binding, until
+from files import Driver, TITLE, capture, debug_binding, until
 from files_review import inventory, read_pin
 from host import digest, private_app, require, temporary_data
 from inputs import WindowInput
@@ -310,12 +311,51 @@ def copy_conflict(gui, folder, before):
     return current
 
 
-def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False):
+def measure_transfer(gui, folder, name):
+    # File creation alone cannot establish successful completion. Observe
+    # both meters on the owned window, followed by the verified receipt.
+    gui.access.find("左侧全选")
+    drag(gui, "左侧", name)
+    gui.input.click(*gui.access.point("确认复制", Access.BUTTON))
+    samples = gui.info["progress"] = {}
+    for phase, frame in (("复制当前文件", "01-copy"), ("复验写入的文件", "02-verify")):
+        def visible():
+            items = gui.access.snapshot()
+            if any(i.name == "定位结果" for i in items):
+                raise RuntimeError(f"Receipt before observing {phase}")
+            if not any(i.name == phase and i.role == gui.access.api.UIA_ProgressBarControlTypeId
+                       for i in items):
+                return False
+            for item in items:
+                if phase in item.name and name in item.name and "/ 384.0 MB" in item.name:
+                    percent = re.search(r"(\d+)%$", item.name)
+                    require(percent and 0 <= int(percent[1]) < 100, "Premature completion")
+                    samples[phase] = item.name
+                    return True
+            return False
+
+        until(gui.app, visible, phase, timeout=90)
+        capture(gui.app, gui.window, gui.out, frame, gui.info)
+    gui.access.find("定位结果", Access.BUTTON, timeout=60)
+    gui.snap("03-complete")
+
+
+def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False, progress=False):
     with temporary_data() as root:
         folder = root / "双栏"
         folder.mkdir()
         path = folder / "材料.zip"
-        if interrupt:
+        if progress:
+            member = "普通大文件.bin"
+            block = bytes(range(256)) * 4096
+            expected = hashlib.sha256()
+            with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED) as z:
+                with z.open(member, "w") as dest:
+                    for _ in range(384):
+                        dest.write(block)
+                        expected.update(block)
+            original = digest(path)
+        elif interrupt:
             data = {f"doc-{i:04}.txt": f"item {i}:".encode()*350 for i in range(2200)}
             with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED) as z:
                 for name, body in data.items():
@@ -339,7 +379,9 @@ def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False):
             hwnd = app.hwnd(15, lambda h: h != main and win32gui.GetWindowText(h) == TITLE)
             gui = Driver(app, hwnd, out, info)
             try:
-                if interrupt:
+                if progress:
+                    measure_transfer(gui, folder, member)
+                elif interrupt:
                     written = interrupt_export(gui, folder, path, data)
                 elif keep_both:
                     published = copy_conflict(gui, folder, prior)
@@ -354,6 +396,14 @@ def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False):
             gui.check()
             win32gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
             until(app, lambda: hwnd not in app.windows(), "Close F6")
+        if progress:
+            require(set(folder.iterdir()) == {path, folder/member} and digest(path) == original,
+                    "Extra file or source changed")
+            with (folder/member).open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            require(actual == expected.hexdigest(), "Published bytes differ")
+            info.update(verified_sha256=actual, source_unchanged=True)
+            return
         if keep_both:
             require(inventory(folder) == published, "Output changed after closing")
             return
@@ -386,6 +436,7 @@ if __name__ == "__main__":
     cases.add_argument("--pair", action="store_true")
     cases.add_argument("--keep-both", action="store_true")
     cases.add_argument("--interrupt", action="store_true")
+    cases.add_argument("--progress", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -393,7 +444,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report, args.pair, args.interrupt, args.keep_both)
+        run(exe, args.out, report, args.pair, args.interrupt, args.keep_both, args.progress)
         report["complete"] = True
     finally:
         (args.out / "receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")

@@ -271,7 +271,15 @@ impl Files {
                     .child(self.ax.text(spoken, accesskit::Role::Label)),
             );
             if let Some(percent) = percent {
-                status = status.child(label(format!("{percent}%"), t.accent).flex_none());
+                status = status
+                    .child(div().flex_none().w(px(84.)).child(activity::meter(
+                        &self.ax,
+                        activity::phase(&progress.phase).into(),
+                        Some(percent),
+                        t,
+                        t.accent,
+                    )))
+                    .child(label(format!("{percent}%"), t.accent).flex_none());
             }
             status = if cancelling {
                 status.child(sub("正在取消…", t).flex_none())

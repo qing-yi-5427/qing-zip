@@ -28,7 +28,7 @@ pub(in crate::engine) fn streams_preserving_access(source: &File, ctl: &JobContr
     };
     plan.verify()?;
     let mut ordinary = false;
-    let digest = streams_with_input(source, None, ctl, &mut plan, None, &mut ordinary)?;
+    let digest = streams_with_input(source, None, ctl, &mut plan, None, &mut ordinary, None)?;
     plan.verify()?;
     Ok(PreservedProof { digest, protection: Preservation::Applied, ordinary })
 }

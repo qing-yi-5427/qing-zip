@@ -250,6 +250,8 @@ pub fn phase(key: &str) -> &str {
         "file-split" | "splitting" => "分割文件",
         "file-combine" | "combining" => "合并文件",
         "copying" => "正在复制",
+        "workspace-copy" => "复制当前文件",
+        "workspace-check" => "复验写入的文件",
         "updating" => "更新压缩包",
         "recovering" => "正在恢复",
         REPAIR_PUBLISHING => "保存修复副本",

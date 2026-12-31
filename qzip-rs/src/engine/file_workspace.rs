@@ -7,6 +7,8 @@ pub use create::create_item;
 #[path = "file_workspace_links.rs"]
 mod links;
 pub use links::{create_link, LinkKind, CreatedLink,inspect_link,edit_link,LinkReceipt,InspectedLink,EditedLink};
+#[path = "file_workspace_progress.rs"]
+mod progress;
 #[path = "file_workspace_stamp.rs"]
 mod stamp;
 #[path = "file_workspace_review.rs"]
@@ -335,18 +337,23 @@ pub(super) fn streams(source: &File, target: Option<&File>, ctl: &JobControl) ->
 pub(super) fn ordinary_stream_digest(source: &File, ctl: &JobControl) -> Result<([u8; 32], bool), String> {
     let mut input = Backup { file: source, context: std::ptr::null_mut(), writing: false };
     let mut ordinary = false;
-    let digest = streams_with_input(source, None, ctl, &mut input, None, &mut ordinary)?;
+    let digest = streams_with_input(source, None, ctl, &mut input, None, &mut ordinary, None)?;
     Ok((digest, ordinary))
 }
 
 pub(super) fn streams_observed(source: &File, target: Option<&File>, ctl: &JobControl, alternate_read:Option<&mut dyn FnMut()>) -> Result<[u8; 32], String> {
+    read_streams(source, target, ctl, alternate_read, None)
+}
+fn read_streams(source: &File, target: Option<&File>, ctl: &JobControl,
+                alternate_read: Option<&mut dyn FnMut()>, item: Option<&progress::Item<'_>>) -> Result<[u8; 32], String> {
     let mut input = Backup { file: source, context: std::ptr::null_mut(), writing: false };
-    streams_with_input(source, target, ctl, &mut input, alternate_read, &mut false)
+    streams_with_input(source, target, ctl, &mut input, alternate_read, &mut false, item)
 }
 // Complete parser shared by native copying and the create-only protected reader.
 // Native retains the original reader, with no additional enumeration or plan.
 fn streams_with_input(source: &File, target: Option<&File>, ctl: &JobControl,
-                      input: &mut dyn BackupInput, mut alternate_read:Option<&mut dyn FnMut()>, ordinary: &mut bool) -> Result<[u8; 32], String> {
+                      input: &mut dyn BackupInput, mut alternate_read:Option<&mut dyn FnMut()>, ordinary: &mut bool,
+                      item: Option<&progress::Item<'_>>) -> Result<[u8; 32], String> {
     use super::file_workspace_compression as compression;
     use super::file_workspace_sparse as sparse;
     ctl.check()?;
@@ -481,6 +488,8 @@ fn streams_with_input(source: &File, target: Option<&File>, ctl: &JobControl,
             hash.update(offset);
             if let Some(out)=output.as_mut(){out.write(&offset)?;}
         }
+        let total = size;
+        let meter = item.filter(|_| id == 1 && main_sparse.is_none() && total >= 8 * 1024 * 1024);
         while size != 0 {
             ctl.check()?;
             let amount = size.min(buffer.len() as u64) as usize;
@@ -496,6 +505,9 @@ fn streams_with_input(source: &File, target: Option<&File>, ctl: &JobControl,
                 out.write(&buffer[..amount])?;
             }
             size -= amount as u64;
+            if let Some(item) = meter {
+                item.advance(ctl, output.is_some(), total - size, total);
+            }
             #[cfg(test)]
             if output.is_some() {
                 AFTER_CHUNK.with(|hook| {
@@ -1002,6 +1014,9 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
     // Publication and the final read-back are separate events. Cancellation
     // can leave a committed destination even when it has no verified receipt.
     let mut awaiting_verification: Option<PathBuf> = None;
+    // Archive preparation and deep publication have their own progress.
+    let visible_copy = capture.is_none() && ledger.is_none() && protection.is_none();
+    let node_count = nodes.len();
     let operation = (|| -> Result<(), String> {
         for (node_index, node) in nodes.iter_mut().enumerate() {
             ctl.check()?;
@@ -1184,7 +1199,16 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             let parent = target.parent().ok_or("缺少目标父目录")?;
             guards.create_dirs(parent).map_err(|e|format!("准备父目录：{e}"))?;
             guards.allow_publication(parent).map_err(|e|format!("固定发布目录：{e}"))?;
-            ctl.set("copying", None, "正在复制并验证文件");
+            let transfer = visible_copy.then(|| progress::Item {
+                index: node_index,
+                total: node_count,
+                name: node.relative.file_name().unwrap_or_default().to_string_lossy(),
+            });
+            if let Some(item) = &transfer {
+                item.start(&ctl, progress::COPY);
+            } else {
+                ctl.set("copying", None, "正在复制并验证文件");
+            }
             if node.handle.as_ref().unwrap().metadata().map_err(|e|e.to_string())?.file_attributes() & 0x4000 != 0
                 || guards.held.get(parent).ok_or("missing destination guard")?.0.metadata().map_err(|e|e.to_string())?.file_attributes()&0x4000 != 0 {
                 let expected_source = directory_identity(node.handle.as_ref().unwrap())?;
@@ -1228,7 +1252,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             let (output, expected) = with_output_temp(parent, &guards, |temp| {
                 let mut backup = Backup { file: input, context: std::ptr::null_mut(), writing: false };
                 let mut ordinary = false;
-                let expected = streams_with_input(input, Some(temp.as_file()), &ctl, &mut backup, None, &mut ordinary).map_err(|e|format!("复制文件数据流：{e}"))?;
+                let expected = streams_with_input(input, Some(temp.as_file()), &ctl, &mut backup, None, &mut ordinary, transfer.as_ref()).map_err(|e|format!("复制文件数据流：{e}"))?;
                 drop(backup);
                 const ORDINARY_ATTRIBUTES: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x80 | 0x2000;
                 ordinary &= input.metadata().map_err(|e| e.to_string())?.file_attributes() & !ORDINARY_ATTRIBUTES == 0
@@ -1265,7 +1289,12 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             if let Some(ledger)=ledger.as_mut(){ledger.proof(&node.path,crate::deep_publication_state::Proof{identity:published_identity,digest:expected,encrypted:false});}
             drop(output);
             let published_pin = crate::engine_stream::pin(&target).map_err(|e|format!("固定已发布文件：{e}"))?;
-            if directory_identity(&published_pin)? != published_identity || streams(&published_pin, None, &ctl).map_err(|e|format!("复验已发布文件：{e}"))? != expected {
+            if let Some(item) = &transfer {
+                item.start(&ctl, progress::VERIFY);
+            }
+            if directory_identity(&published_pin)? != published_identity
+                || read_streams(&published_pin, None, &ctl, None, transfer.as_ref())
+                    .map_err(|e|format!("复验已发布文件：{e}"))? != expected {
                 return Err("已发布目标内容改变，源文件保持不变".into());
             }
             if !encrypted_roots.iter().any(|root|node.path.starts_with(root)){copies.push(PublishedCopy { index: node_index, path: target,
