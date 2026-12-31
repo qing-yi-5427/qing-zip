@@ -407,6 +407,14 @@ impl Work {
                 };
                 Field::set_tab_stop(field, self.scope_active(f.id), cx);
                 let selected = field.read(cx).focused(w);
+                let invalid = f.invalid_input() == Some(*key);
+                let reveal = if invalid && selected && self.scope_active(f.id) {
+                    let viewport = Some((width, self.height));
+                    let changed = f.error_viewport.replace(viewport) != viewport;
+                    self.ax.reveal_group(&f.scroll.handle, changed)
+                } else {
+                    None
+                };
                 let mut row = line().child(field_label(name)).child(
                     col()
                         .relative()
@@ -445,8 +453,10 @@ impl Work {
                 if let Some(zone) = DropZone::field(f.id, key, *button) {
                     row = zone.bind(row.rounded(px(6.)), t.tint, cx);
                 }
-                if f.invalid_input() == Some(*key) {
+                if invalid {
                     return col()
+                        .relative()
+                        .children(reveal)
                         .flex_none()
                         .w_full()
                         .gap(px(4.))

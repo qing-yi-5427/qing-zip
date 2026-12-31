@@ -128,6 +128,7 @@ pub(super) struct Form {
     // Keep a validation message beside its field only while that exact
     // rejection is current. Other errors stay in the pinned footer.
     field_error: Option<(Key, String)>,
+    error_viewport: std::cell::Cell<Option<(f32, f32)>>,
     pub(super) busy: bool,
     // A confirmed write must reach a terminal outcome before its owner can
     // change, close or be covered by another dialog.
@@ -361,6 +362,7 @@ impl Form {
         self.generation += 1;
         self.error.clear();
         self.field_error = None;
+        self.error_viewport.set(None);
         self.busy = false;
     }
     fn show_when(&mut self, id: Key, add: impl FnOnce(&mut Self)) {
@@ -494,6 +496,7 @@ impl Form {
             return_to_tool_search: false,
             error: String::new(),
             field_error: None,
+            error_viewport: Default::default(),
             scroll: ScrollArea::default(),
             list_scroll: ScrollArea::default(),
             lines: vec![],

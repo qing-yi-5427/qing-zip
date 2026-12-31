@@ -28,6 +28,7 @@ impl Form {
             }
             if self.enabled_parameter(key) {
                 self.field_error = Some((key, issue.message.clone()));
+                self.error_viewport.set(None);
                 field.update(cx, |field, cx| field.focus(w, cx, true));
             }
         }

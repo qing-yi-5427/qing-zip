@@ -123,6 +123,35 @@ impl<T: Clone + std::fmt::Debug + 'static> Accessibility<T> {
         body
     }
 
+    /// Reveal the whole invalid row, including a wrapping explanation. Claim
+    /// the pending focus scroll before constructing the nested editor so its
+    /// smaller bounds cannot cause a second adjustment in the same frame.
+    pub fn reveal_group(
+        &self,
+        scroll: &ScrollHandle,
+        requested: bool,
+    ) -> Option<impl IntoElement + use<T>> {
+        let focused = self.frame.borrow_mut().controls.body.take().is_some();
+        if !requested && !focused {
+            return None;
+        }
+        let scroll = scroll.clone();
+        let frame = self.frame.clone();
+        let scope = self.current_scope();
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, w, _| {
+                    if scope == frame.borrow().scope {
+                        reveal(&scroll, bounds, w);
+                    }
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
+    }
+
     /// Register a tab stop and its accessible node together. Disabled and
     /// covered controls must not call this method.
     pub fn control(
