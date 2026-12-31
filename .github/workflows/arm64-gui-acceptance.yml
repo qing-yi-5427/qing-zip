@@ -1,4 +1,4 @@
-name: Published ARM64 GUI acceptance
+name: Historical v0.18.0 harness - Published ARM64 GUI acceptance
 on:
   workflow_dispatch:
 permissions:
@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e3aa609c779e430669dd184e6134704f172bc8ba # v0.18.0
       - name: Verify native host and download immutable published package
         shell: pwsh
         env:

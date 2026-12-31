@@ -1,19 +1,11 @@
-name: Hosted NSIS retired-file migration
+name: Historical v0.18.0 harness - Hosted NSIS retired-file migration
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/nsis-retired-review.yml'
-      - 'qzip-rs/src/private_stage.rs'
-      - 'scripts/installer.nsi'
-      - 'scripts/check-nsis-retired-hosted.py'
-      - 'qzip-gui/src/associations/retired_install.rs'
-      - 'qzip-rs/src/retired_install.rs'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   migration:
-    if: github.repository == 'qing-yi-5427/qing-zip' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.repository == 'qing-yi-5427/qing-zip'
     runs-on: windows-2025
     timeout-minutes: 50
     env:
@@ -21,6 +13,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: e3aa609c779e430669dd184e6134704f172bc8ba # v0.18.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -59,14 +53,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $inputDir = Join-Path $env:RUNNER_TEMP 'qz-retired-input'
           $dist = Join-Path $env:RUNNER_TEMP 'qz-retired-dist'
-          $version = (Get-Content qzip-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content obz-gui/tauri.conf.json -Raw | ConvertFrom-Json).version
           python scripts/check-nsis-retired-hosted.py --old-setup (Join-Path $inputDir 'qing-zip-0.12.20-setup.exe') --old-portable (Join-Path $inputDir 'qing-zip-0.12.20-portable.zip') --candidate-setup (Join-Path $dist "qing-zip-$version-setup.exe") --candidate-stage (Join-Path $dist "qing-zip-$version-portable") --out evidence/retired
           exit $LASTEXITCODE
       - name: Verify ordinary recovery rename and occupied source
         shell: pwsh
         run: |
           $name = 'retired_install::tests::ordinary_recovery_rename_allows_target_write_sharing_without_clobbering'
-          $result = cargo test --locked --manifest-path qzip-rs/Cargo.toml --lib $name -- --exact 2>&1 | Out-String
+          $result = cargo test --locked --manifest-path obz-rs/Cargo.toml --lib $name -- --exact 2>&1 | Out-String
           $code = $LASTEXITCODE
           Write-Output $result
           if ($code) { exit $code }

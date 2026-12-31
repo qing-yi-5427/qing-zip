@@ -11,9 +11,13 @@ permissions:
 jobs:
   paired-archive-soak:
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QING_ZIP_ISOLATED: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -35,20 +39,44 @@ jobs:
           $ErrorActionPreference='Stop'
           python scripts/verify-runtime.py
           if ($LASTEXITCODE) { throw 'Runtime provenance failed' }
-          python -m pip install --disable-pip-version-check Pillow==12.2.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $build = ./scripts/build-hardened.ps1
-          python scripts/package.py --binary-directory $build.BinaryDirectory --output-directory dist/soak
-          if ($LASTEXITCODE) { throw 'Portable package failed' }
-          $cli = @(Get-ChildItem dist/soak -Recurse -File -Filter obz.exe)
-          if ($cli.Count -ne 1) { throw 'Expected exactly one staged portable CLI' }
-          $package = @(Get-ChildItem dist/soak -File -Filter '*-portable.zip')
-          if ($package.Count -ne 1) { throw 'Expected exactly one portable package' }
-          $cli[0].FullName | Set-Content evidence/cli-path-local.txt
-          Copy-Item (Join-Path $build.BinaryDirectory 'hardened-build.json') evidence/hardened-build.json
-          Copy-Item (Join-Path $build.BinaryDirectory 'pe-security.json') evidence/pe-security.json
-          $engine = Join-Path $cli[0].DirectoryName 'runtime/nanazip/NanaZip.Universal.Console.exe'
-          @{cli_sha256=(Get-FileHash $cli[0].FullName -Algorithm SHA256).Hash; engine_sha256=(Get-FileHash $engine -Algorithm SHA256).Hash; package_sha256=(Get-FileHash $package[0].FullName -Algorithm SHA256).Hash} | ConvertTo-Json | Set-Content evidence/binaries.json -Encoding utf8
+          . ./scripts/native-env.ps1
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis.zip'
+          $reviewed = (Get-Content -Raw scripts/native-nsis.json | ConvertFrom-Json).'v3.13'
+          curl.exe --fail --location --retry 3 --output $nsis $reviewed.source
+          if ($LASTEXITCODE -or (Get-FileHash $nsis).Hash -ne $reviewed.sha256) { throw 'Unexpected NSIS package' }
+          python scripts/native_nsis.py $nsis
+          if ($LASTEXITCODE) { throw 'NSIS verification failed' }
+          Expand-Archive -LiteralPath $nsis -DestinationPath (Join-Path $env:RUNNER_TEMP 'compiler')
+          $compiler = Join-Path $env:RUNNER_TEMP 'compiler/nsis-3.13'
+          python scripts/build-native.py --nsis $compiler --output-directory dist/soak
+          if ($LASTEXITCODE) { throw 'Native packaging failed' }
+      - name: Bind both trials to the verified x64 release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $build = Get-Content -Raw dist/soak/build.json | ConvertFrom-Json
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -or $build.start_commit -ne $head -or $build.end_commit -ne $head -or
+              $build.dirty -or $build.reused_existing_binaries -or $build.target -ne 'x86_64-pc-windows-msvc') {
+            throw 'Unexpected native build provenance'
+          }
+          $stage = "qing-zip-$($build.version)-portable"
+          $package = "$stage.zip"
+          $cli = "dist/soak/$stage/qzip.exe"
+          $engine = 'runtime/nanazip/NanaZip.Universal.Console.exe'
+          $hashes = @{
+            cli_sha256 = (Get-FileHash -LiteralPath $cli).Hash
+            engine_sha256 = (Get-FileHash -LiteralPath "dist/soak/$stage/$engine").Hash
+            package_sha256 = (Get-FileHash -LiteralPath "dist/soak/$package").Hash
+          }
+          if ($hashes.cli_sha256 -ne $build.files.'qzip.exe' -or
+              $hashes.engine_sha256 -ne $build.files.$engine -or
+              $hashes.package_sha256 -ne $build.artifacts.$package.sha256) {
+            throw 'Staged CLI, engine or portable package changed'
+          }
+          $cli | Set-Content evidence/cli-path-local.txt
+          $hashes | ConvertTo-Json | Set-Content evidence/binaries.json
+          Copy-Item -LiteralPath dist/soak/build.json -Destination evidence/build.json
       - name: Short harness smoke on the same package
         shell: pwsh
         run: |
