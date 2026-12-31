@@ -3,7 +3,8 @@
 use super::EngineOptions;
 
 // On the paired level-5 corpus 256 KiB still favored a single encoder;
-// parallelism approached break-even at 512 KiB. Keep larger batches automatic.
+// parallelism approached break-even at 512 KiB. A dominant member with
+// at most 256 KiB of sidecars also leaves little independent Deflate work.
 const SMALL_BYTES: u64 = 256 * 1024;
 const SMALL_FILES: usize = 128;
 
@@ -11,6 +12,8 @@ const SMALL_FILES: usize = 128;
 pub(super) struct Batch {
     files: usize,
     bytes: u64,
+    largest: u64,
+    overflowed: bool,
     single_root: bool,
 }
 
@@ -46,14 +49,24 @@ impl Batch {
 
     fn add(&mut self, size: u64) {
         self.files += 1;
-        self.bytes = self.bytes.saturating_add(size);
+        self.largest = self.largest.max(size);
+        if let Some(total) = self.bytes.checked_add(size) {
+            self.bytes = total;
+        } else {
+            self.overflowed = true;
+        }
     }
 
     pub(super) fn serial(&self) -> bool {
         // Parallel ZIP compression works across members. A single Deflate
         // member cannot use a second member encoder, even if it is large.
-        self.files == 1
-            || (self.files > 0 && self.files <= SMALL_FILES && self.bytes <= SMALL_BYTES)
+        if self.files == 0 || self.files > SMALL_FILES || self.overflowed {
+            return false;
+        }
+        let others = self.bytes - self.largest;
+        // If the largest member appears last, every preceding prefix fits
+        // inside SMALL_BYTES. A rejected prefix can never become eligible.
+        self.bytes <= SMALL_BYTES || (others <= SMALL_BYTES && self.largest / 32 >= others)
     }
 }
 
@@ -85,11 +98,27 @@ fn serial_only_for_automatic_single_or_small_deflate() {
     batch.add(1);
     assert!(!batch.serial());
     let mut small = Batch::default();
-    small.add(SMALL_BYTES);
-    small.add(0);
+    small.add(SMALL_BYTES / 2);
+    small.add(SMALL_BYTES / 2);
     assert!(small.serial());
     small.add(1);
     assert!(!small.serial());
+    for sizes in [
+        [32 * SMALL_BYTES, SMALL_BYTES / 2, SMALL_BYTES / 2],
+        [SMALL_BYTES / 2, SMALL_BYTES / 2, 32 * SMALL_BYTES],
+    ] {
+        let mut uneven = Batch::default();
+        for size in sizes {
+            uneven.add(size);
+            assert!(uneven.serial());
+        }
+        uneven.add(1);
+        assert!(!uneven.serial());
+    }
+    let mut balanced = Batch::default();
+    balanced.add(32 * SMALL_BYTES - 1);
+    balanced.add(SMALL_BYTES);
+    assert!(!balanced.serial());
     let mut empty = Batch::default();
     for _ in 0..=SMALL_FILES {
         empty.add(0);

@@ -19,7 +19,8 @@ def corpus(root, group):
         return reference(group, root)
     # A large payload with a few sidecars has very little independent
     # Deflate work. Compare against balanced batches with similar file counts.
-    if group in ("empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large"):
+    if group in ("empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large",
+                 "at_ratio", "below_ratio", "above_budget"):
         rng = random.Random(1456)
         sizes = {
             "empty_sidecars": [8 * 1024**2] + [0] * 8,
@@ -27,6 +28,9 @@ def corpus(root, group):
             "large_first": [8 * 1024**2] + [16384] * 16,
             "large_last": [16384] * 16 + [8 * 1024**2],
             "two_large": [4 * 1024**2, 4 * 1024**2],
+            "at_ratio": [1024**2, 32768],
+            "below_ratio": [1024**2 - 1, 32768],
+            "above_budget": [9 * 1024**2, 262145],
         }[group]
         (root / "payload").mkdir(parents=True)
         result = {}
@@ -59,7 +63,8 @@ def measure(cli, out):
         env = environment(root / "profile", False, None)
         for case in ("direct4k", "one", "few", "many", "128k", "256k", "512k", "1m",
                      "random2", "small", "blocks", "single", "direct", "mixed",
-                     "empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large"):
+                     "empty_sidecars", "tiny_sidecars", "large_first", "large_last", "two_large",
+                     "at_ratio", "below_ratio", "above_budget"):
             source = root / case
             expected = corpus(source, case)
             size = sum(v[0] for v in expected.values())
