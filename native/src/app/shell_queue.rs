@@ -68,6 +68,7 @@ enum Update {
     KeepGoing,
     Skip,
     Continue,
+    PreserveWaiting,
     Remove(usize),
     Clear,
 }
@@ -252,6 +253,15 @@ impl Queue {
         }
     }
 
+    fn can_preserve(&self, id: u64) -> bool {
+        self.approved_defaults.is_none()
+            && matches!(self.phase, Phase::Running { job, .. } | Phase::Held { job, .. } if job == id)
+            && self
+                .waiting
+                .iter()
+                .any(|item| item.quick && !item.keep_initial)
+    }
+
     fn apply(&mut self, command: Command) -> bool {
         if self.version != command.version {
             return false;
@@ -280,6 +290,13 @@ impl Queue {
             return true;
         }
         match (self.phase, command.update) {
+            (_, Update::PreserveWaiting) if self.can_preserve(wanted) => {
+                for item in &mut self.waiting {
+                    if item.quick {
+                        item.preserve_original();
+                    }
+                }
+            }
             (Phase::Running { job, pause_after }, Update::PauseAfter | Update::KeepGoing)
                 if job == wanted
                     && waiting

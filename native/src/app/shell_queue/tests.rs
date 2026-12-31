@@ -322,3 +322,36 @@ fn removal_cannot_transfer_defaults_approval_or_discard_a_session() {
     assert!(q.is_empty() && q.held(7));
     assert_eq!(q.session, Some(7));
 }
+
+#[test]
+fn keep_waiting_is_one_way_and_bound_to_the_visible_queue() {
+    let quick = |name| ShellExtraction {
+        quick: true,
+        keep_initial: false,
+        ..request(name)
+    };
+    let mut queue = running();
+    assert!(!queue.can_preserve(7));
+    queue.enqueue([quick("third")]);
+    let stale = queue.command(7, Update::PreserveWaiting);
+    queue.enqueue([quick("fourth")]);
+    assert!(!queue.apply(stale));
+    assert!(!queue.apply(queue.command(6, Update::PreserveWaiting)));
+    assert_eq!(queue.waiting.iter().filter(|s| !s.keep_initial).count(), 2);
+    queue.finished(7, Outcome::Failed);
+    let phase = queue.phase;
+    let keep = queue.command(7, Update::PreserveWaiting);
+    assert!(queue.apply(keep));
+    assert_eq!(queue.phase, phase);
+    assert!(!queue.can_preserve(7));
+    assert!(!queue.apply(keep));
+    queue.enqueue([quick("third"), quick("fifth")]);
+    assert!(queue.apply(queue.command(7, Update::Skip)));
+    assert_eq!(queue.next().unwrap().path, "second");
+    for name in ["third", "fourth"] {
+        let item = queue.next().unwrap();
+        assert_eq!(item.path, name);
+        assert!(item.keep_initial);
+    }
+    assert_eq!(queue.next(), Some(quick("fifth")));
+}

@@ -22,6 +22,11 @@ impl Queue {
             })
     }
 
+    pub(in crate::app) fn preserve_action(&self, id: u64) -> Option<Action> {
+        self.can_preserve(id)
+            .then(|| Action::Shell(self.command(id, Update::PreserveWaiting)))
+    }
+
     pub(in crate::app) fn clear_action(&self, id: u64) -> Action {
         Action::Shell(self.command(id, Update::Clear))
     }
@@ -70,10 +75,15 @@ impl Work {
             return;
         }
         if !self.shell_queue.apply(command) {
-            if matches!(command.update, Update::Remove(_) | Update::Clear) {
+            if command.update == Update::PreserveWaiting {
+                self.announce("队列已变化，请重新核对等待项。", cx);
+            } else if matches!(command.update, Update::Remove(_) | Update::Clear) {
                 self.announce("队列已更新，未移出任何等待项。", cx);
             }
             return;
+        }
+        if command.update == Update::PreserveWaiting {
+            self.announce("已为这些等待项保留原包，当前任务不变。", cx);
         }
         w.focus(&self.root);
         if self.shell_queue.phase == Phase::Ready {

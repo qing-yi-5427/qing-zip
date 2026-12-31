@@ -339,6 +339,9 @@ impl Work {
                 );
             }
             Menu::Waiting(id) => {
+                if let Some(action) = self.shell_queue.preserve_action(id) {
+                    items.push(item(action, "archive", "等待项全部保留原包", ""));
+                }
                 for (index, (source, action)) in self.shell_queue.waiting_actions(id).enumerate() {
                     let path = std::path::Path::new(source);
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -347,7 +350,7 @@ impl Work {
                     entry.source = Some(source.into());
                     items.push(entry);
                 }
-                if items.len() > 1 {
+                if self.shell_queue.len() > 1 {
                     items.push(
                         item(self.shell_queue.clear_action(id), "", "清空等待项", "").group(),
                     );
