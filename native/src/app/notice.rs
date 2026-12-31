@@ -60,7 +60,10 @@ impl Work {
     }
 
     fn notice(&mut self, text: Cow<'static, str>, owner: Owner, cx: &mut Context<Self>) {
-        let id = self.id();
+        // next_id also guards the interaction that requested a result sheet.
+        // A background completion can show a notice without changing focus.
+        self.notice_sequence = self.notice_sequence.wrapping_add(1);
+        let id = self.notice_sequence;
         self.toast = Some(Notice { id, text, owner });
         cx.notify();
         cx.spawn(async move |this, cx| {

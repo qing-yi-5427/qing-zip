@@ -152,15 +152,13 @@ def cancel_one(exe, root, out, result):
         until(lambda: any(i.name == "检查输出目录" or i.name.startswith(prefix)
                           for i in w.ax.snapshot()), "No cancellation receipt", timeout=40)
         count = 0
-        # A competing completion may have left this result in history.
-        # Never infer a clean rollback from the absence of an auto-opened sheet.
+        # A competing completion is not a new gesture. It must not
+        # invalidate the review requested on the still active task page.
         automatic = any(i.name == "检查输出目录" for i in w.ax.snapshot())
         result["automatic_review"] = automatic
-        if not automatic and a[0].with_suffix("").exists():
-            w.shot("01-history-receipt")
-            w.button("详情  ·  智能解压  ·  " + a[0].name, Access.BUTTON)
-            w.wait_for("检查输出目录", Access.BUTTON)
-        if automatic or a[0].with_suffix("").exists():
+        if a[0].with_suffix("").exists():
+            require(automatic, "Parallel completion suppressed retained-output review")
+        if automatic:
             count = retained_note(w, a)
             w.absent("重试")
             w.shot("01-retained")

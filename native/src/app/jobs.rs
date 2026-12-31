@@ -453,7 +453,9 @@ impl Work {
                     && self.form.is_none()
                 {
                     self.job_details(id, w, cx);
-                } else if !self.shell {
+                } else if !self.shell
+                    && !(self.closing && self.closing_jobs.contains(&id) && incomplete.is_some())
+                {
                     self.notify(
                         incomplete.unwrap_or_else(|| {
                             if cancelled {
