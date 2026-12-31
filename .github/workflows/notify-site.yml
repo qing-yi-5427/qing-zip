@@ -6,6 +6,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: qing-zip-website
+  cancel-in-progress: false
+
 jobs:
   notify:
     if: >-
@@ -14,8 +18,25 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      REQUEST_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      tag: ${{ steps.stable.outputs.tag }}
     steps:
+      - name: Bind the request to the latest stable release
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/qing-yi-5427/qing-zip/releases/latest --jq .tag_name)
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -z "$TAG" || test "$TAG" = "$latest"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app
         with:
@@ -27,13 +48,126 @@ jobs:
       - name: Request a verified website rebuild
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ steps.stable.outputs.tag }}
         run: |
+          set -euo pipefail
           for delay in 0 10 30; do
             sleep "$delay"
             if gh api --method POST repos/qing-yi-5427/qing-zip-site/dispatches \
-              -f event_type=qing-zip-stable -f "client_payload[tag]=$TAG"; then
+              -f event_type=qing-zip-stable -f "client_payload[tag]=$TAG" \
+              -f "client_payload[request_id]=$REQUEST_ID"; then
               exit 0
             fi
           done
           exit 1
+      - name: Wait for the matching static snapshot
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.stable.outputs.tag }}
+        run: |
+          set -euo pipefail
+          expected="qing-zip-site $TAG request_id=$REQUEST_ID"
+          for attempt in {1..95}; do
+            if result=$(gh api repos/qing-yi-5427/qing-zip-site/commits/gh-pages \
+                --jq '{sha, message: .commit.message, tree: .commit.tree.sha}'); then
+              if jq -e --arg msg "$expected" '.message == $msg' <<< "$result" >/dev/null; then
+                commit=$(jq -r .sha <<< "$result")
+                tree=$(jq -r .tree <<< "$result")
+                [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+                echo "commit=$commit" >> "$GITHUB_OUTPUT"
+                echo "tree=$tree" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo "No matching verified site snapshot" >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: qing-yi-5427/qing-zip-site
+          ref: ${{ steps.snapshot.outputs.commit }}
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+          path: snapshot
+          fetch-depth: 1
+      - name: Export only the approved website files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.stable.outputs.tag }}
+          TREE: ${{ steps.snapshot.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git -C snapshot rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C snapshot log -1 --format=%B)" = "qing-zip-site $TAG request_id=$REQUEST_ID"
+          # Never publish the private checkout, its history, or untracked files.
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, os, re, subprocess
+          release = json.loads(subprocess.check_output(["gh", "api", "repos/qing-yi-5427/qing-zip/releases/latest"]))
+          assert release["tag_name"] == os.environ["TAG"] and not release["draft"] and not release["prerelease"]
+          guides = ("create-and-verify-zip", "extract-selected-files", "split-and-nested-archives", "zip-filename-encoding")
+          pages = {lang + path + "index.html" for lang in ("", "en/")
+                   for path in ("", "guides/", *(f"guides/{g}/" for g in guides))}
+          allowed = pages | set("""
+              .nojekyll CNAME 6cc09a0b69ae33cfdb53886dc7d73741.txt googleb09e57562df4d251.html
+              robots.txt sitemap.xml license.txt credits.txt octicons.txt manrope.txt manrope.woff2
+              browse.webp create.webp crystal.webp extract.webp lake.webp peak.webp preview.webp
+              icon.png share.jpg native-workbench.png native-icons.png native-preview.png native-search.png
+          """.split())
+          def git(*args):
+              return subprocess.check_output(["git", "-C", "snapshot", *args])
+          paths = {}
+          for entry in git("ls-tree", "-rz", "HEAD").rstrip(b"\0").split(b"\0"):
+              meta, path = entry.decode().split("\t", 1)
+              mode, kind, oid = meta.split()
+              assert mode == "100644" and kind == "blob" and path not in paths
+              paths[path] = oid
+          for base, ext in (("site", "css"), ("site", "js"), ("latest", "js")):
+              bundle, = [p for p in paths if re.fullmatch(base + r"-[0-9a-f]{10}\." + ext, p)]
+              allowed.add(bundle)
+          assert set(paths) == allowed
+          dest = Path("public")
+          dest.mkdir()
+          for name, oid in paths.items():
+              data = git("cat-file", "blob", oid)
+              assert len(data) < 10_000_000
+              file = dest / name
+              file.parent.mkdir(exist_ok=True, parents=True)
+              file.write_bytes(data)
+          assert (dest / "CNAME").read_text().strip() == "qingzip.qyvega.top"
+          for home in ("index.html", "en/index.html"):
+              text = (dest / home).read_text()
+              for suffix in ("setup.exe", "portable.zip"):
+                  name = "qing-zip-" + os.environ["TAG"][1:] + "-" + suffix
+                  asset, = [a for a in release["assets"] if a["name"] == name]
+                  digest = asset["digest"]
+                  assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+                  assert asset["browser_download_url"] in text and digest[7:] in text
+          print(f"Checked {len(paths)} public files for {os.environ['TAG']}")
+          PY
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: public
+          include-hidden-files: true
+
+  deploy:
+    needs: notify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Prevent an older release from replacing the current downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.notify.outputs.tag }}
+        run: test "$(gh api repos/qing-yi-5427/qing-zip/releases/latest --jq .tag_name)" = "$TAG"
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
