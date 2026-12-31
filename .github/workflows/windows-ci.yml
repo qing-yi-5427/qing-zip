@@ -284,6 +284,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify published portable bytes before extracting
+        id: stage
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
@@ -301,7 +302,16 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'published')
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing UI test dependencies' }
+      - name: Check pane history, paging and refresh on reactivation
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'published/qing-zip.exe'
+          python scripts/native-bench/files_navigation.py --candidate $exe --total 5003 --out evidence/navigation
+          if ($LASTEXITCODE -or !(Get-Content 'evidence/navigation/receipt.json' -Raw | ConvertFrom-Json).complete) {
+            throw 'Incomplete navigation checks'
+          }
       - name: Test ordinary ZIP transfers, conflicts, returning to local, and cancellation
+        if: (success() || failure()) && steps.stage.outcome == 'success'
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'published/qing-zip.exe'
