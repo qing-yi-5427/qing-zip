@@ -539,6 +539,7 @@ mod tests {
             moving: false,
             policy: "skip",
             reviewed: None,
+            inputs: None,
         };
         assert_eq!(
             proposal.description(),

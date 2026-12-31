@@ -248,6 +248,10 @@ pub struct EngineOptions {
     #[cfg(windows)]
     #[serde(skip)]
     pub reviewed_workspace: Option<Arc<file_workspace::ReviewedTargets>>,
+    /// Confirmed local selection, independent of permission to overwrite a target.
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub reviewed_local_inputs: Option<Arc<file_workspace::ReviewedSelection>>,
     #[serde(skip)]
     pub extraction_outcomes: Option<Arc<ExtractionOutcomes>>,
     pub password: Option<String>,
@@ -308,6 +312,8 @@ impl Default for EngineOptions {
             verified_replacements: None,
             #[cfg(windows)]
             reviewed_workspace: None,
+            #[cfg(windows)]
+            reviewed_local_inputs: None,
             extraction_outcomes: None,
             password: None,
             codepage: None,

@@ -182,6 +182,7 @@ fn snapshot(
     snapshot_root: &Path,
     opts: &EngineOptions,
     skip_conflict: Option<(bool, &mut Projection)>,
+    selected_root: Option<usize>,
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     use std::os::windows::{
@@ -197,6 +198,9 @@ fn snapshot(
     if meta.file_attributes() & 0x400 != 0 || (!meta.is_file() && !meta.is_dir()) {
         return Err("不能添加链接或特殊对象".into());
     }
+    if let (Some(review), Some(index)) = (&opts.reviewed_local_inputs, selected_root) {
+        review.check(index, source)?;
+    }
     // This projected root has no encoder or deletion consumer when its
     // already-resolved destination conflict selects Skip.
     if skip_conflict.is_some_and(|(target_dir, projection)| {
@@ -211,7 +215,7 @@ fn snapshot(
         for child in fs::read_dir(source).map_err(|e| e.to_string())? {
             ctl.check()?;
             let child = child.map_err(|e| e.to_string())?;
-            snapshot(&child.path(), &target.join(child.file_name()), ctl, parents, proof, snapshot_root, opts, None)?;
+            snapshot(&child.path(), &target.join(child.file_name()), ctl, parents, proof, snapshot_root, opts, None, None)?;
         }
         File::options()
             .access_mode(0xc0000100)
@@ -388,7 +392,10 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
     let mut parents = CheckedDirectories::default();
     let mut input_names = HashSet::new();
     let mut projection = Projection::default();
-    for path in &paths {
+    if let Some(review) = &opts.reviewed_local_inputs {
+        review.check_count(paths.len())?;
+    }
+    for (index, path) in paths.iter().enumerate() {
         let leaf = path.file_name().and_then(|part| part.to_str()).ok_or("invalid input name")?;
         let relative = if folder.is_empty() { leaf.to_owned() } else { format!("{folder}/{leaf}") };
         let name = key(&member(&relative)?);
@@ -409,6 +416,7 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
             directory.path(),
             opts,
             skip_conflict,
+            Some(index),
         )?;
     }
     let cwd = directory.path().to_owned();

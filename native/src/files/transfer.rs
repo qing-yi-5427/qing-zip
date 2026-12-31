@@ -12,6 +12,7 @@ pub(super) struct Proposal {
     pub moving: bool,
     pub policy: &'static str,
     pub reviewed: Option<Arc<file_workspace::ReviewedTargets>>,
+    pub inputs: Option<Arc<file_workspace::ReviewedSelection>>,
 }
 
 impl Proposal {
@@ -31,6 +32,13 @@ impl Proposal {
         }
         lines
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Stage {
+    Direct,
+    Review,
+    Confirmed,
 }
 
 enum Prepared {
@@ -95,6 +103,7 @@ impl Files {
             moving,
             policy,
             reviewed: None,
+            inputs: None,
         }))
     }
 
@@ -137,20 +146,29 @@ impl Files {
                 Err(e) => return self.error(e, cx),
             }
         };
-        self.prepare_transfer(plan, confirmed, w, cx);
+        let stage = if confirmed {
+            Stage::Confirmed
+        } else if moving || plan.policy == "overwrite" {
+            Stage::Review
+        } else {
+            Stage::Direct
+        };
+        self.prepare_transfer(plan, stage, w, cx);
     }
 
     pub(super) fn prepare_transfer(
         &mut self,
         mut plan: Box<Proposal>,
-        confirmed: bool,
+        stage: Stage,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let moving = plan.moving;
         let (i, epochs, action, policy) = (plan.index, plan.epochs, plan.action, plan.policy);
-        let inspect = !confirmed && policy == "overwrite" && plan.target.local().is_some();
-        if !confirmed && !inspect && (moving || policy == "overwrite") {
+        let confirmed = stage == Stage::Confirmed;
+        let inspect = stage == Stage::Review;
+        let replacements = policy == "overwrite" && plan.target.local().is_some();
+        if inspect && !replacements && plan.source.local().is_none() {
             self.show(Sheet::Confirm(plan), vec![], w, cx);
             return;
         }
@@ -160,8 +178,10 @@ impl Files {
         // large source list and checking every archive path happen off-thread.
         w.focus(&self.focus);
         let control = Control::default();
-        let label = if inspect {
+        let label = if inspect && replacements {
             "正在检查同名目标…"
+        } else if inspect {
+            "正在核对所选来源…"
         } else if confirmed {
             "正在核对来源和目标…"
         } else {
@@ -175,13 +195,24 @@ impl Files {
             cx,
             move || {
                 if inspect {
-                    plan.reviewed = Some(workspace::review_replacements(
-                        plan.source.endpoint(),
-                        plan.target.endpoint(),
-                        moving,
-                        || control.cancelling(),
-                    )?);
+                    if let Some(local) = plan.source.local() {
+                        plan.inputs = Some(Arc::new(file_workspace::ReviewedSelection::capture(
+                            &local.selected_paths(),
+                            || control.cancelling(),
+                        )?));
+                    }
+                    if replacements {
+                        plan.reviewed = Some(workspace::review_replacements(
+                            plan.source.endpoint(),
+                            plan.target.endpoint(),
+                            moving,
+                            || control.cancelling(),
+                        )?);
+                    }
                     return Ok(Prepared::Confirm(plan));
+                }
+                if confirmed && plan.source.local().is_some() && plan.inputs.is_none() {
+                    return Err("无法核对所选来源，请重新确认。".into());
                 }
                 let description = plan.description().join("\n");
                 workspace::prepare_transfer(
@@ -190,10 +221,13 @@ impl Files {
                     moving,
                     policy,
                     preserve,
-                    plan.reviewed,
+                    plan.reviewed.take(),
                     || control.cancelling(),
                 )
-                .map(|request| Prepared::Submit(Box::new(request), description))
+                .map(|mut request| {
+                    request.options.reviewed_local_inputs = plan.inputs;
+                    Prepared::Submit(Box::new(request), description)
+                })
             },
             move |v, result, w, cx| {
                 let Some(preparing) = Running::finish(&mut v.running, id) else {

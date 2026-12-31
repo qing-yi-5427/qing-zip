@@ -454,6 +454,7 @@ mod tests {
                 moving,
                 policy: if moving { "error" } else { "overwrite" },
                 reviewed: None,
+                inputs: None,
             }));
             assert!(confirmation.requires_confirmation());
         }

@@ -130,7 +130,7 @@ jobs:
       - name: Legacy ZIP comment code page regression
         shell: pwsh
         run: cargo test --locked --manifest-path qzip-rs/Cargo.toml --test archive_comment legacy_zip_comment_defaults_to_ansi_before_oem -- --exact --nocapture
-      - name: Selected pure listing and serialization regressions
+      - name: Selected listing, serialization and local selection regressions
         shell: pwsh
         run: |
           $tests = @(
@@ -148,6 +148,7 @@ jobs:
             'engine::parent_round_robin_requires_owned_direct_memory_error_publication'
             'engine::zip_threads::serial_only_for_automatic_single_or_small_deflate'
             'engine::file_workspace::progress::bytes_only_measure_the_current_pass'
+            'engine::file_workspace::selection::confirmation_covers_every_selected_root_before_copy_or_archive_staging'
             'engine::release_helpers_use_only_the_bundled_runtime'
           )
           foreach ($testName in $tests) {

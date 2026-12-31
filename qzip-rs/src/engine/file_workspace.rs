@@ -11,6 +11,9 @@ pub use links::{create_link, LinkKind, CreatedLink,inspect_link,edit_link,LinkRe
 mod progress;
 #[path = "file_workspace_stamp.rs"]
 mod stamp;
+#[path = "file_workspace_selection.rs"]
+mod selection;
+pub use selection::ReviewedSelection;
 #[path = "file_workspace_review.rs"]
 mod review;
 pub use review::{review_targets, ReviewSource, ReviewedTargets};
@@ -867,6 +870,13 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             &mut source_budget,
             &ctl,
         )?;
+        }
+    }
+    if let Some(review) = &opts.reviewed_local_inputs {
+        review.check_count(paths.len())?;
+        for (i, path) in paths.iter().enumerate() {
+            ctl.check()?;
+            review.check(i, path)?;
         }
     }
     // Recheck all projected conflicts on the actual, pinned source tree.

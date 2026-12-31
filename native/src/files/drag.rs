@@ -121,12 +121,7 @@ impl Files {
             if let Err(error) = v.current_transfer(plan.index, plan.epochs, plan.policy) {
                 return v.error(error, cx);
             }
-            if plan.policy == "overwrite" && plan.target.local().is_some() {
-                // As with F5, inspect collisions before presenting replacement counts.
-                v.prepare_transfer(plan.clone(), false, w, cx);
-            } else {
-                v.show(Sheet::Confirm(plan.clone()), vec![], w, cx);
-            }
+            v.prepare_transfer(plan.clone(), super::transfer::Stage::Review, w, cx);
         }))
     }
 }

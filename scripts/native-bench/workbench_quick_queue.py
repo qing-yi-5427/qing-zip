@@ -15,7 +15,7 @@ import win32gui
 from host import private_app
 from workbench import Access, ROOT, TEXT, Window, archive, main, require, until
 from workbench_compact_sizes import resize
-from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof, reach
+from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof
 from workbench_vault import checked, protected, type_known
 
 
@@ -155,25 +155,24 @@ def exercise(case, exe, root, out, result):
             require(not result["replacement_extracted"], "Queued replacement was extracted")
             result["revision_warning"] = any("压缩包已变化" in i.name for i in w.ax.snapshot())
             require(result["revision_warning"], "Missing revision warning")
-            # A pending session can offer an empty password field for every
-            # failure reason. End it without retrying or capturing the editor.
-            result["expired_sheet"] = any(i.name == "结束会话…" for i in w.ax.snapshot())
-            result["session_pending"] = pending(w) == "继续深度解压"
-            if result["expired_sheet"]:
-                w.absent("密码")
-                w.absent("继续或重新保存")
-                w.absent("跳过选中项")
-                w.shot("03-expired")
-                w.button("结束会话…", Access.BUTTON)
-                w.wait_for("结束深度解压")
-                w.button("结束会话", Access.BUTTON)
-                w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
-            elif result["session_pending"]:
-                reach(w, "结束会话", Access.BUTTON)
-                w.wait_for("结束深度解压")
-                w.button("结束会话", Access.BUTTON)
-                w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
+            w.wait_for("结束会话…", Access.BUTTON)
             w.absent("密码")
+            w.absent("继续或重新保存")
+            w.absent("跳过选中项")
+            w.shot("03-expired")
+            w.button("结束会话…", Access.BUTTON)
+            w.wait_for("结束深度解压")
+            w.key(wc.VK_ESCAPE)
+            w.absent("结束深度解压")
+            if not any(i.name == "结束会话…" for i in w.ax.snapshot()):
+                w.button("处理会话", Access.BUTTON)
+            w.wait_for("结束会话…", Access.BUTTON)
+            w.button("结束会话…", Access.BUTTON)
+            w.wait_for("结束深度解压")
+            w.button("结束会话", Access.BUTTON)
+            w.wait_for("会话已结束；原压缩包和恢复目录已保留。")
+            w.absent("密码")
+            result["expired_sheet"] = True
             w.shot("03-replaced")
             expected = {"private.txt": TEXT}
         elif case == "resume":
