@@ -24,6 +24,28 @@ pub(super) fn creation_guidance(message: &str) -> Option<(String, &str)> {
     Some((title, raw))
 }
 
+// Preserve every path and partial result. Only omit standalone engine status
+// lines after an acknowledged cancellation, never an arbitrary error suffix.
+fn transfer_cancellation(message: &str) -> &str {
+    match message {
+        "operation cancelled" | "源压缩包：operation cancelled" => "请核对目标位置。",
+        "准备或写入输出文件：operation cancelled" => "已停止写入，请核对目标位置。",
+        _ => {
+            if let Some((receipt, reason)) = message.rsplit_once('\n')
+                && receipt.starts_with("已取消操作。已复制 ")
+                && receipt.ends_with("\n复制项目的源仍保留。")
+                && matches!(
+                    reason,
+                    "operation cancelled" | "准备或写入输出文件：operation cancelled"
+                )
+            {
+                return receipt;
+            }
+            message
+        }
+    }
+}
+
 fn failure_message(reason: String, intent: &Intent) -> String {
     if reason.starts_with("destination exists: ") {
         // Keep the engine's path, counts and any partial-publication warnings.
@@ -265,16 +287,11 @@ pub(super) fn summarize(
             } else {
                 String::new()
             };
-            let simple_cancel = error.cancelled
-                && matches!(intent, Intent::Transfer { .. })
-                && matches!(
-                    error.message.as_str(),
-                    "operation cancelled" | "源压缩包：operation cancelled"
-                );
-            if simple_cancel {
-                message.push_str("请核对目标位置。\n");
+            if error.cancelled && matches!(intent, Intent::Transfer { .. }) {
+                message.push_str(transfer_cancellation(&error.message));
+            } else {
+                message.push_str(&error.message);
             }
-            message.push_str(&error.message);
             if let Some(retained) = error.progress.partial_output {
                 message.push('\n');
                 message.push_str(&crate::ui::messages::partial_output(&retained));
@@ -299,6 +316,25 @@ mod tests {
     };
     use qzip_core::engine::PartialOutput;
     use serde_json::json;
+
+    #[test]
+    fn cancelled_transfers_keep_partial_counts_and_any_extra_diagnostic() {
+        use super::transfer_cancellation;
+        let receipt = "已取消操作。已复制 3 个文件、0 个目录，已移动 0 项。\n复制项目的源仍保留。";
+        let raw = format!("{receipt}\n准备或写入输出文件：operation cancelled");
+        assert_eq!(transfer_cancellation(&raw), receipt);
+        assert_eq!(
+            transfer_cancellation("operation cancelled"),
+            "请核对目标位置。"
+        );
+        for detail in [
+            format!("{raw}\n临时文件清理失败"),
+            format!("{receipt}\n保存失败：operation cancelled"),
+            "已写入 1 个文件，其中 1 个未能确认完整性。\n待核对：operation cancelled".into(),
+        ] {
+            assert_eq!(transfer_cancellation(&detail), detail);
+        }
+    }
 
     #[test]
     fn collision_message_preserves_original_partial_receipt() {
