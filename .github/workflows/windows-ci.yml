@@ -83,7 +83,7 @@ jobs:
           $config = python -c "import sys; sys.path.insert(0,'scripts'); import native_gpui as g; g.prepare(); print(g.CONFIG)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_PROFILE_TEST_DEBUG = '0'
-          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
+          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- preferences::legacy::tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |
