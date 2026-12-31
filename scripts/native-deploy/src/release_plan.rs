@@ -84,6 +84,7 @@ fn pinned_release() {
     );
     assert!(work.is_absolute() && files::directory(&work, false).unwrap());
     let package = Candidate::read(&work);
+    reinstall_with_remnants(&package);
     let new = &package.files;
     let old = legacy().unwrap();
     let empty = Files::new();
@@ -201,4 +202,55 @@ fn pinned_release() {
     check(new);
     writeln!(report, "reinstalled={}", new.len()).unwrap();
     writeln!(report, "preserved_sentinels={}", PERSONAL.len() + 1).unwrap();
+}
+
+fn reinstall_with_remnants(package: &Candidate) {
+    let temp = Scratch::new();
+    let root = temp.target();
+    let mut state = registration::Entries::new();
+    let mut expected = Files::new();
+    retired_python::include_verified(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        &mut expected,
+        &package.files,
+    )
+    .unwrap();
+    assert!(expected.contains_key("runtime/python/libcrypto-3.dll"));
+    assert!(expected.contains_key("runtime/python/libssl-3.dll"));
+    for (name, hash) in &expected {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(name);
+        files::copy(&fixture, &root.join(name), hash).unwrap();
+    }
+    write(&root, "runtime/python/notes.txt", "keep");
+    let error = package
+        .invoke(Mode::Install, &root, &mut state, 2)
+        .unwrap_err();
+    assert!(error.contains("injected test failure"), "{error}");
+    assert!(state.is_empty());
+    assert_eq!(
+        observed(&root, &expected, &package.files).unwrap(),
+        expected
+    );
+    let (code, notice) = package.invoke(Mode::Install, &root, &mut state, 0).unwrap();
+    assert_eq!(code, 0);
+    assert!(notice.contains("qing-zip-legacy-python"));
+    assert_eq!(
+        observed(&root, &expected, &package.files).unwrap(),
+        package.files
+    );
+    let backup = root.join("qing-zip-legacy-python");
+    assert_eq!(
+        observed(&backup, &expected, &Files::new()).unwrap(),
+        expected
+    );
+    assert_eq!(
+        fs::read(root.join("runtime/python/notes.txt")).unwrap(),
+        b"keep"
+    );
+    assert_eq!(
+        package.invoke(Mode::Check, &root, &mut state, 0).unwrap().0,
+        0
+    );
 }

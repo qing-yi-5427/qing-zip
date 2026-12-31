@@ -201,8 +201,8 @@ const RETIRED: &[(&str, &str)] = &[
     ),
 ];
 
-// Called only for a registered 0.18.0 upgrade. Add verified originals to the
-// transaction, never the new receipt. Recheck bytes on move and rollback.
+// Only exact retired modules enter the move plan. Unregistered remnants
+// keep their own backup. Never add them to the installed file receipt.
 pub(super) fn include_verified(root: &Path, old: &mut Files, new: &Files) -> Result<()> {
     for &(name, expected) in RETIRED {
         if old.contains_key(name) || new.contains_key(name) {

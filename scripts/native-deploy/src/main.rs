@@ -159,15 +159,28 @@ fn deploy(
     } else {
         new.clear();
     }
-    if install
+    // An uninstall can remove the registration but leave modules shipped
+    // before 0.18. Never adopt an existing application or a portable copy.
+    let remnants = install
         && exists
-        && old == catalog::legacy()?
-        && files::observed(&root.join(catalog::GUI))?.as_ref() == old.get(catalog::GUI)
+        && before.is_empty()
+        && old.is_empty()
+        && root
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("qing-zip"))
+        && files::observed(&root.join(catalog::GUI))?.is_none()
+        && files::observed(&root.join(catalog::REMOVE))?.is_none();
+    if remnants
+        || (install
+            && exists
+            && old == catalog::legacy()?
+            && files::observed(&root.join(catalog::GUI))?.as_ref() == old.get(catalog::GUI))
     {
         retired_python::include_verified(root, &mut old, &new)?;
     }
     let seen = observed(root, &old, &new)?;
-    let changes = catalog::plan(&old, &new, &seen)?;
+    let mut changes = catalog::plan(&old, &new, &seen)?;
+    changes.retain_orphan_backup = remnants && !changes.take.is_empty();
     preflight(&changes, |name| files::preflight_removal(&root.join(name)))?;
     if mode == Mode::Check {
         // Missing, changed or unreviewed code must never be launched with

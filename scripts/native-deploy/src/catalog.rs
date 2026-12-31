@@ -119,6 +119,7 @@ pub struct Changes {
     pub take: Vec<String>,
     pub put: Vec<String>,
     pub preserved: Vec<String>,
+    pub retain_orphan_backup: bool,
 }
 
 /// Preserve unknown occupants and never silently adopt a portable copy.

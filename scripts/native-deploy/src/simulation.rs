@@ -284,3 +284,94 @@ fn retired_python_upgrade_is_exact_and_reversible() {
     assert!(check_modules(&root, &new, &new).unwrap_err().contains(name));
     assert_eq!(fs::read(root.join(name)).unwrap(), b"user copy");
 }
+
+#[test]
+fn reinstall_after_uninstall_preserves_orphans_and_rolls_back() {
+    let temp = Scratch::new();
+    let root = temp.target();
+    let (source, mut new) = temp.payload(NEW);
+    new.remove(REMOVE);
+    let empty = registration::Entries::new();
+    let run = |fail| {
+        deploy(
+            Mode::Install,
+            root.to_str().unwrap(),
+            &source,
+            NEW,
+            new.clone(),
+            &empty,
+            |entries| {
+                if fail {
+                    return Err("registration failed".into());
+                }
+                let installed = owned(&root, entries, NEW, &new, true);
+                assert!(!installed.contains_key("runtime/python/libcrypto-3.dll"));
+                Ok(())
+            },
+        )
+    };
+    let name = "runtime/python/libcrypto-3.dll";
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    let digest = files::observed(&fixture).unwrap().unwrap();
+    files::copy(&fixture, &root.join(name), &digest).unwrap();
+    write(&root, "runtime/python/notes.txt", "keep");
+    write(&root, "qing-zip-legacy-python/notes.txt", "prior backup");
+    let error = run(true).unwrap_err();
+    assert!(error.contains("registration failed"), "{error}");
+    assert_eq!(
+        files::observed(&root.join(name)).unwrap().as_ref(),
+        Some(&digest)
+    );
+    assert!(!root.join(GUI).exists());
+    assert!(!root.join(PENDING).exists());
+    let (code, notice) = run(false).unwrap();
+    assert_eq!(code, 0);
+    assert!(notice.contains("qing-zip-legacy-python-2"), "{notice}");
+    assert!(!root.join(name).exists());
+    assert_eq!(
+        files::observed(&root.join("qing-zip-legacy-python-2").join(name)).unwrap(),
+        Some(digest)
+    );
+    assert_eq!(
+        fs::read(root.join("runtime/python/notes.txt")).unwrap(),
+        b"keep"
+    );
+    assert_eq!(
+        fs::read(root.join("qing-zip-legacy-python/notes.txt")).unwrap(),
+        b"prior backup"
+    );
+}
+
+#[test]
+fn reinstall_rejects_changed_or_unrecognized_python_before_moving_anything() {
+    for name in ["runtime/python/libcrypto-3.dll", "runtime/python/extra.pyd"] {
+        let temp = Scratch::new();
+        let root = temp.target();
+        let (source, mut new) = temp.payload(NEW);
+        new.remove(REMOVE);
+        let other = "runtime/python/libssl-3.dll";
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(other);
+        let digest = files::observed(&fixture).unwrap().unwrap();
+        files::copy(&fixture, &root.join(other), &digest).unwrap();
+        write(&root, name, "not shipped");
+        let error = deploy(
+            Mode::Install,
+            root.to_str().unwrap(),
+            &source,
+            NEW,
+            new,
+            &registration::Entries::new(),
+            |_| panic!("unexpected registration"),
+        )
+        .unwrap_err();
+        assert!(error.contains(name), "{error}");
+        assert_eq!(fs::read(root.join(name)).unwrap(), b"not shipped");
+        assert_eq!(files::observed(&root.join(other)).unwrap(), Some(digest));
+        assert!(!root.join("qing-zip-legacy-python").exists());
+        assert!(!root.join(PENDING).exists());
+    }
+}
