@@ -20,7 +20,7 @@ mod sorting;
 pub use archive::{ArchiveMembers, Browser, SelectionImpact, TreeRow};
 pub use columns::{columns, display_time, display_timestamp_millis, Column, ColumnSpec};
 pub use index::Summary;
-pub use listing::{shared_compression, Row, Scope};
+pub use listing::{shared_compression, CheckRange, Row, Scope};
 pub use local::{LocalArrival, LocalBrowser, LocalDestination};
 pub use selection::Move;
 pub mod workspace;

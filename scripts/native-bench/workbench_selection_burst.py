@@ -1,6 +1,6 @@
 """Consecutive pointer presses on one verified archive window.
 
-Only synthetic plain ZIPs, with no global input, clipboard, drag or mutations.
+Only synthetic plain ZIPs, with no global input, clipboard, shell drag or mutations.
 Inputs within a group do not wait for a redraw or poll UIA between presses.
 """
 from __future__ import annotations
@@ -182,5 +182,61 @@ def totals(exe, root, out, result):
     result.update(originals=before, no_overlap=True, one_file_after_burst=True)
 
 
+def check_range(exe, root, out, result, icons):
+    sample = zip_file(root, "checks.zip", {name: name.encode() for name in NAMES})
+    before = hashes([sample])
+    with launch(exe, [sample], root/"profile", out, result) as w:
+        only(w, *NAMES)
+        if icons:
+            view(w, "大图标")
+            w.wait_for("缩小图标", Access.BUTTON)
+            only(w, *NAMES)
+
+        def post(name, msg):
+            w.app.check(w.hwnd)
+            x, y = w.ax.point("选择 " + name, CHECK)
+            x, y = round(x*w.input.scale), round(y*w.input.scale)
+            _, _, width, height = win32gui.GetClientRect(w.hwnd)
+            require(0 <= x < width and 0 <= y < height, "Checkbox outside window")
+            flags = 0 if msg == wc.WM_LBUTTONUP else wc.MK_LBUTTON
+            win32gui.PostMessage(w.hwnd, msg, flags, win32api.MAKELONG(x, y))
+            result["actions"].append(["range", name, msg, x, y])
+
+        w.button(B, Access.ENTRY)
+        expect(w, (B,), B)
+        w.shot("01-initial")
+        post(A, wc.WM_LBUTTONDOWN)
+        expect(w, (A, B), A)
+        post(C, wc.WM_MOUSEMOVE)
+        expect(w, NAMES, C)
+        w.shot("02-checked")
+        post(A, wc.WM_MOUSEMOVE)
+        expect(w, (A, B), A)
+        post(A, wc.WM_LBUTTONUP)
+        w.shot("03-shortened")
+        post(B, wc.WM_LBUTTONDOWN)
+        expect(w, (A,), B)
+        post(A, wc.WM_MOUSEMOVE)
+        expect(w, (), A)
+        w.shot("04-unchecked")
+        post(C, wc.WM_MOUSEMOVE)
+        expect(w, (A,), C)
+        w.key(wc.VK_ESCAPE)
+        post(C, wc.WM_LBUTTONUP)
+        expect(w, (A, B), A)
+        w.shot("05-restored")
+        w.absent("隔离测试不向其他应用拖出文件。")
+    require(hashes([sample]) == before, "Checkbox drag changed original data")
+    result.update(originals=before, reversed=True, escaped=True)
+
+
+def check_rows(exe, root, out, result):
+    check_range(exe, root, out, result, False)
+
+
+def check_tiles(exe, root, out, result):
+    check_range(exe, root, out, result, True)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main({case.__name__: case for case in (details, tiles, header, toolbar, totals)}))
+    raise SystemExit(main({case.__name__: case for case in (details, tiles, header, toolbar, totals, check_rows, check_tiles)}))

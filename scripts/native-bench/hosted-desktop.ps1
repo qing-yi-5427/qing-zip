@@ -201,7 +201,7 @@ elseif ($Group -eq 'files') {
   $plan = [ordered]@{
     recovery = 'zip_repair zip_retry selection reject_broken'
     save_as = 'standard conflict replaced nested directory_claim split chain'
-    selection_burst = 'details tiles header toolbar totals'
+    selection_burst = 'details tiles header toolbar totals check_rows check_tiles'
     preview_tabs = 'tabs'
     preview_extract = 'nested custom image mixed'
     preview_password = 'navigation'

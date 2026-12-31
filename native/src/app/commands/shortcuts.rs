@@ -164,6 +164,11 @@ impl Work {
             cx.notify();
             return;
         }
+        if key == "escape" && self.popup.is_none() && self.undo_checks() {
+            consume(w, cx);
+            cx.notify();
+            return;
+        }
         if key == "escape" && self.drag.active() {
             consume(w, cx);
             self.cancel_gesture();

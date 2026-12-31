@@ -8,6 +8,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
 pub(super) enum Gesture {
     #[default]
     Idle,
+    Checking {
+        target: navigation::Target,
+        icons: bool,
+        row: usize,
+        range: qing_model::CheckRange,
+    },
     Pressed {
         target: navigation::Target,
         pos: Point<Pixels>,
@@ -68,6 +74,59 @@ impl Gesture {
 }
 
 impl Work {
+    /// A press on a checkbox claims this gesture exclusively. Never prepare
+    /// an external file drag, even if the pointer leaves the checkbox column.
+    pub(super) fn begin_checks(&mut self, row: usize, shift: bool) {
+        self.drag.reset();
+        let Some(tab) = self.tab_mut().filter(|t| !t.pending) else {
+            return;
+        };
+        if shift {
+            tab.browser_mut().select(row, true, true);
+        } else if let Some(range) = tab.browser_mut().start_check_range(row) {
+            self.drag = Gesture::Checking {
+                target: tab.target(),
+                icons: tab.icons,
+                row,
+                range,
+            };
+        }
+    }
+
+    pub(super) fn extend_checks(&mut self, next: usize, cx: &mut Context<Self>) {
+        if !matches!(self.drag, Gesture::Checking { row, .. } if row != next) {
+            return;
+        }
+        let Gesture::Checking { target, icons, mut range, .. } = std::mem::take(&mut self.drag)
+        else { return };
+        if target.current(self)
+            && let Some(tab) = self.tab_mut().filter(|t| t.icons == icons && !t.pending)
+            && tab.browser_mut().extend_check_range(&mut range, next)
+        {
+            self.drag = Gesture::Checking {
+                target: tab.target(),
+                icons,
+                row: next,
+                range,
+            };
+            cx.notify();
+        }
+    }
+
+    pub(super) fn undo_checks(&mut self) -> bool {
+        if !matches!(self.drag, Gesture::Checking { .. }) {
+            return false;
+        }
+        if let Gesture::Checking { target, range, .. } = std::mem::take(&mut self.drag)
+            && target.current(self)
+            && let Some(tab) = self.tab_mut()
+        {
+            tab.browser_mut().cancel_check_range(range);
+            return true;
+        }
+        false
+    }
+
     pub(super) fn begin_gesture(
         &mut self,
         i: usize,
@@ -116,6 +175,12 @@ impl Work {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Gesture::Checking { target, .. } = self.drag {
+            if e.pressed_button != Some(MouseButton::Left) || !target.current(self) || self.closing {
+                self.drag.reset();
+            }
+            return;
+        }
         let Gesture::Pressed { target, pos, .. } = self.drag else {
             return;
         };

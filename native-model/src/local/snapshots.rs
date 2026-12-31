@@ -158,6 +158,30 @@ fn no_read(_: &mut LocalBrowser) -> Result<bool, String> {
 }
 
 #[test]
+fn checkbox_range_restores_mixed_rows_and_never_crosses_projections() {
+    let mut view = paged(3);
+    append(&mut view, "c.txt").unwrap();
+    view.search("", Scope::Folder);
+    view.select(1, false, false);
+    view.select(2, true, false);
+    let mut range = view.start_check_range(1).unwrap();
+    assert!(view.extend_check_range(&mut range, 2));
+    assert_eq!(view.selection_len(), 0);
+    assert!(view.extend_check_range(&mut range, 0));
+    assert_eq!(view.selected_indices().collect::<Vec<_>>(), [2]);
+    view.cancel_check_range(range);
+    assert_eq!(view.selected_indices().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(view.cursor(), Some(2));
+    let mut range = view.start_check_range(0).unwrap();
+    assert!(view.extend_check_range(&mut range, 2));
+    assert_eq!(view.selection_len(), 3);
+    view.search("a.txt", Scope::Folder);
+    assert!(!view.extend_check_range(&mut range, 0));
+    view.cancel_check_range(range);
+    assert_eq!(view.selection_len(), 1);
+}
+
+#[test]
 fn reveal_batch_is_atomic_across_pages_and_preserves_a_filtered_selection_on_error() {
     let mut view = paged(3);
     let mut bad = receipt("a.txt");

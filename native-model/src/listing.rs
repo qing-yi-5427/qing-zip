@@ -155,6 +155,15 @@ impl Projection {
     }
 }
 
+/// A checkbox drag can only operate on the exact projection it started on.
+/// The initial bitmap is shared until the first toggle, with no path copies.
+pub struct CheckRange {
+    before: Projection,
+    start: usize,
+    last: usize,
+    checked: bool,
+}
+
 /// Lightweight snapshot. The source owns the listing, not mutable UI state.
 #[derive(Clone)]
 pub struct Listing<S> {
@@ -267,6 +276,50 @@ impl<S: Rows> Listing<S> {
         self.current.selection.select(pos, ctrl, shift, |i| {
             ids.get(i).is_some_and(|&id| self.source.selectable(id))
         });
+    }
+
+    pub fn start_check_range(&mut self, index: usize) -> Option<CheckRange> {
+        if !self.id(index).is_some_and(|id| self.source.selectable(id)) {
+            return None;
+        }
+        let before = self.current.clone();
+        self.select(index, true, false);
+        Some(CheckRange {
+            before,
+            start: index,
+            last: index,
+            checked: self.selected(index),
+        })
+    }
+
+    /// Only touch rows between the last and current hits. Shrinking the range
+    /// must restore mixed selections, including when crossing back over start.
+    pub fn extend_check_range(&mut self, range: &mut CheckRange, index: usize) -> bool {
+        if !Arc::ptr_eq(&self.current.ids, &range.before.ids)
+            || !self.id(index).is_some_and(|id| self.source.selectable(id))
+        {
+            return false;
+        }
+        let active = range.start.min(index)..=range.start.max(index);
+        for pos in range.last.min(index)..=range.last.max(index) {
+            if self.source.selectable(self.current.ids[pos]) {
+                let checked = if active.contains(&pos) {
+                    range.checked
+                } else {
+                    range.before.selection.contains(pos)
+                };
+                self.current.selection.set(pos, checked);
+            }
+        }
+        self.current.selection.cursor = Some(index);
+        range.last = index;
+        true
+    }
+
+    pub fn cancel_check_range(&mut self, range: CheckRange) {
+        if Arc::ptr_eq(&self.current.ids, &range.before.ids) {
+            self.current.selection = range.before.selection;
+        }
     }
 
     /// A context click on an already selected row preserves a range.

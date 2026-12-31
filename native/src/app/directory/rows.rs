@@ -107,6 +107,14 @@ impl Work {
                     }
                 }),
             )
+            .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
+                if e.pressed_button == Some(MouseButton::Left)
+                    && matches!(v.drag, dragging::Gesture::Checking { .. })
+                    && hit.current(v)
+                {
+                    v.extend_checks(i, cx);
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |v, e: &MouseDownEvent, w, cx| {
@@ -155,9 +163,7 @@ impl Work {
                     // gesture handler can claim focus from queued opens.
                     v.pending.chosen();
                     v.focus_list(w, cx);
-                    if let Some(t) = v.tab_mut().filter(|t| !t.pending) {
-                        t.browser_mut().select(i, true, e.modifiers.shift);
-                    }
+                    v.begin_checks(i, e.modifiers.shift);
                     cx.notify();
                 }),
             )
