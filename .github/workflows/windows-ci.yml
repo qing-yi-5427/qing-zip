@@ -5,10 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      deep_desktop:
-        description: Run ordinary deep extraction and session checks on the pinned candidate instead of timings
-        type: boolean
-        default: false
+      candidate_checks:
+        description: Suite to run on the pinned candidate artifact
+        type: choice
+        options: [compatibility, deep, desktop]
+        default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
         type: string
@@ -346,7 +347,9 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: inputs.deep_desktop
+        if: inputs.candidate_checks == 'deep' || inputs.candidate_checks == 'desktop'
+        env:
+          GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
@@ -362,6 +365,23 @@ jobs:
             deep_root_limit = 'root_limit volume_family occupied'
             deep_tail = 'tail'
             deep_attention = 'search'
+          }
+          if ($env:GROUP -eq 'desktop') {
+            python scripts/native-bench/stage_release.py --source dist/older --out evidence/baseline
+            if ($LASTEXITCODE) { throw 'Unexpected 0.18.0 reference for settings migration' }
+            $plan = [ordered]@{
+              appearance = 'light dark'
+              profile_failure = 'corrupt future valid'
+              upgrade = 'migration'
+              frame_wake = 'maximize duplicate keyboard'
+              window_restore = 'placement'
+              theme_windows = 'multiwindow'
+              motion = 'system reduced'
+              focus = 'checkbox tabs fields typing confirmation automation scrolling'
+              compact = 'workbench files folder smart here quick'
+              menu_back = 'view_left selection_escape tab_exit view_escape root_left checks toolbar_escape'
+              menu_pointer = 'view_mouse selection_mouse'
+            }
           }
           $failed = @()
           foreach ($suite in $plan.Keys) {
@@ -380,7 +400,7 @@ jobs:
           }
           if ($failed.Count) { throw "Incomplete archive checks $failed" }
       - name: Check both directions with independent tools and verify output bytes
-        if: inputs.deep_desktop == false
+        if: inputs.candidate_checks != 'deep' && inputs.candidate_checks != 'desktop'
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
@@ -392,7 +412,7 @@ jobs:
           python scripts/native-bench/compare_cli.py --release dist/baseline --candidate $exe --pin $pin --out evidence/compatibility/commands
           if ($LASTEXITCODE) { throw 'Incomplete CLI checks' }
       - name: Record paired CLI timing with no cache flush
-        if: inputs.deep_desktop == false
+        if: inputs.candidate_checks != 'deep' && inputs.candidate_checks != 'desktop'
         shell: pwsh
         run: |
           $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
