@@ -91,9 +91,14 @@ def exercise(gui, folder, archive):
     require(digest(archive) == original, "Archive changed before approval")
     gui.snap("04-add")
     gui.click(*gui.access.point("确认复制", Access.BUTTON))
-    until(gui.app, lambda: digest(archive) != original, "Archive was not updated")
-    # Both views must have observed our own ZIP rewrite before another gesture.
-    gui.access.find("左侧 新增.txt 8 B", Access.ENTRY)
+    # ReplaceFileW can briefly vacate the target path. Wait for the refreshed
+    # member before opening the new ZIP, then require the exact contents.
+    gui.access.find("左侧 新增.txt 8 B", Access.ENTRY, timeout=12)
+    require(digest(archive) != original, "Archive was not updated")
+    with zipfile.ZipFile(archive) as updated:
+        require(len(updated.infolist()) == 3 and {n: updated.read(n) for n in updated.namelist()}
+                == {"其他.txt": b"keep", "索引.txt": b"index", "新增.txt": b"add this"},
+                "Refreshed archive does not contain the approved bytes")
     gui.access.find(f"右侧 {archive.name} {archive.stat().st_size} B", Access.ENTRY, timeout=12)
     gui.info["parent_refresh"] = True
     gui.snap("05-done")
