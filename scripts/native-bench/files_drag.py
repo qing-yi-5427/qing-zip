@@ -79,6 +79,19 @@ def exercise(gui, folder, archive):
           "ZIP to folder did not publish exact bytes")
     require(digest(archive) == original and not (folder / "其他.txt").exists(), "Wrong selection")
     gui.snap("03-extracted")
+    # Review only. Never confirm the move or exercise transactional cleanup.
+    prior = inventory(folder)
+    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    gui.key(wc.VK_F6)
+    gui.access.find("移动到压缩包")
+    gui.access.find("项目  新增.txt")
+    gui.access.find("移动会移除已成功迁移的来源项目，请确认目标位置。")
+    gui.access.find("确认移动", Access.BUTTON)
+    gui.snap("03-move-review")
+    gui.key(wc.VK_ESCAPE)
+    gui.access.find("停止并提示", Access.BUTTON)
+    require(inventory(folder) == prior, "Cancelling move changed a file or its identity")
+    gui.info["move_review_cancelled"] = True
     # A transfer we performed must refresh the archive's parent even
     # without the two-second external-change watcher.
     gui.click(*gui.access.point("右侧 更多操作", Access.BUTTON))
