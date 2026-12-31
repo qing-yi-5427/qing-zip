@@ -16,6 +16,10 @@ if ($Group -eq 'localcopy') {
   if ($LASTEXITCODE) { throw 'Local copy and location verification failed' }
   python scripts/native-bench/files_local.py --candidate $exe --changed --out evidence/compatibility/changed-source
   if ($LASTEXITCODE) { throw 'A changed source was not safely rejected' }
+  python scripts/native-bench/files_local.py --candidate $exe --archive-changed --out evidence/compatibility/changed-import
+  if ($LASTEXITCODE) { throw 'A changed archive input was not safely rejected' }
+  python scripts/native-bench/files_drag.py --candidate $exe --out evidence/compatibility/roundtrip
+  if ($LASTEXITCODE) { throw 'Local and archive roundtrip not complete' }
   return
 }
 if ($Group -eq 'threads') {

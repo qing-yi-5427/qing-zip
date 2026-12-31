@@ -16,7 +16,7 @@ from inputs import WindowInput
 from native_access import Access
 
 
-def exercise(gui, changed):
+def exercise(gui, changed, archive):
     def button(label):
         gui.click(*gui.access.point(label, Access.BUTTON))
 
@@ -33,12 +33,18 @@ def exercise(gui, changed):
                     for i in items) and any(i.name == "右侧，2 项，已选 1 项" for i in items))
 
     gui.access.find("停止并提示", Access.BUTTON)
-    button("左侧 回到本地文件夹  Alt+↑")
-    gui.access.find("左侧 report.txt 6 B", Access.ENTRY)
-    enter_folder()
-    gui.snap("01-source")
-    drag(gui, "左侧", "report.txt")
-    gui.access.find("复制文件")
+    if archive:
+        gui.access.find("右侧 report.txt 6 B", Access.ENTRY)
+        gui.snap("01-source")
+        drag(gui, "右侧", "report.txt")
+        gui.access.find("添加到压缩包")
+    else:
+        button("左侧 回到本地文件夹  Alt+↑")
+        gui.access.find("左侧 report.txt 6 B", Access.ENTRY)
+        enter_folder()
+        gui.snap("01-source")
+        drag(gui, "左侧", "report.txt")
+        gui.access.find("复制文件")
     if changed:
         # Write in place during confirmation and restore the original size
         # and last-write timestamp. Never replace or move a destination.
@@ -48,15 +54,19 @@ def exercise(gui, changed):
         after = changed.stat()
         require((before.st_ino, before.st_size, before.st_mtime_ns) ==
                 (after.st_ino, after.st_size, after.st_mtime_ns), "Invalid edit fixture")
+        prior = archive.read_bytes() if archive else None
         button("确认复制")
-        output = changed.parent / "接收" / changed.name
+        def published():
+            if archive:
+                return archive.read_bytes() != prior
+            return (changed.parent / "接收" / changed.name).exists()
         def terminal():
-            return output.exists() or any("来源" in i.name and "变化" in i.name
+            return published() or any("来源" in i.name and "变化" in i.name
                                           for i in gui.access.snapshot())
         until(gui.app, terminal, "No stale-source decision", timeout=12)
-        gui.info["edited_source_copied"] = output.exists()
+        gui.info["edited_source_copied"] = published()
         gui.snap("02-decision")
-        require(not output.exists(), "Copied content edited after opening the confirmation")
+        require(not published(), "Copied content edited after opening the confirmation")
         return
     button("确认复制")
     gui.access.find("已复制 1 个文件。  report.txt", timeout=15)
@@ -83,7 +93,7 @@ def exercise(gui, changed):
     gui.info.update(filter_cleared=True, other_folder_excluded=True, reentry_located=True)
 
 
-def run(exe, out, info, changed):
+def run(exe, out, info, changed, into_archive):
     with temporary_data() as root:
         folder = root / "local"
         dst = folder / "接收"
@@ -100,7 +110,7 @@ def run(exe, out, info, changed):
             hwnd = app.hwnd(15, lambda h: h != main and win32gui.GetWindowText(h) == TITLE)
             gui = Driver(app, hwnd, out, info)
             try:
-                exercise(gui, folder / "report.txt" if changed else None)
+                exercise(gui, folder / "report.txt" if changed else None, path if into_archive else None)
             except Exception:
                 gui.snap("failure")
                 print([item.name for item in gui.access.snapshot()][:48])
@@ -127,6 +137,7 @@ if __name__ == "__main__":
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--changed", action="store_true")
+    parser.add_argument("--archive-changed", action="store_true")
     args = parser.parse_args()
     exe = args.candidate.resolve(strict=True)
     require(exe.name == "qing-zip.exe" and b"QING_ZIP_ISOLATED" in exe.read_bytes(),
@@ -134,7 +145,7 @@ if __name__ == "__main__":
     args.out.mkdir(parents=True, exist_ok=False)
     report = dict(complete=False, binding=debug_binding(exe), captures={})
     try:
-        run(exe, args.out, report, args.changed)
+        run(exe, args.out, report, args.changed or args.archive_changed, args.archive_changed)
         report["complete"] = True
     finally:
         (args.out/"receipt.json").write_text(json.dumps(report, indent=2), encoding="utf8")
