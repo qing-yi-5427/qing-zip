@@ -167,7 +167,10 @@ elseif ($Group -eq 'startup') {
   }
 }
 elseif ($Group -eq 'types') {
-  $plan = [ordered]@{ type_selection = 'volumes tar plain' }
+  $plan = [ordered]@{
+    type_selection = 'volumes tar plain'
+    range_scroll = 'scroll_range'
+  }
 }
 elseif ($Group -eq 'repeated') {
   $plan = [ordered]@{ repeated_tabs = 'small large' }
