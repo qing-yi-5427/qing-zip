@@ -7,7 +7,7 @@ import win32con as wc
 
 from creation_controls import read_prefs
 from host import digest
-from workbench import Access, TEXT, launch, main, require, same_archive
+from workbench import Access, TEXT, launch, main, require, same_archive, until
 from workbench_add import begin, source
 
 STAMP = (2022, 7, 11, 12, 0, 0)
@@ -108,6 +108,7 @@ def scoped(exe, root, out, result):
     path.write_bytes(b"edited under B only")
     expected = old | {"B/draft.txt": path.read_bytes()}
     before = digest(sample)
+    original_id = sample.stat().st_ino
     with launch(exe, [sample], profile, out, result) as w:
         w.button("B/", Access.ENTRY)
         w.key(wc.VK_RETURN)
@@ -123,8 +124,11 @@ def scoped(exe, root, out, result):
         w.button("添加", Access.BUTTON)
         source(w, path)
         w.button("添加并替换", Access.BUTTON)
-        # The old directory also contains B/draft.txt. Editing is available
-        # again only after the app has reopened the committed archive.
+        # Both the old and new listings contain this name. Observe atomic
+        # publication through file identity, without opening the old ZIP.
+        until(lambda: sample.stat().st_ino != original_id,
+              "The replacement ZIP did not appear")
+        result["zip_replaced"] = True
         w.wait_for("添加", Access.BUTTON)
         w.wait_for("B/draft.txt", Access.ENTRY)
         same_archive(sample, expected)
