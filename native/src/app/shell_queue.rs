@@ -69,6 +69,7 @@ enum Update {
     Skip,
     Continue,
     PreserveWaiting,
+    Preserve(usize),
     Remove(usize),
     Clear,
 }
@@ -290,6 +291,15 @@ impl Queue {
             return true;
         }
         match (self.phase, command.update) {
+            (_, Update::Preserve(index)) if self.can_preserve(wanted) => {
+                let Some(item) = self.waiting.get_mut(index) else {
+                    return false;
+                };
+                if !item.quick || item.keep_initial {
+                    return false;
+                }
+                item.preserve_original();
+            }
             (_, Update::PreserveWaiting) if self.can_preserve(wanted) => {
                 for item in &mut self.waiting {
                     if item.quick {

@@ -355,3 +355,42 @@ fn keep_waiting_is_one_way_and_bound_to_the_visible_queue() {
     }
     assert_eq!(queue.next(), Some(quick("fifth")));
 }
+
+#[test]
+fn preserving_one_waiting_archive_never_changes_another_or_follows_a_shifted_row() {
+    let quick = |name| ShellExtraction {
+        quick: true,
+        keep_initial: false,
+        ..request(name)
+    };
+    let mut queue = running();
+    queue.enqueue([quick("third"), quick("fourth")]);
+    assert_eq!(
+        queue
+            .waiting_actions(7)
+            .filter(|row| row.2.is_some())
+            .count(),
+        2
+    );
+    assert_eq!(queue.waiting_actions(8).count(), 0);
+    let stale = queue.command(7, Update::Preserve(1));
+    assert!(!queue.apply(queue.command(7, Update::Preserve(0))));
+    assert!(!queue.apply(queue.command(6, Update::Preserve(1))));
+    assert!(!queue.apply(queue.command(7, Update::Preserve(3))));
+    assert!(queue.apply(queue.command(7, Update::Remove(0))));
+    assert!(!queue.apply(stale));
+    assert!(queue.apply(queue.command(7, Update::Preserve(0))));
+    assert!(!queue.apply(queue.command(7, Update::Preserve(0))));
+    assert_eq!(
+        queue
+            .waiting_actions(7)
+            .filter(|row| row.2.is_some())
+            .count(),
+        1
+    );
+    queue.finished(7, Outcome::Complete);
+    let protected = queue.next().unwrap();
+    assert_eq!(protected.path, "third");
+    assert!(protected.keep_initial);
+    assert_eq!(queue.next(), Some(quick("fourth")));
+}

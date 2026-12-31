@@ -7,7 +7,10 @@ use gpui::{prelude::*, *};
 use qing_zip::ui::{Kind, row, space, sub};
 
 impl Queue {
-    pub(in crate::app) fn waiting_actions(&self, id: u64) -> impl Iterator<Item = (&str, Action)> {
+    pub(in crate::app) fn waiting_actions(
+        &self,
+        id: u64,
+    ) -> impl Iterator<Item = (&str, Action, Option<Action>)> {
         let current =
             matches!(self.phase, Phase::Running { job, .. } | Phase::Held { job, .. } if job == id);
         self.waiting
@@ -18,6 +21,8 @@ impl Queue {
                 (
                     request.path.as_str(),
                     Action::Shell(self.command(id, Update::Remove(index))),
+                    (self.approved_defaults.is_none() && request.quick && !request.keep_initial)
+                        .then(|| Action::Shell(self.command(id, Update::Preserve(index)))),
                 )
             })
     }
@@ -75,7 +80,10 @@ impl Work {
             return;
         }
         if !self.shell_queue.apply(command) {
-            if command.update == Update::PreserveWaiting {
+            if matches!(
+                command.update,
+                Update::PreserveWaiting | Update::Preserve(_)
+            ) {
                 self.announce("队列已变化，请重新核对等待项。", cx);
             } else if matches!(command.update, Update::Remove(_) | Update::Clear) {
                 self.announce("队列已更新，未移出任何等待项。", cx);
@@ -84,6 +92,8 @@ impl Work {
         }
         if command.update == Update::PreserveWaiting {
             self.announce("已为这些等待项保留原包，当前任务不变。", cx);
+        } else if matches!(command.update, Update::Preserve(_)) {
+            self.announce("该等待项将保留原包，其他任务不变。", cx);
         }
         w.focus(&self.root);
         if self.shell_queue.phase == Phase::Ready {

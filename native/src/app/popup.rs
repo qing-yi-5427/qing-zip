@@ -339,17 +339,34 @@ impl Work {
                 );
             }
             Menu::Waiting(id) => {
-                if let Some(action) = self.shell_queue.preserve_action(id) {
-                    items.push(item(action, "archive", "等待项全部保留原包", ""));
-                }
-                for (index, (source, action)) in self.shell_queue.waiting_actions(id).enumerate() {
+                let mut removals = Vec::new();
+                for (index, (source, action, keep)) in
+                    self.shell_queue.waiting_actions(id).enumerate()
+                {
                     let path = std::path::Path::new(source);
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let mut entry =
                         item(action, "close", format!("移出 {} · {name}", index + 1), "");
                     entry.source = Some(source.into());
-                    items.push(entry);
+                    removals.push(entry);
+                    if let Some(keep) = keep {
+                        let title = format!("保留原包 {} · {name}", index + 1);
+                        let mut option = item(keep, "archive", title, "");
+                        option.source = Some(source.into());
+                        items.push(option);
+                    }
                 }
+                // Keep per-file choices separate from removing requests. For
+                // one eligible item, the named choice is enough.
+                if items.len() > 1
+                    && let Some(action) = self.shell_queue.preserve_action(id)
+                {
+                    items.insert(0, item(action, "archive", "等待项全部保留原包", ""));
+                }
+                if let Some(first) = removals.first_mut() {
+                    first.divider = !items.is_empty();
+                }
+                items.extend(removals);
                 if self.shell_queue.len() > 1 {
                     items.push(
                         item(self.shell_queue.clear_action(id), "", "清空等待项", "").group(),
