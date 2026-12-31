@@ -39,6 +39,7 @@ pub mod archive_export;
 #[cfg(windows)]
 pub mod archive_export_local;
 pub(crate) mod compression_parameters;
+mod zip_threads;
 mod bounded_archive_stage;
 pub mod benchmark;
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -5893,6 +5894,7 @@ pub fn test_with_control(path: &str, opts: &EngineOptions, ctl: &JobControl) -> 
 // encoder runs. They do not provide a snapshot across validation/encoding.
 #[cfg(windows)]
 struct SourceValidationGuards {
+    zip_hint: Option<zip_threads::Batch>,
     held: std::collections::HashMap<PathBuf, File>,
     limit: usize,
 }
@@ -5902,6 +5904,7 @@ impl SourceValidationGuards {
         Self {
             held: std::collections::HashMap::new(),
             limit: 4096,
+            zip_hint: None,
         }
     }
     fn pin_directory(&mut self, path: &Path) -> Result<bool, String> {
@@ -5938,6 +5941,7 @@ impl SourceValidationGuards {
         // Unusual namespaces and every unpinnable branch retain the complete
         // original ancestor walk; never treat an unsuccessful pin as a cache hit.
         if attribute_query_path(path).is_none() {
+            self.zip_hint = None;
             return validate_tree(path);
         }
         for parent in path
@@ -5948,6 +5952,7 @@ impl SourceValidationGuards {
             .rev()
         {
             if !self.pin_directory(parent)? {
+                self.zip_hint = None;
                 return validate_tree(path);
             }
         }
@@ -6001,6 +6006,7 @@ impl SourceValidationGuards {
             None => {
                 // Unsupported namespace/query failure keeps the original walk.
                 fs::symlink_metadata(path).map_err(|e|e.to_string())?;
+                self.zip_hint = None;
                 return validate_tree(path);
             }
         };
@@ -6011,6 +6017,7 @@ impl SourceValidationGuards {
             // Recheck the opened directory itself after the path metadata read:
             // an intervening replacement must not turn into a trusted reparse.
             if !self.pin_directory(path)? {
+                self.zip_hint = None;
                 return validate_tree(path);
             }
             for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
@@ -6018,6 +6025,9 @@ impl SourceValidationGuards {
                 if entry.file_type().map_err(|e|e.to_string())?.is_dir() {
                     self.collect_checked(&entry.path(), leaves)?;
                 } else {
+                    // Windows supplies metadata with the directory entry. This
+                    // optional hint never replaces the fresh validation below.
+                    zip_threads::observe(&mut self.zip_hint, || entry.metadata());
                     leaves.push(entry.path());
                     // Bound retained paths even for very large source trees.
                     if leaves.len() == 4096 {
@@ -6026,6 +6036,8 @@ impl SourceValidationGuards {
                     }
                 }
             }
+        } else {
+            zip_threads::Batch::direct(&mut self.zip_hint, path);
         }
         Ok(())
     }
@@ -6062,17 +6074,29 @@ fn projected_roots(inputs: &[String], aliases: &[String]) -> Result<Vec<PathBuf>
 }
 
 fn input_paths(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
+    preflight_paths(inputs, None).map(|(paths, _)| paths)
+}
+
+fn preflight_paths(inputs: &[String], hint: Option<zip_threads::Batch>) -> Result<(Vec<PathBuf>, bool), String> {
     let _timer = PhaseTimer::new("input-preflight");
     let paths = checked_input_roots(inputs)?;
     #[cfg(windows)]
     let mut source_guards = SourceValidationGuards::new();
+    #[cfg(windows)]
+    { source_guards.zip_hint = hint; }
+    #[cfg(not(windows))]
+    let _ = hint;
     for path in &paths {
         #[cfg(windows)]
         source_guards.validate(path)?;
         #[cfg(not(windows))]
         validate_tree(path)?;
     }
-    Ok(paths)
+    #[cfg(windows)]
+    let serial = source_guards.zip_hint.is_some_and(|batch| batch.serial());
+    #[cfg(not(windows))]
+    let serial = false;
+    Ok((paths, serial))
 }
 fn validate_tree(path: &Path) -> Result<(), String> {
     no_links(path)?;
@@ -6341,7 +6365,11 @@ pub fn create(
         return Ok(vec![absolute(out)?.display().to_string()]);
     }
     let snapshot = opts.store_atime == Some(true) || opts.preserve_input_atime || projected;
-    let paths = if snapshot {projected_roots(inputs, &opts.input_aliases)?} else {input_paths(inputs)?};
+    let (paths, serial) = if snapshot {
+        (projected_roots(inputs, &opts.input_aliases)?, false)
+    } else {
+        preflight_paths(inputs, zip_threads::Batch::candidate(format, opts, inputs.len()))?
+    };
     let out = absolute(out)?;
     no_links(&out)?;
     if out.exists() {
@@ -6382,6 +6410,7 @@ pub fn create(
     }
     let mut a = base("a", opts)?;
     compression(&mut a, format, opts)?;
+    if serial { a.push("-mmt=1".into()); }
     a.push("--".into());
     a.push(staged.display().to_string());
     a.extend(paths.iter().map(|p| p.display().to_string()));
