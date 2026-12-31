@@ -199,7 +199,10 @@ def interrupt_export(gui, folder, path, data):
     pending = [s.removeprefix("待核对：") for s in lines if s.startswith("待核对：")]
     require(len(pending) == int("未能确认完整性" in summary), "Missing or extra verification detail")
     for target in pending:
-        require(Path(target) in {folder/name for name in written}, "Wrong verification target")
+        # The engine may report the extended form of the absolute Windows path.
+        item = Path(target)
+        require(item.is_absolute() and item.name in written and item.samefile(folder/item.name),
+                f"Wrong verification target: {target!r}")
     gui.info.update(original=before, files=len(written), pending=pending, summary=summary)
     return written
 
