@@ -1,6 +1,9 @@
 //! Bounded archive previews. Text is returned as data, never rendered/executed here.
 //! Original images are decoded for validation and exported with their original bytes.
 mod thumbnail;
+mod reviewed;
+mod cache;
+pub use reviewed::{ImageBatch, Reviewed, retire};
 use obz_core::{
     engine::EngineOptions,
     operations,
@@ -33,6 +36,8 @@ use windows::{
 
 const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
 const IMAGE_LIMIT: u64 = 32 * 1024 * 1024;
+const PIXEL_MEMORY_LIMIT: u64 = 192 * 1024 * 1024;
+const MAX_IMAGE_SIDE: u32 = 40_000;
 const CACHE_LIMIT: usize = 64 * 1024 * 1024;
 const MINIMIZED_CACHE_LIMIT: usize = 4 * 1024 * 1024;
 const THUMBNAIL_SOURCE_CACHE_LIMIT: usize = 1024 * 1024;
@@ -44,7 +49,7 @@ static WINDOW_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static PASSWORD_HASH: OnceLock<RandomState> = OnceLock::new();
 static VOLATILE: AtomicU64 = AtomicU64::new(1);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
-static ACTIVE: Mutex<Option<obz_core::engine::JobControl>> = Mutex::new(None);
+static ACTIVE: Mutex<Option<(u64, obz_core::engine::JobControl)>> = Mutex::new(None);
 static EXPORTS: Mutex<ExportState> = Mutex::new(ExportState {
     bytes: 0, last_scan: None, recent: VecDeque::new(),
 });
@@ -69,6 +74,7 @@ struct Identity {
     volatile: u64,
 }
 struct ArchiveCache {
+    epoch: u64,
     identity: Identity,
     raw: VecDeque<(String, Vec<u8>)>,
     raw_bytes: usize,
@@ -83,10 +89,10 @@ impl ArchiveCache {
     }
 }
 
-pub(crate) fn set_window_minimized(minimized: bool) {
+pub fn set_window_minimized(minimized: bool) {
     let was_minimized = WINDOW_MINIMIZED.swap(minimized, Ordering::Relaxed);
     if minimized && !was_minimized {
-        tauri::async_runtime::spawn_blocking(|| {
+        let _ = std::thread::Builder::new().name("preview-trim".into()).spawn(|| {
             let Ok(mut guard) = CACHE.lock() else { return };
             let Some(cache) = guard.as_mut() else { return };
             if WINDOW_MINIMIZED.load(Ordering::Relaxed) {
@@ -173,7 +179,7 @@ fn safe_name(name: &str) -> Result<PathBuf, String> {
         .join("/");
     obz_core::extract::relative_path(&normalized)
 }
-fn text_name(name: &str) -> bool {
+pub fn text_name(name: &str) -> bool {
     let leaf = name
         .rsplit(['/', '\\'])
         .next()
@@ -249,12 +255,20 @@ fn text_name(name: &str) -> bool {
     ]
     .contains(&ext)
 }
-fn image_format(name: &str) -> Result<image::ImageFormat, String> {
+fn image_kind(name: &str) -> Option<image::ImageFormat> {
     use image::ImageFormat::*;
-    match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
-        "png"=>Ok(Png),"jpg"|"jpeg"=>Ok(Jpeg),"gif"=>Ok(Gif),"webp"=>Ok(WebP),"bmp"=>Ok(Bmp),"tif"|"tiff"=>Ok(Tiff),"ico"=>Ok(Ico),"avif"=>Ok(Avif),
-        _=>Err("缩略图和外部原图支持 PNG、JPEG、GIF、WebP、BMP、TIFF、ICO；其他格式可尝试工具箱图片预览".into())
-    }
+    let (_, extension) = name.rsplit_once('.')?;
+    [
+        ("png", Png), ("jpg", Jpeg), ("jpeg", Jpeg), ("gif", Gif),
+        ("webp", WebP), ("bmp", Bmp), ("tif", Tiff), ("tiff", Tiff),
+        ("ico", Ico), ("avif", Avif),
+    ].into_iter().find(|(ext, _)| extension.eq_ignore_ascii_case(ext)).map(|(_, kind)| kind)
+}
+pub fn image_name(name: &str) -> bool {
+    image_kind(name).is_some()
+}
+fn image_format(name: &str) -> Result<image::ImageFormat, String> {
+    image_kind(name).ok_or_else(|| "支持 PNG、JPEG、GIF、WebP、BMP、TIFF、ICO 和 AVIF 图片。".into())
 }
 type MemberReader<'a> = dyn FnMut(&str, u64, bool) -> Result<(Vec<u8>, bool), String> + 'a;
 
@@ -264,30 +278,25 @@ fn with_member_reader<T>(
     read: impl FnOnce(&mut MemberReader<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
     let policy = obz_core::machine_policy::scope();
-    let check = || {
-        if EPOCH.load(Ordering::SeqCst) == epoch { Ok(()) } else { Err("预览已取消".to_owned()) }
-    };
+    let control = options.control.clone().unwrap_or_default();
+    let check = || cache::current(epoch, &EPOCH, &control.cancelled);
     check()?;
     let (_source, identity) = source(path, options)?;
     let mut guard = CACHE.lock().map_err(|_| "预览缓存不可用")?;
     check()?;
-    let control = obz_core::engine::JobControl::new();
-    *ACTIVE.lock().map_err(|_| "预览不可用")? = Some(control.clone());
+    *ACTIVE.lock().map_err(|_| "预览不可用")? = Some((epoch, control.clone()));
     check()?;
-    let options = &EngineOptions { control: Some(control), ..options.clone() };
-    if guard.as_ref().is_none_or(|cache| cache.identity != identity) {
-        *guard = Some(ArchiveCache { identity, raw: VecDeque::new(), raw_bytes: 0 });
-    }
-    let cache = guard.as_mut().unwrap();
+    let options = &EngineOptions { control: Some(control.clone()), ..options.clone() };
+    let request = cache::Request::begin(&mut guard, epoch, identity, names);
+    let all_cached = request.all_cached();
+    let cache = &mut *request.cache;
     // Cache hits still prove the live revision before using plaintext.
-    if names.iter().all(|name| cache.raw.iter().any(|(key, _)| key == name)) {
+    if all_cached {
         let result = read(&mut |name, limit, prefix| {
             check()?;
             cached_bytes(cache, name, limit, prefix).ok_or("此文件超过预览限制，请解压后查看".into())
         })?;
-        check()?;
-        policy.validate_output()?;
-        return Ok(result);
+        return request.finish(result, check, || policy.validate_output());
     }
     let mut callback = Some(read);
     let result = match obz_core::engine::with_preview_batch(path, names, options, |reader| {
@@ -333,9 +342,7 @@ fn with_member_reader<T>(
             })?
         }
     };
-    check()?;
-    policy.validate_output()?;
-    Ok(result)
+    request.finish(result, check, || policy.validate_output())
 }
 
 fn cached_bytes(cache: &mut ArchiveCache, name: &str, limit: u64, prefix: bool) -> Option<(Vec<u8>, bool)> {
@@ -348,11 +355,7 @@ fn cached_bytes(cache: &mut ArchiveCache, name: &str, limit: u64, prefix: bool) 
 }
 
 fn cache_bytes(cache: &mut ArchiveCache, name: &str, bytes: &[u8], retained_member_limit: usize) {
-    let limit = if WINDOW_MINIMIZED.load(Ordering::Relaxed) { MINIMIZED_CACHE_LIMIT } else { CACHE_LIMIT };
-    if cache.identity.volatile != 0 || bytes.len() > retained_member_limit.min(limit) { return; }
-    cache.trim(limit - bytes.len(), CACHE_ENTRIES - 1);
-    cache.raw_bytes += bytes.len();
-    cache.raw.push_back((name.into(), bytes.to_vec()));
+    cache.store(name, bytes, retained_member_limit, WINDOW_MINIMIZED.load(Ordering::Relaxed));
 }
 
 fn bytes_for(
@@ -422,26 +425,35 @@ fn decoded_image(name: &str, bytes: &[u8]) -> Result<image::DynamicImage, String
     }
     decoded_portable_image(bytes, actual)
 }
+fn check_image_budget(width: u32, height: u32, bytes: u64) -> Result<(), String> {
+    if width == 0
+        || height == 0
+        || width > MAX_IMAGE_SIDE
+        || height > MAX_IMAGE_SIDE
+        || u64::from(width) * u64::from(height) > 40_000_000
+    {
+        return Err("图像尺寸超过 4000 万像素预览限制".into());
+    }
+    if bytes > PIXEL_MEMORY_LIMIT {
+        return Err("图像解码像素超过 192 MiB 预览限制".into());
+    }
+    Ok(())
+}
+
 fn decoded_portable_image(
     bytes: &[u8],
     actual: image::ImageFormat,
 ) -> Result<image::DynamicImage, String> {
     use image::ImageDecoder;
-    const PIXEL_MEMORY_LIMIT: u64 = 192 * 1024 * 1024;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(PIXEL_MEMORY_LIMIT);
-    limits.max_image_width = Some(40_000);
-    limits.max_image_height = Some(40_000);
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
     let mut reader = image::ImageReader::with_format(Cursor::new(bytes), actual);
     reader.limits(limits);
     let decoder = reader.into_decoder().map_err(|e| format!("图像无法安全解码：{e}"))?;
     let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 40_000_000 {
-        return Err("图像尺寸超过 4000 万像素预览限制".into());
-    }
-    if decoder.total_bytes() > PIXEL_MEMORY_LIMIT {
-        return Err("图像解码像素超过 192 MiB 预览限制".into());
-    }
+    check_image_budget(width, height, decoder.total_bytes())?;
     image::DynamicImage::from_decoder(decoder).map_err(|e| format!("图像无法安全解码：{e}"))
 
 }
@@ -469,21 +481,15 @@ fn decoded_wic(bytes: &[u8], label: &str) -> Result<image::DynamicImage, String>
         let decoder = factory
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
             .map_err(|_| {
-                format!("系统缺少可用的 {label} 解码器或图像损坏；可使用工具箱内嵌预览")
+                format!("系统缺少可用的 {label} 解码器或图像损坏。可解压后在支持这种格式的程序中查看。")
             })?;
         let frame = decoder.GetFrame(0).map_err(|e| e.to_string())?;
         let (mut width, mut height) = (0, 0);
         frame
             .GetSize(&mut width, &mut height)
             .map_err(|e| e.to_string())?;
-        if width == 0
-            || height == 0
-            || width > 40_000
-            || height > 40_000
-            || u64::from(width) * u64::from(height) > 40_000_000
-        {
-            return Err("图像尺寸超过 4000 万像素预览限制".into());
-        }
+        let rgba_bytes = (u64::from(width) * u64::from(height)).saturating_mul(4);
+        check_image_budget(width, height, rgba_bytes)?;
         let converter = factory.CreateFormatConverter().map_err(|e| e.to_string())?;
         converter
             .Initialize(
@@ -495,7 +501,7 @@ fn decoded_wic(bytes: &[u8], label: &str) -> Result<image::DynamicImage, String>
                 WICBitmapPaletteTypeCustom,
             )
             .map_err(|e| e.to_string())?;
-        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        let mut pixels = vec![0u8; rgba_bytes as usize];
         converter
             .CopyPixels(std::ptr::null(), width * 4, &mut pixels)
             .map_err(|e| format!("{label} 图像无法完整解码：{e}"))?;
@@ -506,20 +512,20 @@ fn decoded_wic(bytes: &[u8], label: &str) -> Result<image::DynamicImage, String>
 }
 #[derive(Serialize)]
 pub struct Preview {
-    format_policy: String,
-    kind: String,
-    name: String,
+    pub format_policy: String,
+    pub kind: String,
+    pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<String>,
+    pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    encoding: Option<String>,
-    truncated: bool,
+    pub encoding: Option<String>,
+    pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    data_url: Option<String>,
+    pub png: Option<Vec<u8>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    width: Option<u32>,
+    pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    height: Option<u32>,
+    pub height: Option<u32>,
 }
 fn preview_inner(
     path: &str, name: &str, options: &EngineOptions, kind: &str,
@@ -533,8 +539,10 @@ fn preview_inner(
         _ => return Err("不支持的预览方式".into()),
     };
     let retain = if kind == "thumbnail" { THUMBNAIL_SOURCE_CACHE_LIMIT } else { CACHE_LIMIT };
-    let (bytes, truncated) = with_member_reader(path, options, epoch, &[name], retain, |reader| reader(name, limit, kind == "text"))?;
-    render_preview(name, kind, text_encoding, bytes, truncated)
+    with_member_reader(path, options, epoch, &[name], retain, |reader| {
+        let (bytes, truncated) = reader(name, limit, kind == "text")?;
+        render_preview(name, kind, text_encoding, bytes, truncated)
+    })
 }
 fn render_preview(
     name: &str,
@@ -551,7 +559,7 @@ fn render_preview(
         text: None,
         encoding: None,
         truncated,
-        data_url: None,
+        png: None,
         width: None,
         height: None,
     };
@@ -565,47 +573,22 @@ fn render_preview(
             let image = decoded_image(name, &bytes)?;
             result.width = Some(image.width());
             result.height = Some(image.height());
-            use base64::{engine::general_purpose::STANDARD, Engine as _};
             let mut png = Cursor::new(Vec::new());
             thumbnail::make(&image)
                 .write_to(&mut png, image::ImageFormat::Png)
                 .map_err(|e| e.to_string())?;
-            let data = png.into_inner();
-            const PREFIX: &str = "data:image/png;base64,";
-            let mut url = String::with_capacity(PREFIX.len() + data.len().div_ceil(3) * 4);
-            url.push_str(PREFIX);
-            STANDARD.encode_string(data, &mut url);
-            result.data_url = Some(url);
+            result.png = Some(png.into_inner());
         }
         _ => return Err("不支持的预览方式".into()),
     }
     policy.validate_output()?;
     Ok(result)
 }
-#[tauri::command]
 pub fn preview_policy_token() -> String {
     obz_core::machine_policy::scope().cache_token().to_owned()
 }
 
-// Only a user-initiated read may try saved passwords. Background icon
-// generation must not iterate the book for each visible thumbnail.
-fn read_preview<T>(
-    options: EngineOptions, use_book: bool, epoch: u64,
-    read: impl Fn(&EngineOptions) -> Result<T, String>,
-) -> Result<T, String> {
-    if !use_book || options.password.is_some() { return read(&options); }
-    let request = obz_core::operations::Request {
-        operation: "preview".into(), options, ..Default::default()
-    };
-    crate::password_book::try_saved(request, &obz_core::engine::JobControl::new(),
-        crate::password_book::saved, |request| {
-            if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
-            read(&request.options)
-        }).map(|(result, _)| result)
-}
-
-#[tauri::command]
-pub async fn preview_entry(
+pub fn preview_entry(
     path: String,
     name: String,
     password: Option<String>,
@@ -615,13 +598,9 @@ pub async fn preview_entry(
     use_password_book: Option<bool>,
 ) -> Result<Preview, String> {
     let epoch = EPOCH.load(Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || {
-        let options = EngineOptions { password, codepage, ..Default::default() };
-        read_preview(options, use_password_book == Some(true) && kind == "text", epoch,
-            |options| preview_inner(&path, &name, options, &kind, text_encoding.as_deref(), epoch))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let options = EngineOptions { password, codepage, ..Default::default() };
+    crate::password_book::require_explicit_selection(use_password_book)?;
+    preview_inner(&path, &name, &options, &kind, text_encoding.as_deref(), epoch)
 }
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -630,49 +609,108 @@ pub enum ThumbnailResult {
     Failed { name: String, error: String },
 }
 
-#[tauri::command]
-pub async fn preview_thumbnails(
+pub fn preview_thumbnails(
     path: String, names: Vec<String>, password: Option<String>, codepage: Option<u32>,
 ) -> Result<Vec<ThumbnailResult>, String> {
-    if names.is_empty() || names.len() > 8 { return Err("一次最多预览 8 张图片".into()); }
-    let epoch = EPOCH.load(Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || {
-        let policy = obz_core::machine_policy::scope();
-        let options = EngineOptions { password, codepage, ..Default::default() };
-        let render = |read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>| -> Result<_, String> {
-            let mut results = Vec::with_capacity(names.len());
-            for name in &names {
-                if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
-                let result = image_format(name).and_then(|_| read(name))
-                    .and_then(|bytes| render_preview(name, "thumbnail", None, bytes, false));
-                results.push(match result {
-                    Ok(preview) => ThumbnailResult::Ready(preview),
-                    Err(error) => ThumbnailResult::Failed { name: name.clone(), error },
-                });
-            }
-            if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
-            policy.validate_output()?;
-            Ok(results)
-        };
-        let requested: Vec<_> = names.iter().map(String::as_str).collect();
-        with_member_reader(&path, &options, epoch, &requested, THUMBNAIL_SOURCE_CACHE_LIMIT, |reader| {
-            render(&mut |name| reader(name, IMAGE_LIMIT, false).map(|(bytes, _)| bytes))
-        })
-    }).await.map_err(|e| e.to_string())?
+    let options = EngineOptions { password, codepage, ..Default::default() };
+    let results = read_images(&path, &names, &options, EPOCH.load(Ordering::SeqCst), |name, bytes| {
+        render_preview(name, "thumbnail", None, bytes, false)
+    })?;
+    Ok(names.into_iter().zip(results).map(|(name, result)| match result {
+        Ok(preview) => ThumbnailResult::Ready(preview),
+        Err(error) => ThumbnailResult::Failed { name, error },
+    }).collect())
 }
 
-#[tauri::command]
-pub async fn clear_preview_cache() -> Result<(), String> {
+/// Pixel frames shared with native renderers. The decoder still owns the
+/// format whitelist, bounded input reader, pixel limits and policy check.
+/// No temporary PNG, external viewer or clipboard is involved.
+pub struct NativeImage {
+    pub original_width: u32,
+    pub original_height: u32,
+    pub frame: image::Frame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ImageUse { Grid, DenseGrid, Preview }
+
+pub fn native_images(
+    path: &str,
+    names: &[String],
+    password: Option<String>,
+    codepage: Option<u32>,
+    purpose: ImageUse,
+) -> Result<Vec<Result<NativeImage, String>>, String> {
+    let options = EngineOptions { password, codepage, ..Default::default() };
+    native_images_at(path, names, &options, purpose, EPOCH.load(Ordering::SeqCst))
+}
+
+fn native_images_at(
+    path: &str,
+    names: &[String],
+    options: &EngineOptions,
+    purpose: ImageUse,
+    epoch: u64,
+) -> Result<Vec<Result<NativeImage, String>>, String> {
+    if purpose == ImageUse::Preview && names.len() != 1 {
+        return Err("大图预览一次只能读取一个文件".into());
+    }
+    read_images(path, names, options, epoch, |name, bytes| {
+        let image = decoded_image(name, &bytes)?;
+        let (original_width, original_height) = (image.width(), image.height());
+        let side = match purpose {
+            ImageUse::Grid => 192,
+            ImageUse::DenseGrid => 176,
+            ImageUse::Preview => 1920,
+        };
+        let scaled = if original_width.max(original_height) > side {
+            image.thumbnail(side, side)
+        } else {
+            image
+        };
+        Ok(NativeImage {
+            original_width,
+            original_height,
+            frame: image::Frame::new(scaled.into_rgba8()),
+        })
+    })
+}
+
+fn read_images<T>(
+    path: &str,
+    names: &[String],
+    options: &EngineOptions,
+    epoch: u64,
+    decode: impl Fn(&str, Vec<u8>) -> Result<T, String>,
+) -> Result<Vec<Result<T,String>>,String> {
+    if names.is_empty() || names.len() > 8 { return Err("一次最多预览 8 张图片".into()); }
+    let policy = obz_core::machine_policy::scope();
+    let cancelled = || EPOCH.load(Ordering::SeqCst) != epoch
+        || options.control.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Acquire));
+    let render = |read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>| -> Result<_, String> {
+        let mut results = Vec::with_capacity(names.len());
+        for name in names {
+            if cancelled() { return Err("预览已取消".into()); }
+            results.push(image_format(name).and_then(|_| read(name))
+                .and_then(|bytes| decode(name, bytes)));
+        }
+        if cancelled() { return Err("预览已取消".into()); }
+        policy.validate_output()?;
+        Ok(results)
+    };
+    let requested: Vec<_> = names.iter().map(String::as_str).collect();
+    with_member_reader(path, options, epoch, &requested, THUMBNAIL_SOURCE_CACHE_LIMIT, |reader| {
+        render(&mut |name| reader(name, IMAGE_LIMIT, false).map(|(bytes, _)| bytes))
+    })
+}
+
+pub fn clear_preview_cache() -> Result<(), String> {
     EPOCH.fetch_add(1, Ordering::SeqCst);
-    if let Some(control) = ACTIVE.lock().map_err(|_| "预览不可用")?.take() {
+    if let Some((_, control)) = ACTIVE.lock().map_err(|_| "预览不可用")?.take() {
         control.cancel();
     }
-    tauri::async_runtime::spawn_blocking(|| {
-        *CACHE.lock().map_err(|_| "预览缓存不可用")? = None;
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    *CACHE.lock().map_err(|_| "预览缓存不可用")? = None;
+    Ok(())
 }
 
 /// Only recognizes our flat, marker-bearing image export directories. Never recurses.
@@ -794,108 +832,113 @@ fn reuse_export(path: &Path, bytes: &[u8], zone: &obz_core::motw::ZoneIdentifier
 
 #[derive(Serialize)]
 pub struct OpenedImage {
-    path: String,
-    opened: bool,
+    pub path: String,
+    pub opened: bool,
 }
-#[tauri::command]
-pub async fn open_archive_image(
+pub fn open_archive_image(
     path: String,
     name: String,
     password: Option<String>,
     codepage: Option<u32>,
     use_password_book: Option<bool>,
 ) -> Result<OpenedImage, String> {
-    let epoch = EPOCH.load(Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || {
-        image_format(&name)?;
-        let zone = obz_core::motw::archive_context(Path::new(&path))?;
-        let options = EngineOptions { password, codepage, ..Default::default() };
-        let bytes = read_preview(options, use_password_book == Some(true), epoch,
-            |options| bytes_for(&path, &name, options, IMAGE_LIMIT, epoch))?;
-        if EPOCH.load(Ordering::SeqCst) != epoch {
-            return Err("预览已取消".into());
-        }
-        let policy = obz_core::machine_policy::scope();
-        let mut exports = EXPORTS.lock().map_err(|_| "原图预览不可用")?;
-        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA 不可用")?)
-            .join("OpenArchive")
-            .join("PreviewFiles");
-        let candidate = exports.recent.iter().rev().find_map(|(previous, path)| {
-            (previous == &name && path.starts_with(&root))
-                .then(|| reuse_export(path, &bytes, &zone))
-                .flatten().map(|pin| (path.clone(), Some(pin)))
-        });
-        let (exported, _viewer_pin) = if let Some(candidate) = candidate {
-            // Refresh the last handoff time after exact content and MOTW
-            // verification, so a just-opened viewer keeps its file.
-            if let Some(parent) = candidate.0.parent() {
-                let marker = parent.join(".open-archive-preview");
-                if no_links(&marker).is_ok() {
-                    if let Ok(mut marker) = OpenOptions::new().read(true).write(true).share_mode(1)
-                        .custom_flags(0x0020_0000).open(marker)
+    open_original_at(path, name, password, codepage, use_password_book, EPOCH.load(Ordering::SeqCst))
+}
+
+fn open_original_at(
+    path: String,
+    name: String,
+    password: Option<String>,
+    codepage: Option<u32>,
+    use_password_book: Option<bool>,
+    epoch: u64,
+) -> Result<OpenedImage, String> {
+    image_format(&name)?;
+    let zone = obz_core::motw::archive_context(Path::new(&path))?;
+    let options = EngineOptions { password, codepage, ..Default::default() };
+    crate::password_book::require_explicit_selection(use_password_book)?;
+    let bytes = bytes_for(&path, &name, &options, IMAGE_LIMIT, epoch)?;
+    if EPOCH.load(Ordering::SeqCst) != epoch {
+        return Err("预览已取消".into());
+    }
+    let policy = obz_core::machine_policy::scope();
+    let mut exports = EXPORTS.lock().map_err(|_| "原图预览不可用")?;
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA 不可用")?)
+        .join("OpenArchive")
+        .join("PreviewFiles");
+    let candidate = exports.recent.iter().rev().find_map(|(previous, path)| {
+        (previous == &name && path.starts_with(&root))
+            .then(|| reuse_export(path, &bytes, &zone))
+            .flatten().map(|pin| (path.clone(), Some(pin)))
+    });
+    let (exported, _viewer_pin) = if let Some(candidate) = candidate {
+        // Refresh the last handoff time after exact content and MOTW
+        // verification, so a just-opened viewer keeps its file.
+        if let Some(parent) = candidate.0.parent() {
+            let marker = parent.join(".open-archive-preview");
+            if no_links(&marker).is_ok() {
+                if let Ok(mut marker) = OpenOptions::new().read(true).write(true).share_mode(1)
+                    .custom_flags(0x0020_0000).open(marker)
+                {
+                    let mut contents = [0; MARKER.len()];
+                    if marker.metadata().is_ok_and(|m| m.is_file() && m.len() == MARKER.len() as u64
+                        && m.file_attributes() & 0x400 == 0)
+                        && marker.read_exact(&mut contents).is_ok() && contents == MARKER
                     {
-                        let mut contents = [0; MARKER.len()];
-                        if marker.metadata().is_ok_and(|m| m.is_file() && m.len() == MARKER.len() as u64
-                            && m.file_attributes() & 0x400 == 0)
-                            && marker.read_exact(&mut contents).is_ok() && contents == MARKER
-                        {
-                            let _ = marker.set_modified(SystemTime::now());
-                        }
+                        let _ = marker.set_modified(SystemTime::now());
                     }
                 }
             }
-            candidate
-        } else {
-            decoded_image(&name, &bytes)?;
-            if exports.last_scan.is_none_or(|time| time.elapsed() >= Duration::from_secs(15 * 60)) {
-                no_links(&root)?;
-                fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-                refresh_exports(&root, &mut exports)?;
-            }
-            let cost = (bytes.len() as u64 + MARKER.len() as u64).max(4096);
-            if exports.bytes.saturating_add(cost) > EXPORT_LIMIT {
-                // A viewer may have released a previously in-use file.
-                refresh_exports(&root, &mut exports)?;
-                if exports.bytes.saturating_add(cost) > EXPORT_LIMIT {
-                    return Err("原图预览临时文件已达 512 MiB，请清理本机 OpenArchive/PreviewFiles 后重试".into());
-                }
-            }
-            let exported = export_original(&root, &name, &bytes, Some(&zone))?;
-            exports.bytes += cost;
-            (exported, None)
-        };
-        exports.recent.retain(|(_, path)| path != &exported);
-        if exports.recent.len() >= 256 { exports.recent.pop_front(); }
-        exports.recent.push_back((name, exported.clone()));
-        if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
-        policy.validate_output()?;
-        let wide: Vec<u16> = exported
-            .as_os_str()
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        let verb: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
-        let status = unsafe {
-            ShellExecuteW(
-                None,
-                PCWSTR(verb.as_ptr()),
-                PCWSTR(wide.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if status.0 as isize <= 32 {
-            return Err("系统默认看图程序未能启动，请检查图片文件关联".into());
         }
-        Ok(OpenedImage {
-            path: exported.to_string_lossy().into_owned(),
-            opened: true,
-        })
+        candidate
+    } else {
+        decoded_image(&name, &bytes)?;
+        if exports.last_scan.is_none_or(|time| time.elapsed() >= Duration::from_secs(15 * 60)) {
+            no_links(&root)?;
+            fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+            refresh_exports(&root, &mut exports)?;
+        }
+        let cost = (bytes.len() as u64 + MARKER.len() as u64).max(4096);
+        if exports.bytes.saturating_add(cost) > EXPORT_LIMIT {
+            // A viewer may have released a previously in-use file.
+            refresh_exports(&root, &mut exports)?;
+            if exports.bytes.saturating_add(cost) > EXPORT_LIMIT {
+                return Err("原图预览临时文件已达 512 MiB，请清理本机 OpenArchive/PreviewFiles 后重试".into());
+            }
+        }
+        let exported = export_original(&root, &name, &bytes, Some(&zone))?;
+        exports.bytes += cost;
+        (exported, None)
+    };
+    exports.recent.retain(|(_, path)| path != &exported);
+    if exports.recent.len() >= 256 { exports.recent.pop_front(); }
+    exports.recent.push_back((name, exported.clone()));
+    if EPOCH.load(Ordering::SeqCst) != epoch { return Err("预览已取消".into()); }
+    policy.validate_output()?;
+    let wide: Vec<u16> = exported
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let verb: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+    let status = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if status.0 as isize <= 32 {
+        return Err("系统默认看图程序未能启动，请检查图片文件关联".into());
+    }
+    Ok(OpenedImage {
+        path: exported.to_string_lossy().into_owned(),
+        opened: true,
     })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -904,7 +947,7 @@ mod tests {
     // These two integration tests inspect the process-wide preview cache and
     // epoch across several calls. Keep their scenarios atomic within this test
     // binary while allowing all independent preview tests to run in parallel.
-    static CACHE_SCENARIO: Mutex<()> = Mutex::new(());
+    pub(super) static CACHE_SCENARIO: Mutex<()> = Mutex::new(());
     #[test]
     fn thumbnail_batch_keeps_good_images_when_a_neighbor_is_corrupt() {
         let _scenario = CACHE_SCENARIO.lock().unwrap();
@@ -924,15 +967,25 @@ mod tests {
         let path = temp.path().join("sample.zip").display().to_string();
         let inputs = [bad, good, large].map(|file| file.display().to_string());
         obz_core::engine::create(&path, &inputs, "zip", &Default::default()).unwrap();
-        tauri::async_runtime::block_on(async {
-            let invalid = preview_thumbnails(path.clone(), vec!["good.png".into(); 9], None, None).await;
+        {
+            let invalid = preview_thumbnails(path.clone(), vec!["good.png".into(); 9], None, None);
             assert!(invalid.is_err());
-            let rows = preview_thumbnails(path.clone(), vec!["bad.png".into(), "good.png".into(), "large.bmp".into()], None, None).await.unwrap();
+            let rows = preview_thumbnails(path.clone(), vec!["bad.png".into(), "good.png".into(), "large.bmp".into()], None, None).unwrap();
             assert!(matches!(&rows[0], ThumbnailResult::Failed { name, .. } if name == "bad.png"));
             assert!(matches!(&rows[1], ThumbnailResult::Ready(p) if p.name == "good.png" && p.height == Some(3)));
             assert!(matches!(&rows[2], ThumbnailResult::Ready(p) if p.name == "large.bmp" && p.height == Some(600)));
-            let single = preview_entry(path.clone(), "large.bmp".into(), None, None, "thumbnail".into(), None, None).await.unwrap();
-            assert_eq!(single.data_url, match &rows[2] { ThumbnailResult::Ready(p) => p.data_url.clone(), _ => None });
+            let names = ["bad.png".into(), "large.bmp".into()];
+            let tiles = native_images(&path, &names, None, None, ImageUse::Grid).unwrap();
+            assert!(tiles[0].is_err());
+            let tile = tiles[1].as_ref().unwrap();
+            assert_eq!((tile.original_width, tile.original_height), (900, 600));
+            assert_eq!(tile.frame.buffer().dimensions(), (192, 128));
+            assert!(native_images(&path, &names, None, None, ImageUse::Preview).is_err());
+            let image = native_images(&path, &names[1..], None, None, ImageUse::Preview).unwrap();
+            assert_eq!(image[0].as_ref().unwrap().frame.buffer().dimensions(), (900, 600));
+            let single = preview_entry(path.clone(), "large.bmp".into(), None, None, "thumbnail".into(), None, None).unwrap();
+            assert!(single.png.as_ref().unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(single.png, match &rows[2] { ThumbnailResult::Ready(p) => p.png.clone(), _ => None });
             {
                 let guard = CACHE.lock().unwrap();
                 let raw = &guard.as_ref().unwrap().raw;
@@ -941,8 +994,8 @@ mod tests {
             }
             assert_eq!(bytes_for(&path, "large.bmp", &Default::default(), IMAGE_LIMIT, EPOCH.load(Ordering::SeqCst)).unwrap(), bmp);
             assert!(CACHE.lock().unwrap().as_ref().unwrap().raw.iter().any(|(name, _)| name == "large.bmp"));
-            clear_preview_cache().await.unwrap();
-        });
+            clear_preview_cache().unwrap();
+        };
     }
     #[test]
     fn tar_and_zipx_gallery_batches_preserve_individual_image_results() {
@@ -960,8 +1013,8 @@ mod tests {
         for format in ["zipx", "tar", "tgz", "tzst"] {
             let path = temp.path().join(format!("album.{format}")).display().to_string();
             obz_core::engine::create(&path, &inputs, format, &Default::default()).unwrap();
-            tauri::async_runtime::block_on(async {
-                let results = preview_thumbnails(path.clone(), names.clone(), None, None).await.unwrap();
+            {
+                let results = preview_thumbnails(path.clone(), names.clone(), None, None).unwrap();
                 assert_eq!(results.len(), names.len());
                 for (index, row) in results.iter().enumerate() {
                     if index == 2 {
@@ -970,8 +1023,8 @@ mod tests {
                         assert!(matches!(row, ThumbnailResult::Ready(p) if p.name == names[index] && p.width == Some(4) && p.height == Some(3)));
                     }
                 }
-                clear_preview_cache().await.unwrap();
-            });
+                clear_preview_cache().unwrap();
+            };
         }
     }
     #[test]
@@ -1114,11 +1167,29 @@ mod tests {
         assert_eq!(fs::read(&output).unwrap(), b"original bytes");
         assert_eq!(fs::read(format!("{}:Zone.Identifier", output.display())).unwrap(), zone_bytes);
     }
+    pub(super) fn stored_zip(path: &Path, payload: &[u8]) {
+        let member = path.with_file_name("member.txt");
+        fs::write(&member, payload).unwrap();
+        obz_core::zipfmt::create_zip(path.to_str().unwrap(), &[member.display().to_string()], true)
+            .unwrap();
+    }
+
+    #[test]
+    fn invalid_zip_suffix_never_grants_cache_reuse() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("invalid.zip");
+        fs::write(&path, b"first").unwrap();
+        let options = EngineOptions::default();
+        let (_, before) = source(path.to_str().unwrap(), &options).unwrap();
+        let (_, after) = source(path.to_str().unwrap(), &options).unwrap();
+        assert!(before.revision.is_none() && before != after);
+    }
+
     #[test]
     fn source_identity_changes_with_password_and_content() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("file.zip");
-        fs::write(&path, b"one").unwrap();
+        stored_zip(&path, b"one");
         let name = path.to_str().unwrap();
         let (handle, a) = source(name, &EngineOptions::default()).unwrap();
         assert!(OpenOptions::new().write(true).open(&path).is_err());
@@ -1131,8 +1202,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(a != b);
-        fs::write(&path, b"longer").unwrap();
+        assert!(a.revision.is_some() && a != b);
+        fs::remove_file(&path).unwrap();
+        stored_zip(&path, b"longer");
         let (_, c) = source(name, &EngineOptions::default()).unwrap();
         assert!(a != c);
     }
@@ -1140,20 +1212,22 @@ mod tests {
     fn source_revision_detects_same_size_rewrite_with_restored_timestamp() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("rewrite.zip");
-        fs::write(&path, b"first").unwrap();
+        let replacement = temp.path().join("replacement.zip");
+        stored_zip(&path, b"first");
+        stored_zip(&replacement, b"other");
         let name = path.to_str().unwrap();
         let options = EngineOptions::default();
         let (handle, before) = source(name, &options).unwrap();
         let modified = handle.metadata().unwrap().modified().unwrap();
         drop(handle);
-        assert!(before == source(name, &options).unwrap().1);
+        assert!(before.revision.is_some() && before == source(name, &options).unwrap().1);
         let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
-        writer.write_all(b"other").unwrap();
+        writer.write_all(&fs::read(&replacement).unwrap()).unwrap();
         writer.set_modified(modified).unwrap();
         drop(writer);
         let (_, after) = source(name, &options).unwrap();
         assert_eq!((before.index, before.modified, before.len), (after.index, after.modified, after.len));
-        assert!(before != after);
+        assert!(after.revision.is_some() && before != after);
     }
     #[test]
     fn archive_cache_only_keeps_requested_members_and_invalidates_after_replacement() {

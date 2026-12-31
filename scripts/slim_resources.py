@@ -58,7 +58,7 @@ def _rust_bundle(path: Path, notices: dict[str, bytes]):
     })
 
 
-def _stage_licenses(root: Path, stage: Path):
+def _stage_licenses(root: Path, stage: Path, *, notice_inventory: bytes | None = None):
     source = root / "licenses"
     target = stage / "licenses"
     target.mkdir()
@@ -82,14 +82,23 @@ def _stage_licenses(root: Path, stage: Path):
             shutil.copyfile(path, destination)
 
     inventory = target / "THIRD-PARTY-NOTICES.txt"
-    original = inventory.read_bytes()
+    original = inventory.read_bytes() if notice_inventory is None else notice_inventory
     referenced = {name.strip() for line in original.decode("utf-8").splitlines()
                   if line.strip().startswith("Notices: rust/")
                   for name in line.split("Notices: ", 1)[1].split(",")}
     if not referenced or referenced - rust.keys():
         raise ValueError(f"Missing Rust notices or empty inventory: {sorted(referenced - rust.keys())}")
+    if notice_inventory is not None:
+        # A platform-specific inventory is generated from the corresponding
+        # Cargo graph. Retain only the directories for those exact packages.
+        included = {name.split("/")[1] for name in referenced}
+        rust = {name: data for name, data in rust.items() if name.split("/")[1] in included}
     _rust_bundle(target / "rust-notices.zip", rust)
-    guide = (
+    inventory.write_bytes(notice_guide() + original)
+
+
+def notice_guide() -> bytes:
+    return (
         "离线许可和源码\r\n"
         "打开同目录的 rust-notices.zip，在 RUST-LICENSES.txt 中搜索下列 rust/ 路径即可阅读原文。\r\n"
         "原文完全相同的文件共用一段正文，每段上方列出所有对应路径。\r\n"
@@ -100,8 +109,7 @@ def _stage_licenses(root: Path, stage: Path):
         "under licenses/, read size bytes at the zero-based byte offset in RUST-LICENSES.txt for each\r\n"
         "index.json record, verify sha256, and use those bytes for every entry in paths.\r\n"
         "Extract runtime/zpaq/sources.zip together into one folder to build the modified ZPAQ helper.\r\n\r\n"
-    )
-    inventory.write_bytes(guide.encode("utf-8") + original)
+    ).encode("utf-8")
 
 
 def stage_resources(root: Path, stage: Path):
@@ -116,7 +124,9 @@ def stage_resources(root: Path, stage: Path):
     # PNGs and links in the repository and in standalone ARM64 packages.
     from PIL import Image
     readme = stage / "README.md"
-    contents = (root / "README.md").read_bytes()
+    # Only the archived webview builder uses this stage. Its screenshots and
+    # relative links belong to the bundled classic guide, not the native UI.
+    contents = (root / "docs/legacy/README.md").read_bytes().replace(b"../../", b"")
     for name in ("workspace", "workspace-dark", "settings"):
         source = f"assets/screenshots/{name}.png"
         target = f"assets/screenshots/{name}.webp"
@@ -135,10 +145,44 @@ def stage_resources(root: Path, stage: Path):
         contents = contents.replace(source.encode(), target.encode())
     readme.write_bytes(contents)
 
-    _stage_licenses(root, stage)
+    stage_notices_and_zpaq(root, stage)
+
+
+def stage_notices_and_zpaq(root: Path, stage: Path, *, notice_inventory: bytes | None = None):
+    """Keep legal texts and modified helper sources independent of the GUI."""
+    _stage_licenses(root, stage, notice_inventory=notice_inventory)
     zpaq = stage / "runtime/zpaq"
     zpaq.mkdir(parents=True, exist_ok=True)
     # Keep the license and provenance beside the executable and in the standalone
     # source archive. Its root follows the Makefile's original relative layout.
     members = ZPAQ_SOURCE_FILES | {Path("zpaq/COPYING"), Path("zpaq/SOURCE.json")}
     _write_zip(zpaq / "sources.zip", {p.name: (root / "runtime" / p).read_bytes() for p in members})
+
+
+def stage_x64_runtime(runtime_source: Path, stage: Path, x64_files):
+    """Copy the verified allowlist and build the two isolated worker runtimes."""
+    from slim_python_runtime import stage_python_runtime
+    for relative in x64_files:
+        if relative.parts[0] == "python" or relative in ZPAQ_SOURCE_FILES:
+            continue
+        target = stage / "runtime" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(runtime_source / relative, target)
+    stage_python_runtime(runtime_source / "python", stage / "runtime/python")
+
+
+LZMA_NOTICE = (
+    "\nModified lzma-rust2 0.23.0: see licenses/lzma-rust2-modified-0.23.0/. "
+    "Full source is in the engine-sources release asset and obz-rs/vendor/lzma-rust2.\n"
+)
+
+
+def stage_modified_crate(root: Path, stage: Path):
+    """Ship the original license and provenance of the local owned-output extension."""
+    modified_crate = root / "obz-rs/vendor/lzma-rust2"
+    modified_notice = stage / "licenses/lzma-rust2-modified-0.23.0"
+    modified_notice.mkdir()
+    for name in ("LICENSE", "README.md", "QING-ZIP-MODIFICATIONS.md", "UPSTREAM.json"):
+        shutil.copyfile(modified_crate / name, modified_notice / name)
+    with (stage / "licenses/THIRD-PARTY-NOTICES.txt").open("a", encoding="utf-8") as notice_file:
+        notice_file.write(LZMA_NOTICE)

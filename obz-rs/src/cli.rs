@@ -1,4 +1,4 @@
-//! obz - qing-zip native CLI.
+//! qzip - qing-zip native CLI.
 //!
 //! Native setup package inspection/extraction and generic zip/7z archive
 //! operations. Read-only against inputs; nothing is ever executed.
@@ -9,29 +9,28 @@ use crate::{setup, zipfmt, operations};
 use std::fs;
 
 const USAGE: &str = "\
-obz - qing-zip native toolkit
+qzip - qing-zip native toolkit
 
 USAGE:
-  obz setup info    <setup.exe>
-  obz setup list    <setup.exe> [--ui]
-  obz setup extract <setup.exe> <dest> [--ui | --all]
-  obz setup plan    <setup.exe>
-  obz list|test      <archive> [options]
-  obz extract       <archive> <dest> [--include entry] [--smart] [options]
-  obz create        <out> <path...> [--format zip|7z|zipx|tar|tgz|tbz2|txz|tzst|gzip|xz|bzip2|wim|sfx|iso|lzh]
-  obz add|delete    <archive> <paths...>
-  obz rename        <archive> <old> <new> ...
-  obz preview       <archive> <entry>       (image data URL as JSON)
-  obz repair        <broken.zip> <new.zip>  (keeps original)
-  obz salvage-zip   <damaged.zip> <new-directory> --include <entry>
-  obz repair-rar    <volume.rar|volume.rev> <new-directory>  (verify before saving)
-  obz recover       <archive> --candidates <file> --max-attempts 1000
-  obz checksum      <file...> [--hash NAME]     (repeat --hash, or --hash '*')
-  obz checksum-algorithms                   (available hash algorithms)
-  obz vault-list | vault-put <id> --label <label> --password-stdin | vault-delete <id>
-  obz shell-enable|shell-disable <qing-zip.exe>
-  obz capabilities
-  obz json [request.json]                  (otherwise read JSON from stdin)
+  qzip setup info    <setup.exe>
+  qzip setup list    <setup.exe> [--ui]
+  qzip setup extract <setup.exe> <dest> [--ui | --all]
+  qzip setup plan    <setup.exe>
+  qzip list|test      <archive> [options]
+  qzip extract       <archive> <dest> [--include entry] [--smart] [options]
+  qzip create        <out> <path...> [--format zip|7z|zipx|tar|tgz|tbz2|txz|tzst|gzip|xz|bzip2|wim|sfx|iso|lzh]
+  qzip add|delete    <archive> <paths...>
+  qzip rename        <archive> <old> <new> ...
+  qzip preview       <archive> <entry>       (image data URL as JSON)
+  qzip repair        <broken.zip> <new.zip>  (keeps original)
+  qzip salvage-zip   <damaged.zip> <new-directory> --include <entry>
+  qzip repair-rar    <volume.rar|volume.rev> <new-directory>  (verify before saving)
+  qzip checksum      <file...> [--hash NAME]     (repeat --hash, or --hash '*')
+  qzip checksum-algorithms                   (available hash algorithms)
+  qzip vault-list | vault-put <id> --label <label> --password-stdin | vault-delete <id>
+  qzip shell-enable|shell-disable <qing-zip.exe>
+  qzip capabilities
+  qzip json [request.json]                  (otherwise read JSON from stdin)
 
 Options: --method NAME, --encryption NAME, --dictionary-bytes N,
   --solid / --no-solid, --header-encryption / --no-header-encryption,
@@ -93,7 +92,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 _ => Err(format!("unknown setup subcommand\n{USAGE}")),
             }
         }
-        "list" | "extract" | "create" | "test" | "add" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "checksum" | "checksum-algorithms" | "recover" | "capabilities" | "vault-list" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => cmd_operation(args),
+        "list" | "extract" | "create" | "test" | "add" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "checksum" | "checksum-algorithms" | "capabilities" | "vault-list" | "vault-put" | "vault-delete" | "shell-enable" | "shell-disable" => cmd_operation(args),
         "json" => cmd_json(&args[1..]),
         other => Err(format!("unknown command {other}\n{USAGE}")),
     }
@@ -286,7 +285,7 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                 "--no-store-atime" => r.options.store_atime=Some(false),
                 "--smart" => r.smart=true,
                 "--password-stdin" => {let mut p=String::new(); std::io::stdin().read_line(&mut p).map_err(|e|e.to_string())?; r.options.password=Some(p.trim_end_matches(['\r','\n']).to_string());},
-                "--archive-time"|"--method"|"--encryption"|"--dictionary-bytes"|"--hash"|"--format"|"--password-id"|"--codepage"|"--threads"|"--level"|"--volume"|"--include"|"--overwrite"|"--name"|"--label"|"--candidates"|"--max-attempts"|"--charset"|"--min-length"|"--max-length" => {
+                "--archive-time"|"--method"|"--encryption"|"--dictionary-bytes"|"--hash"|"--format"|"--password-id"|"--codepage"|"--threads"|"--level"|"--volume"|"--include"|"--overwrite"|"--name"|"--label" => {
                     i+=1; let v=args.get(i).ok_or_else(||format!("{a} requires a value"))?;
                     match a.as_str() {
                         "--archive-time"=>r.options.archive_timestamp=match v.as_str(){"default"=>obz_core::engine::ArchiveTimestamp::Default,"latest"=>obz_core::engine::ArchiveTimestamp::Latest,_=>return Err("archive time must be default or latest".into())},
@@ -294,9 +293,6 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                         "--method"=>r.options.method=Some(v.clone()),
                         "--encryption"=>r.options.encryption=Some(v.clone()),
                         "--dictionary-bytes"=>r.options.dictionary_bytes=Some(v.parse().map_err(|_|"invalid dictionary size")?),
-                        "--charset"=>r.charset=Some(v.clone()),
-                        "--min-length"=>r.min_length=Some(v.parse().map_err(|_|"invalid minimum length")?),
-                        "--max-length"=>r.max_length=Some(v.parse().map_err(|_|"invalid maximum length")?),
                         "--format"=>r.format=v.clone(), "--password-id"=>r.password_id=Some(v.clone()),
                         "--codepage"=>r.options.codepage=Some(v.parse().map_err(|_|"invalid codepage")?),
                         "--threads"=>r.options.threads=Some(v.parse().map_err(|_|"invalid threads")?),
@@ -304,8 +300,6 @@ fn cmd_operation(args: &[String]) -> Result<(), String> {
                         "--volume"=>r.options.volume_bytes=Some(v.parse().map_err(|_|"volume must be bytes")?),
                         "--include"=>r.options.selected.push(v.clone()), "--overwrite"=>r.options.overwrite=v.clone(),
                         "--name"=>r.name=v.clone(), "--label"=>r.label=v.clone(),
-                        "--max-attempts"=>r.max_attempts=Some(v.parse().map_err(|_|"invalid max attempts")?),
-                        "--candidates"=>r.candidates=fs::read_to_string(v).map_err(|e|e.to_string())?.lines().map(str::to_owned).collect(),
                         _=>unreachable!(),
                     }
                 },

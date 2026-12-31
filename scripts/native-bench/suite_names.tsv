@@ -1,0 +1,160 @@
+workbench_guide	入门与主题	Q04
+workbench_upgrade	旧版生成的偏好	S03
+workbench	工作台日常操作	I01 E01
+workbench_extract_quick	工具栏快捷解压	E01 E04
+workbench_create	创建工作流	C01 C02
+workbench_extract_preferences	解压偏好	E02 S03
+workbench_recent_focus	同名最近项、移除与焦点	I06 S02
+workbench_tools	工具箱	T01 T05
+workbench_parts	分割和合并	T04
+workbench_manifest	校验清单	T03
+workbench_digests	文件与目录校验	T01 T02 T03
+workbench_hash_copy	校验结果复制	T02 T03
+workbench_theme_windows	跨窗口主题	S01 Q04
+workbench_protected_fields	受保护输入	P04 S02
+workbench_compact	独立快捷窗口	S06 C01
+workbench_motion	动态效果	S01 Q04
+workbench_window_restore	窗口还原与预览	S01 B04 Q04
+workbench_frame_wake	空闲唤醒与最大化	S01 Q04
+workbench_appearance	外观	S01 Q04
+workbench_startup	首包预读取	I05
+workbench_archive_paths	归档路径与嵌套定位	B10
+workbench_aliases	同名来源	C01
+workbench_output	输出计划	C02 C09
+workbench_focus	工作台焦点	S02
+workbench_focus_windows	多窗口焦点	S02
+workbench_selection_burst	连续选择	B05
+workbench_sort_headers	排序列身份	B03
+workbench_navigation	目录导航	B01
+workbench_header	历史导航和三态全选	B05 S02
+workbench_refresh_retry	刷新失败重试	B07
+workbench_encoding_extract	指定编码解压	B08
+workbench_extract_spelling	解压目标拼写、长路径换行与落盘	E02
+workbench_extract_folders	目标文件夹	E02
+workbench_nested_target	嵌套目标	N01 E02
+workbench_handoff	实例转发	I04
+workbench_auto_close	完成后关闭	J04 E02
+browser	归档浏览	B01 B03 B04 B05 B06
+browser_scale	大列表与目录树	B01 B02 B04 B05
+browser_icons	大图标	B02
+workbench_encoding_review	编码预览	B08
+workbench_properties	归档与选择属性	B09
+workbench_encodings	文件名字符集	B08
+workbench_list_focus	列表焦点	B05 S02
+preview_restore	预览视口恢复	P01 P03
+preview_overlay	预览和菜单层级	P01 P02 S02
+preview	文本和图像预览	P01 P02 P03
+preview_integrity	预览内容校验与密码重选	P02 P03 P04 P05
+preview_album	图片浏览	P02
+preview_formats	预览格式	P01 P02
+workbench_batch	批量任务	D04
+workbench_batch_deep	批量深度解压	D01 D02
+workbench_batch_resume	批量续跑	D05
+workbench_deep_session	深度解压会话	D02 D03
+workbench_vault	密码本	P04
+workbench_intake	混合投递与队列	I02 S06
+workbench_intake_limits	投递上限和最近记录	I04 I06
+workbench_large_list	十万项列表	B04 B05
+workbench_projection	解压目标预览	E01 E02
+workbench_menu	命令菜单	S02
+workbench_scope	选择范围与密码提示	E04 P05
+workbench_parallel	并行任务与取消	J03 J04
+workbench_settings_race	跨进程保存	S03
+workbench_preview_selection	预览选区	P01
+workbench_artwork	文件图标	Q04
+workbench_recycle	回收前确认	E06 E07
+workbench_recycle_review	回收条件复核	E06 E07
+workbench_sources	创建来源列表	C01
+workbench_add	加入现有归档	M01 M02
+workbench_encrypted	加密创建与回读	C06
+workbench_retry	重试范围	E05
+workbench_sessions	内层和外部编辑	N01 N02 N03 N04
+workbench_recovery	受损归档和救援	M05
+workbench_rar	RAR 恢复及重新打包	M06 M07
+workbench_formats	创建格式和解码	C03 C04
+workbench_options	创建参数与预设	C04 C05 C07 C08
+workbench_save_as	另存副本	M04
+workbench_changes	成员修改	M03
+workbench_updates	归档更新	M02
+workbench_location	解压位置	E02
+workbench_many_results	长列表和冲突	C09 E03
+workbench_edit_menu	输入框右键菜单	S02 T02
+workbench_profile_failure	旧设置读取失败	S03 S06
+workbench_column_tabs	跨标签列设置	B03
+workbench_encoding_edit	指定编码改名与删除	B08 M03
+workbench_preview_tabs	跨标签文本预览	P01
+workbench_row_info	归档行辅助信息	B03 S02
+workbench_tab_close_focus	关闭标签后的焦点	B06 S02
+workbench_tab_identity	同名归档与嵌套标签	B06 N01
+workbench_tab_views	跨标签布局与相对搜索	B06 B02 B04
+workbench_search_ready	搜索框焦点与输入	B04 S02
+workbench_created	创建后检查与分卷回读	C03 C05 C09
+workbench_created_large	大量文件快速创建与回读	C03 C09
+workbench_compact_sizes	快捷窗口缩放与操作区	S06 C09
+workbench_conflict_copy	冲突结果复制	E03 E05
+workbench_interrupted_edit	解压中断与版本复核	E03 E05
+workbench_vault_labels	密码本重名与主动选择	P04 D04
+workbench_tool_focus	工具箱与归档焦点恢复	T01 S02
+workbench_editor_prefs	编辑器设置与只读保护	S03 S02
+workbench_open_queue	多包启动与后续投递	B06 I04
+workbench_repack	后台解压后重新打包	M07 J02
+workbench_batch_outcomes	批量解压的完整结果与重试	D04 E05
+workbench_deep_records	逐层待处理、历史原因与保留记录	D03
+workbench_comment_encoding	注释编码、字节上限和超长草稿	M03
+workbench_repair_cancel	取消修复与同窗重试	M05
+workbench_editor_writeback	工作副本写回与父包冲突	N03 N04
+workbench_local_creation	双栏地址历史、路径错误与跨页新建	L01 L02
+workbench_preview_extract	从预览保存当前成员	P01 P02
+workbench_preview_password	受保护图片之间切换	P02 P05
+workbench_add_encryption	按更新方式复核替换成员和未改动项的加密状态	M01 C06
+workbench_verification_tabs	二次选区解压与无关标签关闭	E04 J03
+workbench_repair_encoding	跨标签修复与已审阅 ZIP 的版本和编码	B08 M05
+workbench_deep_scope	按选区、当前目录或整包深度解压	E01 D01
+workbench_setting_during_extract	后台解压与较新的设置	E02
+workbench_tool_return	工具搜索复焦与离线帮助	T01 T06
+workbench_nested_focus	打开嵌套归档与较新的标签和选中行	N01 B06
+workbench_nested_reopen	重开成员和外层文件变化	N01
+workbench_nested_busy	忙碌时重开嵌套归档	N01 J02
+workbench_sync_review	同步前的源目录与目标包变更	M02
+workbench_writeback_scope	写回前确认相关父包与子包	N02 N03
+workbench_retained_versions	同一成员的多份留存副本	N04
+workbench_reopen_password	关闭后重开受保护的父包和成员	P05 N01
+workbench_busy_exit	批量任务忙碌与深度解压取消后退出	J04 D05
+workbench_deep_exit	暂停后退出与下次恢复	J04 D03
+workbench_deep_root_limit	根包计数、分卷和恢复目录纠正	D01 D02
+workbench_settings_focus	设置与工具键盘焦点和长文滚动	S02 T06
+workbench_format_controls	格式切换、压缩参数及密码校验	C03 C05 C06
+workbench_extract_checks	复合后缀、同名阻挡和最近任务焦点	E01 E03 J01
+workbench_retry_decoding	同名目标变化后保留手动编码和选区	E05 B08
+workbench_verification_cancel	取消选中目录解压后的源文件占用和已写文件	E04 J04
+workbench_volume_resupply	分卷补齐后打开首卷、校验或解压	E05 I07
+workbench_created_select	工作台打开所选创建结果	C09
+workbench_output_inside	输出位于来源目录的创建操作	C02
+workbench_tree_order	中英文目录树和列表顺序	B01 B03
+workbench_time_storage	ZIP、7z 和自解压包的时间信息	C07
+workbench_deep_tail	提高压缩包数后继续检查同层文件	D02 D03
+workbench_deep_attention	后台深度暂停时保留另一标签的搜索	J01 D03
+workbench_maintenance_more	同步多页删除范围和混合压缩记录恢复	M02 M05
+workbench_overlap_properties	重叠目录选区的属性与时间	B09
+workbench_repair_offer	区分来源占用与成员损坏	I07 M05
+workbench_menu_back	子菜单逐级返回、菜单状态与按钮键盘焦点	S02
+workbench_menu_pointer	鼠标展开与返回后继续用键盘操作	S02
+workbench_folder_queue	连续目录压缩、返回查看、跳过、运行中取消和退出	C01 J01 S05
+workbench_copy_outputs	复制所选创建结果和已核验的有序分卷	C09
+workbench_legacy_creation	旧版基础预设、压缩包时间和两窗先后提交	C04 C07 C08 S03
+workbench_shared_add	双栏与添加草稿的访问时间选项和同步审阅	M01 M02 L02
+workbench_limits_draft	深度解压单次限制、保存范围和重启回读	E02 D02
+workbench_properties_sessions	固实分卷属性、嵌套密码与取消后台测试	B09 N01 T01
+workbench_member_suffix	无后缀成员、双击识别与手动打开	N01
+workbench_tool_descriptions	沿用旧版说明搜索工具并返回原结果	T01
+workbench_deep_identity	跳过原包、无后缀内包与同名目录续接	D01 D03
+workbench_parent_refresh	写回后逐层核对父标签大小与 CRC	M03 N02
+workbench_recent_changed	同名最近记录内容变化后分别打开	I06
+workbench_sync_protection	更改写入保护后重审同步删除范围	M02
+workbench_inner_repair	内层 ZIP 恢复、冲突、关闭后的任务历史	M05 N01 T01
+workbench_filter_keys	工具搜索键盘清空和退出	T01 S02
+workbench_tool_submit	任务完成后恢复搜索及切页时保留焦点	T01 J01
+workbench_deep_companion	深度解压保留非分卷的同名编号文件	D03
+workbench_readonly_edit	编号和分卷中的改名、删除和添加保护	M03 M01
+workbench_runtime_status	模板缺失、备用引擎和实际格式声明	T05 Q01
+workbench_encoding_keys	日文 ZIP 选中后即刻预览与交替切换	B08 P01

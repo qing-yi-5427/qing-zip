@@ -1,0 +1,301 @@
+{
+  "accesskit-0.21.1": {
+    "crate_revision": "0b6901a8c8e6fb1cb5a2dc7c19dc7bee1cc5ad09",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "git_blob": "31aa79387f27e730e33d871925e152e35e428031",
+        "url": "https://github.com/AccessKit/accesskit/blob/0b6901a8c8e6fb1cb5a2dc7c19dc7bee1cc5ad09/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "git_blob": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+        "url": "https://github.com/AccessKit/accesskit/blob/0b6901a8c8e6fb1cb5a2dc7c19dc7bee1cc5ad09/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "accesskit_consumer-0.31.0": {
+    "crate_revision": "5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "git_blob": "31aa79387f27e730e33d871925e152e35e428031",
+        "url": "https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "git_blob": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+        "url": "https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "accesskit_windows-0.29.2": {
+    "crate_revision": "5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "git_blob": "31aa79387f27e730e33d871925e152e35e428031",
+        "url": "https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "git_blob": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+        "url": "https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "convert_case-0.4.0": {
+    "crate_revision": "300d9eef9e8c970e15f324afbc3df8b6a4ebbf71",
+    "files": {
+      "LICENSE": {
+        "sha256": "797087750c4103075e96bb7a60202a040812f8679ae2f7263148a1cc0b298d28",
+        "git_blob": "aea2ac60b6f7da90fac664bbe3b82cecdfa9f72a",
+        "url": "https://github.com/rutrum/convert-case/blob/f72ca63c9d579fbab22e361c76e39d31d1e86a2e/LICENSE"
+      }
+    },
+    "status": "The crate declares MIT. Its VCS revision does not include a standalone license. The accompanying upstream MIT text is from a different revision and needs separate review."
+  },
+  "dtor-0.0.6": {
+    "crate_revision": "e8c8b4a82de72311a5257db0502ced728081e745",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "bccaa8b6c09f94e81f06696e179dbe058464bbdfbc823b6d49cada1d71e84ac3",
+        "git_blob": "e662c7862164f4dfb47bd395c151b6f94d5ea1c2",
+        "url": "https://github.com/mmastrac/linktime/blob/e8c8b4a82de72311a5257db0502ced728081e745/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae",
+        "git_blob": "5c304d1a4a7b439f767990bf1360d3283e45d0ee",
+        "url": "https://github.com/mmastrac/linktime/blob/e8c8b4a82de72311a5257db0502ced728081e745/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "dtor-proc-macro-0.0.5": {
+    "crate_revision": "b05136ac964049a1ee29de763d0b119c42258567",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "bccaa8b6c09f94e81f06696e179dbe058464bbdfbc823b6d49cada1d71e84ac3",
+        "git_blob": "e662c7862164f4dfb47bd395c151b6f94d5ea1c2",
+        "url": "https://github.com/mmastrac/linktime/blob/b05136ac964049a1ee29de763d0b119c42258567/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae",
+        "git_blob": "5c304d1a4a7b439f767990bf1360d3283e45d0ee",
+        "url": "https://github.com/mmastrac/linktime/blob/b05136ac964049a1ee29de763d0b119c42258567/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "lyon-1.0.19": {
+    "crate_revision": "56219c95c658d4f39de7b190d98e57d5773ba241",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+        "git_blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+        "url": "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+        "git_blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+        "url": "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "lyon_algorithms-1.0.22": {
+    "crate_revision": "db98d26a1a90076a7a894262dcb51117eef643c8",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+        "git_blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+        "git_blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "lyon_geom-1.0.20": {
+    "crate_revision": "db98d26a1a90076a7a894262dcb51117eef643c8",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+        "git_blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+        "git_blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "lyon_path-1.0.19": {
+    "crate_revision": "56219c95c658d4f39de7b190d98e57d5773ba241",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+        "git_blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+        "url": "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+        "git_blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+        "url": "https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "lyon_tessellation-1.0.23": {
+    "crate_revision": "db98d26a1a90076a7a894262dcb51117eef643c8",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e",
+        "git_blob": "e6d4b179949c58d7a4143d661ccdfecabcebcf54",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "216486f29671a4262efe32af6d84a75bef398127f8c5f369b5c8305983887a06",
+        "git_blob": "47f4fd0e8982271e9b7662380fae36a1ac007cf1",
+        "url": "https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "mac-0.1.1": {
+    "crate_revision": null,
+    "files": {
+      "DEBIAN-COPYRIGHT.txt": {
+        "sha256": "0ac68658a0b05da7a618a2362c6472381bec6a4f91d2a1cd9501cf34fe41118b",
+        "url": "https://metadata.ftp-master.debian.org/changelogs/main/r/rust-mac/rust-mac_0.1.1-1_copyright"
+      }
+    },
+    "status": "The crate supplies a license declaration. Debian's matching source package supplies a separate copyright file. An upstream standalone license file has not been confirmed."
+  },
+  "profiling-1.0.18": {
+    "crate_revision": "8271551172eb6fa4cba47369aedd93790c623df9",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333",
+        "git_blob": "6a84e059ad8b43e03c2b06bc2af4dc1d8442808d",
+        "url": "https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551",
+        "git_blob": "139dce95d473c201a8561ef17536314d8b8cda65",
+        "url": "https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "profiling-procmacros-1.0.18": {
+    "crate_revision": "8271551172eb6fa4cba47369aedd93790c623df9",
+    "files": {
+      "LICENSE-MIT": {
+        "sha256": "c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333",
+        "git_blob": "6a84e059ad8b43e03c2b06bc2af4dc1d8442808d",
+        "url": "https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT"
+      },
+      "LICENSE-APACHE": {
+        "sha256": "10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551",
+        "git_blob": "139dce95d473c201a8561ef17536314d8b8cda65",
+        "url": "https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "seahash-4.1.0": {
+    "crate_revision": "94b632aeac099031c373599313d5b5f0acbbaec0",
+    "files": {
+      "DEBIAN-COPYRIGHT.txt": {
+        "sha256": "268296361f3ec03e3dfb8a893c35318226119c818f5e8b7866d209e24beda60f",
+        "url": "https://metadata.ftp-master.debian.org/changelogs/main/r/rust-seahash/rust-seahash_4.1.0-1_copyright"
+      }
+    },
+    "status": "The crate supplies a license declaration. Debian's matching source package supplies a separate copyright file. An upstream standalone license file has not been confirmed."
+  },
+  "simd_helpers-0.1.0": {
+    "crate_revision": "ca1a2f84aa386d758e98f8a609d990263932fb85",
+    "files": {
+      "LICENSE": {
+        "sha256": "925074fd86b0b58c673359436f49289c2034372a6cfb6be2a138982d6694384b",
+        "git_blob": "a4c0934b7200c6e25b3061dfcb80d51a4d7db47b",
+        "url": "https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/LICENSE"
+      },
+      "THIRD_PARTY_NOTICES.md": {
+        "sha256": "74285857e260109ddfc04409eff411057c0158ee831038ce9fb1782d16ddc3d7",
+        "git_blob": "9eca00b473d5da887b93505bb5e2f2048b527214",
+        "url": "https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/THIRD_PARTY_NOTICES.md"
+      }
+    },
+    "status": "The crate declares MIT. The accompanying license and third-party notices come from a later upstream clarification that explicitly covers version 0.1.0."
+  },
+  "stacksafe-0.1.4": {
+    "crate_revision": "a5c029b7d3a5fe6771ecd79266b6e21313cfa174",
+    "files": {
+      "LICENSE": {
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+        "url": "https://github.com/fast/stacksafe/blob/a5c029b7d3a5fe6771ecd79266b6e21313cfa174/LICENSE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "stacksafe-macro-0.1.4": {
+    "crate_revision": "a5c029b7d3a5fe6771ecd79266b6e21313cfa174",
+    "files": {
+      "LICENSE": {
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+        "url": "https://github.com/fast/stacksafe/blob/a5c029b7d3a5fe6771ecd79266b6e21313cfa174/LICENSE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "svg_fmt-0.4.5": {
+    "crate_revision": "93f414cd572b5c2781df93dbdc068ed13443d05a",
+    "files": {
+      "LICENSE": {
+        "sha256": "7e98bed7f100747aaae7d82ab94fbe6b76fd6b84b09a3aaa413bff8196d0fbb1",
+        "git_blob": "9ad7b40bcf7bb89a9866e5e2e8fdb370fb528e36",
+        "url": "https://github.com/nical/rust_debug/blob/93f414cd572b5c2781df93dbdc068ed13443d05a/LICENSE"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "taffy-0.9.0": {
+    "crate_revision": "599b1b7d7410d97e13bafc4c01fbe6d7a9cf060a",
+    "files": {
+      "LICENSE.md": {
+        "sha256": "a7083ef3dd41a65eeb2162c2c091b0082e2724fb4c6ed029b363c7840d244ecd",
+        "git_blob": "d45edd34912e6f6339bdce580c0c6c0300c4f6f6",
+        "url": "https://github.com/DioxusLabs/taffy/blob/599b1b7d7410d97e13bafc4c01fbe6d7a9cf060a/LICENSE.md"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  },
+  "zune-inflate-0.2.54": {
+    "crate_revision": "69502ce83fdfecdd0beefd677e2abb3781b29d98",
+    "files": {
+      "LICENSE.md": {
+        "sha256": "e870d7fd7819a9f0453c62798cb52ae95d148a8c91dc2de1d983f997143c72de",
+        "git_blob": "ee9ce454f54f6dfd13d10218af4178f07497fde0",
+        "url": "https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE.md"
+      },
+      "LICENSE-ZLIB": {
+        "sha256": "7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352",
+        "git_blob": "582ec653390adaf4893b71f3e113a6ac4d392463",
+        "url": "https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB"
+      }
+    },
+    "status": "Upstream repository license at the exact Cargo VCS revision."
+  }
+}

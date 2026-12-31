@@ -74,8 +74,10 @@ def test(cli, fixtures):
                 else:
                     assert old == scan(root)
                     assert out.exists() == (condition == "existing")
+                # Keep diagnostic text but never include the runner's profile in receipts.
+                detail = expected if valid else result.replace(str(root), "<scratch>").replace(root.as_posix(), "<scratch>")
                 report.append(dict(series=series, missing=missing, case=condition or "missing",
-                                   restored=valid, source_preserved=True, result=expected if valid else result))
+                                   restored=valid, source_preserved=True, result=detail))
     for name, offset in (("stored_recovery_10.rar", 1024), ("with_recovery_rar300.rar", 1024),
                          ("with_recovery.rar", 100), ("with_recovery.rar", 85)):
         with tempfile.TemporaryDirectory(prefix="qz-rr-") as tmp:
@@ -98,6 +100,12 @@ if __name__ == "__main__":
     parser.add_argument("--fixtures", type=Path, required=True, help="rars 0.11.0 tests/fixtures")
     parser.add_argument("--receipt", type=Path, required=True)
     args = parser.parse_args()
+    if not __debug__:
+        raise RuntimeError("RAR regression checks require assertions")
+    binary = digest(args.cli)
     rows = test(args.cli, args.fixtures)
+    assert digest(args.cli) == binary, "CLI changed during recovery checks"
+    for row in rows:
+        row["cli_sha256"] = binary
     args.receipt.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"RAR recovery: {len(rows)} scenarios passed")

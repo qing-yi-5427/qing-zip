@@ -4,6 +4,11 @@ use std::{
     io::{ErrorKind, Write},
 };
 
+#[cfg(windows)]
+mod created;
+#[cfg(windows)]
+pub(super) use created::with_created;
+
 thread_local! {
     static HINTS: RefCell<Vec<(PathBuf, String, Option<u64>)>> = const { RefCell::new(Vec::new()) };
     static ACTIVE: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
@@ -326,14 +331,19 @@ fn private_family(
             }
         }
     }
+    copy_family(parts, ctl)
+}
+
+fn copy_family(parts: &mut [(PathBuf, File)], ctl: &JobControl) -> Result<StagingDir, String> {
+    let mut guards = CheckedDirectories::default();
     #[cfg(all(windows, target_pointer_width = "64"))]
     {
         let required = parts.iter().try_fold(0u64, |size, (_, file)| {
             let bytes = file.metadata().map_err(|error| error.to_string())?.len();
-            size.checked_add(bytes).ok_or_else(|| "ZIP volume snapshot size overflow".to_owned())
+            size.checked_add(bytes).ok_or_else(|| "volume snapshot size overflow".to_owned())
         })?;
         if !has_stage_space(&std::env::temp_dir(), required) {
-            return Err("临时磁盘空间不足，无法读取分卷 ZIP；请释放临时磁盘空间".into());
+            return Err("临时磁盘空间不足，无法读取归档副本。请释放临时磁盘空间。".into());
         }
     }
     let stage = new_fallback_stage(&std::env::temp_dir(), &mut guards)?;
@@ -341,7 +351,8 @@ fn private_family(
     for (part, file) in parts {
         let target = stage
             .path()
-            .join(part.file_name().ok_or("missing ZIP volume name")?);
+            .join(part.file_name().ok_or("missing volume name")?);
+        file.rewind().map_err(|e| e.to_string())?;
         let mut output = File::options()
             .write(true)
             .create_new(true)

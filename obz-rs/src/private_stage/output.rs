@@ -514,6 +514,7 @@ fn verify_empty_directory(file:&File)->Result<(),String>{
 pub(crate) trait LocalOutputProof {
     fn ordinary_primary(&self) -> bool { false }
     fn verify(&self, file: &File) -> Result<Vec<u8>, String>;
+    fn before_publish(&self, _target: &Path) -> Result<(), String> { Ok(()) }
 }
 pub(crate) struct NativeOutputReservation {
     parent: File,
@@ -742,6 +743,9 @@ impl PrivateOutputFile {
         }
         let name = leaf(target.file_name().ok_or("missing output leaf")?)?;
         let publish = |file, parent| {
+            if let Some(proof) = local_proof {
+                proof.before_publish(target)?;
+            }
             if replace_readonly {
                 rename_extraction(file, parent, &name)
             } else {

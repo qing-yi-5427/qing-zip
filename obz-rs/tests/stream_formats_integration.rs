@@ -53,7 +53,12 @@ fn official_electron_asar_matches_original_and_enforces_integrity() {
     fs::write(src.join("nested/same.txt"), b"asar byte contents").unwrap();
     fs::write(src.join("zero"), b"").unwrap();
     let path = t.path().join("test.asar");
-    let tool = PathBuf::from("G:/AI/coding/14-share/REA/node_modules/@electron/asar/bin/asar.mjs");
+    let tool = std::env::var_os("QZIP_ASAR_CLI")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../node_modules/@electron/asar/bin/asar.mjs")
+        });
     let r = Command::new("node")
         .arg(tool)
         .arg("pack")
@@ -182,7 +187,7 @@ fn cli_dispatches_new_stream_formats() {
     use serde_json::{json, Value};
     use std::process::Stdio;
     fn call(request: Value) -> Value {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_obz"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_qzip"))
             .arg("json")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { throw 'Building recovery tests failed' }
 $stage = [IO.Directory]::CreateTempSubdirectory('qing-recovery-tests-')
 $files = @()
 try {
-    foreach ($target in 'obz', 'obz-worker', 'obz_core') {
+    foreach ($target in 'qzip', 'qzip-worker', 'obz_core') {
         $match = @(@($programs) + @($tests) | Where-Object { $_.target.name -ceq $target })
         if ($match.Count -ne 1) { throw "Expected one built executable for $target" }
         $path = Join-Path $stage.FullName "$target.exe"

@@ -41,6 +41,9 @@ impl Limits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
     Ready,
+    /// Verified, but child discovery is waiting on the archive budget.
+    /// Never assemble or publish until the cursor is consumed or kept.
+    Discovering,
     Waiting,
     Pending(String),
     Done,
@@ -76,9 +79,29 @@ pub struct Plan {
     pub undiscovered_sources: u64,
     seen: BTreeSet<String>,
 }
+pub(crate) fn root_limit_notice(count: usize, archives: usize) -> Option<String> {
+    if count <= archives {
+        return None;
+    }
+    if count > 10_000 {
+        return Some(format!("外层压缩包共 {count} 个，超过 10000 个的最大限制。请分批处理。"));
+    }
+    Some(format!(
+        "外层压缩包共 {count} 个，超过上限 {archives}。请将“资源上限”中的“压缩包数”提高到至少 {count}，或分批处理。"
+    ))
+}
+
 impl Plan {
     pub fn new(roots: Vec<Candidate>, limits: Limits) -> Result<Self, String> {
         limits.validate()?;
+        // Root inputs must fit as a whole. Only discovered children may
+        // consume the single bounded overflow explanation in add().
+        if roots.len() > limits.archives {
+            let unique: BTreeSet<_> = roots.iter().map(|root| root.source.as_str()).collect();
+            if let Some(message) = root_limit_notice(unique.len(), limits.archives) {
+                return Err(message);
+            }
+        }
         let mut plan = Self {
             limits,
             nodes: vec![],
@@ -334,6 +357,50 @@ mod tests {
         // The native adapter returns the whole child's tree: its final 照片 folder survives.
         p.assembled(0, p.nodes[1].tree.clone().unwrap());
         assert_eq!(p.nodes[0].tree.as_deref(), Some("final/照片"));
+    }
+    #[test]
+    fn reject_entire_root_set_before_work_when_archive_limit_is_too_low() {
+        let roots = vec![c("a"), c("b"), c("c")];
+        for archives in [1, 2] {
+            let err = Plan::new(
+                roots.clone(),
+                Limits {
+                    archives,
+                    ..Limits::default()
+                },
+            )
+            .err()
+            .expect("no partial session");
+            assert_eq!(Some(err), root_limit_notice(3, archives));
+        }
+        for archives in [3, 8] {
+            let p = Plan::new(
+                roots.clone(),
+                Limits {
+                    archives,
+                    ..Limits::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(p.roots, [0, 1, 2]);
+            assert_eq!(p.undiscovered_sources, 0);
+            assert!(p.nodes.iter().all(|n| n.state == State::Ready));
+        }
+    }
+    #[test]
+    fn root_limit_counts_one_volume_family_once_and_never_suggests_an_invalid_limit() {
+        let p = Plan::new(
+            vec![c("family"), c("family"), c("family")],
+            Limits {
+                archives: 1,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(p.roots, [0]);
+        assert_eq!(p.undiscovered_sources, 0);
+        let message = root_limit_notice(10_001, 256).unwrap();
+        assert!(message.contains("分批处理") && !message.contains("提高"));
     }
     #[test]
     fn volume_aliases_and_repeated_roots_are_only_scheduled_once() {

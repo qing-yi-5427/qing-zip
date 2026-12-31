@@ -555,11 +555,21 @@ impl Prepared {
     pub(super) fn digest(&self) -> [u8; 32] {
         self.target_digest
     }
+    #[cfg(test)]
     pub(crate) fn publish(
+        self,
+        target: &Path,
+        replace: bool,
+        ctl: &JobControl,
+    ) -> Result<File, String> {
+        self.publish_reviewed(target, replace, ctl, None)
+    }
+    pub(crate) fn publish_reviewed(
         mut self,
         target: &Path,
         replace: bool,
         ctl: &JobControl,
+        approved: Option<[u8; 32]>,
     ) -> Result<File, String> {
         self.verify(ctl)?;
         let proof = EfsProof {
@@ -576,7 +586,8 @@ impl Prepared {
             .ok_or("EFS target policy lost")?
             .adopt(file, self.stage.root(), &old_path)?;
         ctl.check()?;
-        output.commit_local_streams(target, replace, &proof)
+        let guarded = super::file_workspace::PublishProof { proof: &proof, approved, control: ctl };
+        output.commit_local_streams(target, replace, &guarded)
     }
     pub(crate) fn verify(&self, ctl: &JobControl) -> Result<(), String> {
         crate::private_stage::verify_native_private_child(self.stage.root(), &self.file)?;
@@ -599,6 +610,7 @@ impl Prepared {
         Ok(())
     }
 }
+#[cfg(test)]
 pub(crate) fn prepare(
     source: &Path,
     parent: &Path,

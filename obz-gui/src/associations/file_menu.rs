@@ -1,20 +1,23 @@
+pub(super) mod plan;
 use super::*;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::{CommitTransaction, CreateTransaction}};
 
 const CLSID: &str = "{B1031E9C-F2AA-4658-8932-E2596415A942}";
-const CLASS: &str = r"Software\Classes\CLSID\{B1031E9C-F2AA-4658-8932-E2596415A942}";
-const VERB: &str = r"Software\Classes\*\shell\qing-zip-compress-files";
+pub(super) const CLASS: &str = r"Software\Classes\CLSID\{B1031E9C-F2AA-4658-8932-E2596415A942}";
+pub(super) const VERB: &str = r"Software\Classes\*\shell\qing-zip-compress-files";
 const OWNER_VALUE: &str = "QingZipExecutable";
 
 fn server_command(exe: &str) -> Result<String, String> {
     Ok(format!("{} --shell-compress-server", quoted_executable(exe)?))
 }
 
-pub(super) fn enabled_for(reg: &Registry, exe: &str) -> Result<bool, String> {
+pub(super) fn enabled_for(reg: &dyn RegistryStore, exe: &str) -> Result<bool, String> {
+    if !dispatch::matches(VERB, Some(CLASS), false, |key, name| reg.read(key,name))? { return Ok(false); }
     for (key, name, value) in [
         (CLASS.to_owned(), OWNER_VALUE, exe.to_owned()),
         (VERB.to_owned(), OWNER_VALUE, exe.to_owned()),
+        (VERB.to_owned(), "Icon", format!("{},0",quoted_executable(exe)?)),
         (VERB.to_owned(), "MultiSelectModel", "Player".to_owned()),
         (VERB.to_owned(), "MUIVerb", "用 qing-zip 压缩…".to_owned()),
         (format!(r"{CLASS}\LocalServer32"), "", server_command(exe)?),
@@ -104,68 +107,33 @@ pub(super) fn update(reg: &Registry, exe: &str, enable: bool) -> Result<(), Stri
 }
 
 fn update_in(tx: Transaction<'_>, exe: &str, enable: bool, fail_after: Option<usize>) -> Result<(), String> {
-    let server = format!(r"{CLASS}\LocalServer32");
-    let command = format!(r"{VERB}\command");
-    let owner_name = wide(OWNER_VALUE)?;
-    let mut previous = None;
-    for root in [CLASS, VERB] {
-        if let Some(key) = tx.open(root, false)? {
-            let raw = query_value(&key, &owner_name)?;
-            let owner = string_data(raw.clone()).filter(|s| raw == Some(string_value(s)));
-            if !enable && owner.as_deref() != Some(exe) { return Ok(()); }
-            let owner = owner.ok_or("此右键入口已有其他注册")?;
-            if previous.as_ref().is_some_and(|path| path != &owner) {
-                return Err("右键入口的注册来自不同安装目录".into());
-            }
-            previous = Some(owner);
-        } else if !enable {
-            return Ok(());
-        }
+    update_checked(tx, exe, enable, fail_after, false)
+}
+
+// Native setup holds the registration mutex for both menu entries.
+pub(super) fn install_local(reg: &Registry, exe: &str) -> Result<(), String> {
+    update_checked(Transaction::start(reg)?, exe, true, None, true)
+}
+
+fn update_checked(
+    tx: Transaction<'_>,
+    exe: &str,
+    enable: bool,
+    fail_after: Option<usize>,
+    local_only: bool,
+) -> Result<(), String> {
+    let Some(plan::Plan { edits, cleanup }) = plan::prepare(
+        exe,
+        enable,
+        tx.handle().is_none(),
+        |path| tx.open(path, false),
+        |key, name| query_value(key, &wide(name)?),
+    )? else {
+        return Ok(());
+    };
+    if local_only {
+        setup::local_only(&edits, exe)?;
     }
-    let old = previous.as_deref().unwrap_or(exe);
-    if !enable {
-        for (path, name, expected) in [(server.as_str(), "", server_command(exe)?),
-                                      (command.as_str(), "DelegateExecute", CLSID.into())] {
-            let Some(key) = tx.open(path, false)? else { return Ok(()); };
-            if query_value(&key, &wide(name)?)? != Some(string_value(&expected)) { return Ok(()); }
-        }
-    }
-    let values = [
-        (CLASS, OWNER_VALUE, old.to_owned(), exe.to_owned()),
-        (server.as_str(), "", server_command(old)?, server_command(exe)?),
-        (VERB, OWNER_VALUE, old.to_owned(), exe.to_owned()),
-        (VERB, "MUIVerb", "用 qing-zip 压缩…".into(), "用 qing-zip 压缩…".into()),
-        (VERB, "Icon", format!("{},0", quoted_executable(old)?), format!("{},0", quoted_executable(exe)?)),
-        (VERB, "MultiSelectModel", "Player".into(), "Player".into()),
-        (command.as_str(), "DelegateExecute", CLSID.into(), CLSID.into()),
-    ];
-    let paths = [server.as_str(), CLASS, command.as_str(), VERB];
-    let mut absent = Vec::new();
-    if enable && tx.handle().is_none() {
-        for path in paths {
-            if tx.open(path, false)?.is_none() { absent.push(path); }
-        }
-    }
-    let mut edits = Vec::new();
-    for (path, name, before, after) in values {
-        let value = match tx.open(path, false)? {
-            Some(key) => query_value(&key, &wide(name)?)?,
-            None => None,
-        };
-        let legacy_single = enable && previous.as_deref() == Some(exe) &&
-            name == "MultiSelectModel" && value == Some(string_value("Single"));
-        if value.is_some() && value != Some(string_value(&before)) && !legacy_single {
-            if enable { return Err("已有其他程序或用户修改过此右键入口".into()); }
-            continue;
-        }
-        let desired = enable.then(|| string_value(&after));
-        if value != desired {
-            let mut change = edit(path, name, desired);
-            change.expected = Some(value);
-            edits.push(change);
-        }
-    }
-    if !enable { edits.reverse(); }
     if tx.handle().is_some() {
         for change in edits {
             let key = tx.open(&change.key, enable)?.ok_or("右键菜单注册项不存在")?;
@@ -175,14 +143,16 @@ fn update_in(tx: Transaction<'_>, exe: &str, enable: bool, fail_after: Option<us
                 None => RegDeleteValueW(key.0, PCWSTR(name.as_ptr())),
             } }.ok().map_err(|e| e.to_string())?;
         }
-    } else if let Err(error) = apply_edits(tx.reg, edits, fail_after) {
-        for path in absent {
-            tx.remove_if_empty(path).map_err(|e| format!("{error}；无法清理空注册项：{e}"))?;
+    } else if let Err(error) = plan::apply_fallback(tx.reg, exe, enable, edits, fail_after) {
+        if enable {
+            for path in &cleanup {
+                tx.remove_if_empty(path).map_err(|e| format!("{error}；无法清理空注册项：{e}"))?;
+            }
         }
         return Err(error);
     }
     if !enable {
-        for path in paths { tx.remove_if_empty(path)?; }
+        for path in &cleanup { tx.remove_if_empty(path)?; }
     }
     if let Some(handle) = tx.handle() {
         unsafe { CommitTransaction(handle) }.map_err(|e| e.to_string())?;
@@ -190,13 +160,11 @@ fn update_in(tx: Transaction<'_>, exe: &str, enable: bool, fail_after: Option<us
     Ok(())
 }
 
-#[tauri::command]
 pub fn file_compression_menu_enabled() -> Result<bool, String> {
     let _lock = registration_lock()?;
     enabled_for(&Registry::user(), &executable_path()?)
 }
 
-#[tauri::command]
 pub fn set_file_compression_menu(enabled: bool) -> Result<bool, String> {
     let _lock = registration_lock()?;
     let exe = executable_path()?;

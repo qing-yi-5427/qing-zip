@@ -78,6 +78,7 @@ pub fn copy(
     // the local transfer's per-item atomic commits and honest partial errors.
     let local_options = EngineOptions {
         overwrite: opts.overwrite.clone(),
+        reviewed_workspace: opts.reviewed_workspace.clone(),
         control: Some(ctl),
         ..Default::default()
     };

@@ -1,4 +1,6 @@
+mod ownership;
 use super::{RawValue, Registry};
+use ownership::Policy;
 use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
@@ -32,6 +34,7 @@ const PRODUCT: &str = if cfg!(target_arch = "aarch64") {
 // The installer creates only small shortcut templates. Never read an unbounded
 // replacement on the Desktop or Start menu when deciding ownership.
 const MAX_LINK: usize = 32 * 1024;
+const HEADER: &[u8] = &[0x4c, 0, 0, 0, 1, 0x14, 2, 0];
 const SLOTS: [&str; 3] = ["start", "uninstall", "desktop"];
 fn known_folder(id: &GUID) -> Result<PathBuf, String> {
     let raw =
@@ -87,34 +90,38 @@ fn open_options(write: bool) -> OpenOptions {
 fn record(owner: &Path, link: &Path, file: &File, bytes: &[u8]) -> io::Result<RawValue> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(handle(file), &mut info) }?;
-    let mut data = Vec::new();
-    for path in [owner, link] {
-        data.extend(
-            path.as_os_str()
-                .encode_wide()
-                .chain(Some(0))
-                .flat_map(u16::to_le_bytes),
-        );
-    }
-    for value in [
-        info.dwVolumeSerialNumber,
-        info.nFileIndexHigh,
-        info.nFileIndexLow,
-    ] {
-        data.extend(value.to_le_bytes());
-    }
-    data.extend(bytes);
-    if data.len() > 65536 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "shortcut ownership record too large",
-        ));
-    }
-    Ok(RawValue {
-        kind: REG_BINARY,
-        data,
-    })
+    ownership::stamp(
+        owner,
+        link,
+        [
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow,
+        ],
+        bytes,
+    )
 }
+
+fn current_stamp(owner: &Path, link: &Path, file: &mut File) -> Result<Option<RawValue>, String> {
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    if !metadata.is_file()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
+        || metadata.len() > MAX_LINK as u64
+    {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_LINK as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_LINK || metadata.len() != bytes.len() as u64 {
+        return Ok(None);
+    }
+    record(owner, link, file, &bytes)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
 fn install(
     reg: &Registry,
     owner: &Path,
@@ -122,16 +129,49 @@ fn install(
     link: &Path,
     template: &Path,
 ) -> Result<(), String> {
+    install_checked(reg, owner, slot, link, template, Policy::Legacy)
+}
+
+fn install_checked(
+    reg: &Registry,
+    owner: &Path,
+    slot: &str,
+    link: &Path,
+    template: &Path,
+    policy: Policy,
+) -> Result<(), String> {
+    let previous = if policy == Policy::Native {
+        ownership::review(reg, owner, slot, link)?
+    } else {
+        None
+    };
     let mut bytes = Vec::new();
     File::open(template)
         .and_then(|f| f.take(MAX_LINK as u64 + 1).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_LINK || !bytes.starts_with(&[0x4c, 0, 0, 0, 1, 0x14, 2, 0]) {
+    if bytes.len() > MAX_LINK || !bytes.starts_with(HEADER) {
         return Err("invalid installer shortcut template".into());
     }
     let mut file = match open_options(true).open(link) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            if policy == Policy::Legacy {
+                return Ok(());
+            }
+            let previous = previous.as_ref().ok_or(ownership::CONFLICT)?;
+            let mut existing = OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ.0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+                .open(link)
+                .map_err(|e| e.to_string())?;
+            return ownership::confirm(
+                reg,
+                slot,
+                previous,
+                current_stamp(owner, link, &mut existing)?.as_ref(),
+            );
+        }
         Err(e) => return Err(e.to_string()),
     };
     let mut publish = || -> Result<(), String> {
@@ -139,6 +179,9 @@ fn install(
             .and_then(|_| file.flush())
             .map_err(|e| e.to_string())?;
         let stamp = record(owner, link, &file, &bytes).map_err(|e| e.to_string())?;
+        if policy == Policy::Native {
+            return ownership::publish(reg, slot, previous.as_ref(), &stamp);
+        }
         reg.write(&record_key(), slot, Some(&stamp))
     };
     if let Err(e) = publish() {
@@ -148,7 +191,21 @@ fn install(
     Ok(())
 }
 fn remove(reg: &Registry, owner: &Path, slot: &str, link: &Path) -> Result<bool, String> {
-    let Some(stamp) = reg.read(&record_key(), slot)? else {
+    remove_checked(reg, owner, slot, link, Policy::Legacy)
+}
+
+fn remove_checked(
+    reg: &Registry,
+    owner: &Path,
+    slot: &str,
+    link: &Path,
+    policy: Policy,
+) -> Result<bool, String> {
+    let stamp = match policy {
+        Policy::Legacy => reg.read(&record_key(), slot)?,
+        Policy::Native => ownership::review(reg, owner, slot, link)?,
+    };
+    let Some(stamp) = stamp else {
         return Ok(false);
     };
     let mut file = match open_options(false).open(link) {
@@ -156,24 +213,37 @@ fn remove(reg: &Registry, owner: &Path, slot: &str, link: &Path) -> Result<bool,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.to_string()),
     };
-    let metadata = file.metadata().map_err(|e| e.to_string())?;
-    if !metadata.is_file()
-        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
-        || metadata.len() > MAX_LINK as u64
-    {
-        return Ok(false);
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let actual = record(owner, link, &file, &bytes).map_err(|e| e.to_string())?;
-    if actual != stamp {
+    let actual = current_stamp(owner, link, &mut file)?;
+    if policy == Policy::Native {
+        ownership::confirm(reg, slot, &stamp, actual.as_ref())?;
+    } else if actual.as_ref() != Some(&stamp) {
         return Ok(false);
     }
     remove_file(&file).map_err(|e| e.to_string())?;
+    if policy == Policy::Native {
+        ownership::retire(reg, slot, &stamp)?;
+    }
     Ok(true)
 }
 pub(crate) fn configure(args: &[OsString]) -> Option<Result<(), String>> {
     match args {
+        [command, rest @ ..] if command == "--install-native-shortcut" => Some((|| {
+            let [slot, template] = rest else {
+                return Err("无效的快捷方式参数。".into());
+            };
+            super::settings::connected()?;
+            let _guard = super::registration_lock()?;
+            let owner = std::env::current_exe().map_err(|e| e.to_string())?;
+            let slot = slot.to_str().ok_or("invalid shortcut slot")?;
+            install_checked(
+                &Registry::user(),
+                &owner,
+                slot,
+                &slot_path(slot)?,
+                Path::new(template),
+                Policy::Native,
+            )
+        })()),
         [command, slot, template] if command == "--install-owned-shortcut" => Some((|| {
             let owner = std::env::current_exe().map_err(|e| e.to_string())?;
             let slot = slot.to_str().ok_or("invalid shortcut slot")?;
@@ -185,23 +255,42 @@ pub(crate) fn configure(args: &[OsString]) -> Option<Result<(), String>> {
                 Path::new(template),
             )
         })()),
-        [command] if command == "--uninstall-owned-shortcuts" => Some((|| {
-            let reg = Registry::user();
-            let owner = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut errors = Vec::new();
-            for slot in SLOTS {
-                if let Err(error) =
-                    slot_path(slot).and_then(|path| remove(&reg, &owner, slot, &path))
-                {
-                    errors.push(format!("{slot}: {error}"));
+        [command, ..] if command == "--uninstall-native-shortcuts" && args.len() != 1 => {
+            Some(Err("移除快捷方式不接受其他参数。".into()))
+        }
+        [command]
+            if command == "--uninstall-owned-shortcuts"
+                || command == "--uninstall-native-shortcuts" =>
+        {
+            Some((|| {
+                let native = command == "--uninstall-native-shortcuts";
+                let _guard = if native {
+                    super::settings::connected()?;
+                    Some(super::registration_lock()?)
+                } else {
+                    None
+                };
+                let reg = Registry::user();
+                let owner = std::env::current_exe().map_err(|e| e.to_string())?;
+                let mut errors = Vec::new();
+                for slot in SLOTS {
+                    if let Err(error) = slot_path(slot).and_then(|path| {
+                        if native {
+                            remove_checked(&reg, &owner, slot, &path, Policy::Native)
+                        } else {
+                            remove(&reg, &owner, slot, &path)
+                        }
+                    }) {
+                        errors.push(format!("{slot}: {error}"));
+                    }
                 }
-            }
-            if errors.is_empty() {
-                Ok(())
-            } else {
-                Err(errors.join("; "))
-            }
-        })()),
+                if errors.is_empty() {
+                    Ok(())
+                } else {
+                    Err(errors.join("; "))
+                }
+            })())
+        }
         _ => None,
     }
 }

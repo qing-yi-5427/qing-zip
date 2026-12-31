@@ -60,6 +60,20 @@ fn part(leaf: &str) -> Option<(&str, &str, &str)> {
     Some((&base[..i], digits, ext))
 }
 
+/// Identify a possible recovery-volume family without touching the file
+/// system. This hint only chooses a dialog. Discovery and verification still
+/// run on the original path before the engine can publish a recovered copy.
+pub fn rar_recovery_group(path: &Path) -> Option<PathBuf> {
+    let leaf = path.file_name()?.to_str()?;
+    let (stem, ext) = leaf.rsplit_once('.')?;
+    if !ext.eq_ignore_ascii_case("rev") || stem.len() < 6 {
+        return None;
+    }
+    let lower = leaf.to_ascii_lowercase();
+    let (prefix, _, _) = part(&lower)?;
+    Some(path.with_file_name(prefix))
+}
+
 impl Family {
     pub fn discover(path: &Path) -> Option<Self> {
         let leaf = path.file_name()?.to_str()?;

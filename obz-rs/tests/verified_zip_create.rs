@@ -20,9 +20,9 @@ fn regular_create_reports_progress_and_cancels_without_publication() {
         let package = tempfile::tempdir().unwrap();
         let host = package.path().join("test-host.exe");
         fs::copy(std::env::current_exe().unwrap(), &host).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_obz"), package.path().join("obz.exe")).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_qzip"), package.path().join("qzip.exe")).unwrap();
         if with_helper {
-            fs::copy(env!("CARGO_BIN_EXE_obz-worker"), package.path().join("obz-worker.exe")).unwrap();
+            fs::copy(env!("CARGO_BIN_EXE_qzip-worker"), package.path().join("qzip-worker.exe")).unwrap();
         }
         let result = Command::new(host)
             .args([
@@ -103,7 +103,7 @@ fn regular_create_reports_progress_and_cancels_without_publication() {
         );
         thread::sleep(Duration::from_millis(2));
     }
-    let helper = std::env::current_exe().unwrap().with_file_name("obz-worker.exe");
+    let helper = std::env::current_exe().unwrap().with_file_name("qzip-worker.exe");
     if helper.exists() {
         // The small image remains pinned while the acknowledged worker encodes.
         assert!(fs::File::options().write(true).open(&helper).is_err());

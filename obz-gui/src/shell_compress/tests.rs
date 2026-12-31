@@ -33,6 +33,13 @@ fn private_startup_modes_require_their_exact_arguments() {
     ] {
         assert_eq!(mode(args).unwrap().unwrap(), Startup::Server);
     }
+    for args in [
+        &["--shell-compress-folder-server"][..],
+        &["--shell-compress-folder-server", "-embedding"],
+        &["--shell-compress-folder-server", "/Embedding"],
+    ] {
+        assert_eq!(mode(args).unwrap().unwrap(), Startup::FolderServer);
+    }
     assert_eq!(
         mode(&["--unregister-compress-menu"]).unwrap().unwrap(),
         Startup::Unregister
@@ -40,6 +47,8 @@ fn private_startup_modes_require_their_exact_arguments() {
     for args in [
         &["--unregister-compress-menu", "extra"][..],
         &["--shell-compress-server", "unexpected"],
+        &["--shell-compress-folder-server", "--unregister-compress-menu"],
+        &["--shell-compress-folder-server", "/Embedding", "extra"],
         &["--shell-compress-server", "-Embedding", "extra"],
     ] {
         assert!(mode(args).unwrap().is_err());
@@ -114,6 +123,7 @@ impl Server {
             .env(TEST_ID, format!("{:032x}", id.to_u128()))
             .env(TEST_IDLE, idle.to_string())
             .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .spawn()
             .unwrap();
         let mut server = Self(child);
@@ -191,13 +201,24 @@ fn explorer_selection_crosses_the_process_boundary_as_one_complete_group() {
         .iter()
         .map(|p| crate::instance::canonical_archive_path(p.to_str().unwrap().into()).unwrap())
         .collect();
+    let folder = root.join("相册");
+    fs::create_dir(&folder).unwrap();
+    let folder_name = crate::desktop::canonical_spelling(&folder, true).unwrap();
     unsafe {
         assert!(execute.Execute().is_err());
-        selection
-            .SetSelection(&shell_array(&[paths[0].clone(), root.into()]))
-            .unwrap();
+        // A disappearing member must reject the entire selection. Folders
+        // themselves have been valid sources since mixed compression landed.
+        let gone = root.join("gone.txt");
+        fs::write(&gone, b"test").unwrap();
+        selection.SetSelection(&shell_array(&[paths[0].clone(), gone.clone()])).unwrap();
+        fs::remove_file(gone).unwrap();
         assert!(execute.Execute().is_err());
         assert!(!root.join("calls").exists());
+        for pair in [[folder.clone(), paths[0].clone()], [paths[0].clone(), folder]] {
+            selection.SetSelection(&shell_array(&pair)).unwrap();
+            execute.Execute().unwrap();
+            assert!(execute.Execute().is_err());
+        }
         selection.SetSelection(&shell_array(&paths)).unwrap();
         assert_eq!(
             selection
@@ -223,7 +244,11 @@ fn explorer_selection_crosses_the_process_boundary_as_one_complete_group() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(calls, [expected]);
+    assert_eq!(calls, [
+        vec![folder_name.clone(),expected[0].clone()],
+        vec![expected[0].clone(),folder_name],
+        expected,
+    ]);
     drop(selection);
     drop(execute);
     server.wait_for_exit();
@@ -264,6 +289,19 @@ fn ordinary_shell_command_accepts_whole_groups_and_rejects_overflow() {
     }
     let long = vec!["中😀".repeat(110); 128];
     assert!(compression_command(exe, &long).is_err());
+    assert!(compression_command(exe, &[]).is_err());
+
+    // Include the terminating NUL, both quote pairs and a non-BMP character.
+    // Keep the command inert. No child process or Shell client is used here.
+    let exe = Path::new(r"C:\应用 程序\qing-zip.exe");
+    let mut name = String::from(r"C:\Data\中文 'quoted' 🧊 ");
+    let line = format!(r#""{}" --compress-files "{name}""#, exe.display());
+    name.push_str(&"x".repeat(32767 - line.encode_utf16().count() - 1));
+    let cmd = compression_command(exe, std::slice::from_ref(&name)).unwrap();
+    assert_eq!(cmd.get_program(), exe);
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), [SWITCH, name.as_str()]);
+    name.push('x');
+    assert!(compression_command(exe, &[name]).is_err());
 }
 
 #[test]

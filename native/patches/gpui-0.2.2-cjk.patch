@@ -1,0 +1,32 @@
+--- a/src/text_system/line_layout.rs
++++ b/src/text_system/line_layout.rs
+@@ -164,16 +164,19 @@
+ 
+             // Here is very similar to `LineWrapper::wrap_line` to determine text wrapping,
+             // but there are some differences, so we have to duplicate the code here.
+-            if LineWrapper::is_word_char(ch) {
+-                if prev_ch == ' ' && ch != ' ' && first_non_whitespace_ix.is_some() {
+-                    last_candidate_ix = Some(boundary);
+-                    last_candidate_x = x;
+-                }
+-            } else {
+-                if ch != ' ' && first_non_whitespace_ix.is_some() {
+-                    last_candidate_ix = Some(boundary);
+-                    last_candidate_x = x;
+-                }
++            // qing-zip modification. Prefer the preceding legal break over
++            // an isolated Chinese stop, or an opening quote at the line end.
++            // Leave the emergency break below intact for very narrow labels.
++            let candidate = ch != ' '
++                && first_non_whitespace_ix.is_some()
++                && (prev_ch == ' ' || !LineWrapper::is_word_char(ch));
++            if candidate
++                && !matches!(ch, '，' | '。' | '、' | '；' | '：' | '！' | '？' | '…'
++                    | '）' | '》' | '〉' | '」' | '』' | '】' | '〕' | '”' | '’' | '％')
++                && !matches!(prev_ch, '（' | '《' | '〈' | '「' | '『' | '【' | '〔' | '“' | '‘')
++            {
++                last_candidate_ix = Some(boundary);
++                last_candidate_x = x;
+             }
+ 
+             if ch != ' ' && first_non_whitespace_ix.is_none() {

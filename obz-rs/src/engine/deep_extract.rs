@@ -3,9 +3,10 @@
 //! raw streams additionally have an enforced stdout write bound.
 use super::*;
 use crate::deep_extract_plan::{Candidate, Limits, Plan, State};
-use crate::engine_password::password_error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+
+mod discovery;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -104,6 +105,9 @@ pub struct Report {
     pub max_depth: usize,
     pub summary: String,
     pub retained_archives: Vec<String>,
+    /// Sorted zero-based positions in retained_archives. A path may itself
+    /// contain our display separator, so consumers must not split it.
+    pub retained_root_indices: Vec<usize>,
     pub undiscovered_sources: u64,
     pub publish_error: Option<String>,
     pub finished: bool,
@@ -132,12 +136,12 @@ pub struct Session {
     finished: bool,
     publish_error: Option<String>,
     serial: usize,
-    passwords: Vec<String>,
+    // At most one supplied credential per approved node. Roots are the
+    // explicit initial selection. A child requires its own manual resume.
+    supplied: HashMap<usize, (String, bool)>,
     root_passwords: HashMap<usize, String>,
-    // Consent belongs to the individual password, including later retries.
-    password_saving: std::collections::HashSet<String>,
     used_passwords: Vec<(String, String)>,
-    probes: HashMap<PathBuf, Option<Kind>>,
+    deferred: discovery::Deferred,
     verified_bytes: u64,
     estimated: bool,
     publication: file_workspace::DeepPublicationLedger,
@@ -159,8 +163,8 @@ impl Drop for Session {
             }
         }
         self.options.password = None;
-        self.passwords.clear();
-        self.password_saving.clear();
+        self.supplied.clear();
+        self.root_passwords.clear();
     }
 }
 fn string(path: &Path) -> Result<String, String> {
@@ -198,6 +202,14 @@ fn application_extension(path: &Path) -> bool {
             "potm",
             "ppsx",
             "ppsm",
+            "vsdx",
+            "vsdm",
+            "vssx",
+            "vssm",
+            "vstx",
+            "vstm",
+            "xps",
+            "oxps",
             "odt",
             "ods",
             "odp",
@@ -324,10 +336,13 @@ fn sniff(path: &Path) -> Result<Option<Kind>, String> {
     Ok(extension_hint(path).then_some(Kind::Archive))
 }
 pub fn application_container(entries: &[Entry]) -> bool {
-    let mut office_marker = false;
+    let mut content_types = false;
+    let mut package_relationships = false;
     let mut office_payload = false;
     let mut android_manifest = false;
     let mut android_payload = false;
+    let mut appx_manifest = false;
+    let mut appx_blocks = false;
     let mut mimetype = false;
     let mut publication_payload = false;
     for entry in entries {
@@ -335,14 +350,22 @@ pub fn application_container(entries: &[Entry]) -> bool {
         let first = components.next().unwrap_or_default();
         match components.next() {
             None => {
-                office_marker |= first.eq_ignore_ascii_case("[content_types].xml");
+                content_types |= !entry.is_dir && first.eq_ignore_ascii_case("[content_types].xml");
                 android_manifest |= first.eq_ignore_ascii_case("androidmanifest.xml");
                 android_payload |= first.eq_ignore_ascii_case("classes.dex");
+                appx_manifest |= first.eq_ignore_ascii_case("appxmanifest.xml");
+                appx_blocks |= first.eq_ignore_ascii_case("appxblockmap.xml");
                 mimetype |= first.eq_ignore_ascii_case("mimetype");
                 publication_payload |= first.eq_ignore_ascii_case("content.xml");
             }
             Some(second) => {
-                office_payload |= ["word", "xl", "ppt"].iter().any(|dir| first.eq_ignore_ascii_case(dir));
+                office_payload |= ["word", "xl", "ppt", "visio"].iter().any(|dir| first.eq_ignore_ascii_case(dir));
+                // OPC root relationships also identify renamed XPS/OXPS and
+                // other document packages. Nested parts alone are insufficient.
+                package_relationships |= !entry.is_dir
+                    && first.eq_ignore_ascii_case("_rels")
+                    && second.eq_ignore_ascii_case(".rels")
+                    && components.next().is_none();
                 android_payload |= first.eq_ignore_ascii_case("res");
                 if first.eq_ignore_ascii_case("meta-inf") && components.next().is_none() {
                     if second.eq_ignore_ascii_case("manifest.mf") {
@@ -353,8 +376,9 @@ pub fn application_container(entries: &[Entry]) -> bool {
             }
         }
     }
-    (office_marker && office_payload)
+    (content_types && (office_payload || package_relationships))
         || (android_manifest && android_payload)
+        || (appx_manifest && appx_blocks)
         || (mimetype && publication_payload)
 }
 
@@ -689,6 +713,59 @@ fn missing_volume_key(path: &Path, family: &str) -> String {
     )
 }
 
+// Use one first-volume, missing-family and file-identity rule in both the
+// background review and the authoritative session. Review never decodes data.
+fn resolve_root(input: &Path, peers: &[PathBuf]) -> (PathBuf, String, Option<Kind>) {
+    match first_volume(input) {
+        Ok(path) => {
+            let key = source_key(&path);
+            (path, key, None)
+        }
+        Err(error) => {
+            let (key, kind) = match volume_member(input, peers) {
+                crate::deep_volume_plan::Member::Later { family, expected, .. } => {
+                    (missing_volume_key(input, &family), Kind::MissingFirst(expected))
+                }
+                _ => (source_key(input), Kind::Invalid(error)),
+            };
+            (input.to_owned(), key, Some(kind))
+        }
+    }
+}
+
+/// Read-only feedback before a batch is admitted. Session::start repeats
+/// this check immediately before creation and still handles any IO error.
+pub fn review_recovery_base(base: &Path) -> Result<(), String> {
+    no_links(base).map_err(|e| format!("无法使用恢复目录，请检查路径。{e}"))?;
+    match fs::symlink_metadata(base) {
+        Ok(meta) if !meta.is_dir() => {
+            Err("恢复目录指向现有文件。请选择文件夹，或输入新文件夹的完整路径。".into())
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("无法读取恢复目录，请检查路径。{e}")),
+    }
+}
+
+pub fn review_root_limit<'a>(
+    inputs: impl Iterator<Item = &'a str>,
+    archives: usize,
+    ctl: &JobControl,
+) -> Result<Option<String>, String> {
+    let mut peers = Vec::new();
+    for path in inputs {
+        ctl.check()?;
+        peers.push(absolute(path)?);
+    }
+    let mut sources = HashSet::new();
+    for input in &peers {
+        ctl.check()?;
+        sources.insert(resolve_root(input, &peers).1);
+    }
+    ctl.check()?;
+    Ok(crate::deep_extract_plan::root_limit_notice(sources.len(), archives))
+}
+
 fn measure(path: &Path, ctl: &JobControl) -> Result<(u64, u64), String> {
     ctl.check()?;
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
@@ -733,9 +810,6 @@ impl Session {
                 .join("qing-zip")
                 .join("DeepRecovery")
         };
-        no_links(&base)?;
-        fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-        let stage = ShellDragDirectory::create_named_in(&base, "deep-")?;
         let peers = inputs
             .iter()
             .map(|p| absolute(p))
@@ -746,38 +820,13 @@ impl Session {
         let mut sources = HashMap::new();
         for input in &peers {
             ctl.check()?;
-            let (path, kind) = match first_volume(input) {
-                Ok(path) => {
-                    let kind = match sniff(&path) {
-                        Ok(Some(kind)) => kind,
-                        Ok(None) => {
-                            Kind::Invalid(format!("未识别为支持的压缩包：{}", path.display()))
-                        }
-                        Err(error) => Kind::Invalid(error),
-                    };
-                    (path, kind)
-                }
-                Err(error) => (
-                    input.clone(),
-                    match volume_member(input, &peers) {
-                        crate::deep_volume_plan::Member::Later { expected, .. } => {
-                            Kind::MissingFirst(expected)
-                        }
-                        _ => Kind::Invalid(error),
-                    },
-                ),
-            };
+            let (path, key, issue) = resolve_root(input, &peers);
+            let kind = issue.unwrap_or_else(|| match sniff(&path) {
+                Ok(Some(kind)) => kind,
+                Ok(None) => Kind::Invalid(format!("未识别为支持的压缩包：{}", path.display())),
+                Err(error) => Kind::Invalid(error),
+            });
             add_root_family(&path, &mut root_inputs, &mut directories);
-            let key = if matches!(kind, Kind::MissingFirst(_)) {
-                match volume_member(&path, &peers) {
-                    crate::deep_volume_plan::Member::Later { family, .. } => {
-                        missing_volume_key(&path, &family)
-                    }
-                    _ => source_key(&path),
-                }
-            } else {
-                source_key(&path)
-            };
             roots.push(Candidate {
                 source: key.clone(),
                 name: ordinary_name(&path),
@@ -796,15 +845,23 @@ impl Session {
         if plan.roots.len() > 1 && !options.selected.is_empty() {
             return Err("批量深度解压不支持跨压缩包选定范围".into());
         }
+        ctl.check()?;
+        review_recovery_base(&base)?;
+        fs::create_dir_all(&base).map_err(|e| format!("无法创建恢复目录：{}。{e}", base.display()))?;
+        let stage = ShellDragDirectory::create_named_in(&base, "deep-")?;
         options.verification_capture = None;
         options.verification_reuse = None;
         fs::write(stage.path().join("恢复说明.txt"), super::recovery_files::NOTE).map_err(|e| e.to_string())?;
         if let Some(password) = options.password.as_deref() {
             crate::engine_password::validate(password)?;
         }
-        let password_saving = options.password.iter()
-            .filter(|_| options.extraction_password_use.is_some()).cloned().collect();
-        let passwords = options.password.take().into_iter().collect();
+        let mut supplied = HashMap::new();
+        if let Some(password) = options.password.take() {
+            let remember = options.extraction_password_use.is_some();
+            for &root in &plan.roots {
+                supplied.insert(root, (password.clone(), remember));
+            }
+        }
         Ok(Self {
             stage: Some(stage),
             pause_snapshot: None,
@@ -824,11 +881,10 @@ impl Session {
             finished: false,
             publish_error: None,
             serial: 0,
-            passwords,
+            supplied,
             root_passwords: HashMap::new(),
-            password_saving,
             used_passwords: Vec::new(),
-            probes: HashMap::new(),
+            deferred: Default::default(),
             verified_bytes: 0,
             estimated: false,
             publication: Default::default(),
@@ -874,33 +930,18 @@ impl Session {
         } else {
             self.plan.retry(node)?;
         }
-        // Only retain the supplied password during this drive, and clear it afterwards.
-        if let Some(password) = password {
-            if remember {
-                self.password_saving.insert(password.clone());
-            } else {
-                self.password_saving.remove(&password);
-                self.used_passwords.retain(|(_, value)| value != &password);
-            }
-            self.passwords.retain(|p| p != &password);
-            self.passwords.insert(0, password);
-            self.passwords.truncate(16);
-            self.password_saving.retain(|value| self.passwords.contains(value));
-            // A newly supplied credential also retries other password-paused branches once.
-            for (id, item) in self.plan.nodes.iter_mut().enumerate() {
-                if id != node
-                    && item.tree.is_none()
-                    && item.depth <= self.plan.limits.depth
-                    && id < self.plan.limits.archives
-                    && matches!(&item.state,State::Pending(error) if password_error(error))
-                {
-                    item.state = State::Ready;
+        self.supplied.remove(&node);
+        if !skip {
+            if let Some(password) = password {
+                if !remember {
+                    self.used_passwords.retain(|(_, value)| value != &password);
                 }
+                self.supplied.insert(node, (password, remember));
             }
         }
         Ok(())
     }
-    fn decode(&mut self, id: usize, ctl: &JobControl) -> Result<(), String> {
+    fn decode(&mut self, id: usize, ctl: &JobControl, remember: bool) -> Result<(), String> {
         let location = self.locator(id);
         let depth = self.plan.nodes[id].depth;
         let context = format!(
@@ -939,7 +980,7 @@ impl Session {
             return Err(error.clone());
         }
         let mut opts = self.options.clone();
-        opts.extraction_password_use = opts.password.as_ref().is_some_and(|password| self.password_saving.contains(password))
+        opts.extraction_password_use = (remember && opts.password.is_some())
             .then(|| Arc::new(ExtractionPasswordUse::default()));
         opts.control = Some(ctl.clone());
         opts.overwrite = "error".into();
@@ -996,7 +1037,7 @@ impl Session {
             if !archive {
                 let required = declared.unwrap_or(65536).checked_add(reserve).ok_or("空间需求溢出")?;
                 if !has_stage_space(stage.path(), required) {
-                    return Err("恢复目录所在磁盘空间不足；请更改位置或释放空间后重试".into());
+                    return Err(super::RECOVERY_SPACE_HINT.into());
                 }
             }
             fs::create_dir(&tree).map_err(|e| e.to_string())?;
@@ -1086,126 +1127,7 @@ impl Session {
             }
         }
         ctl.check()?;
-        let mut paths = vec![];
-        for entry in &entries {
-            if !entry.is_dir && selected.contains(&entry.name) {
-                paths.push(tree.join(validate_name(&entry.name)?));
-            }
-        }
-        paths.sort_by_key(|path| !crate::deep_volume_plan::first_probe(&ordinary_name(path)));
-        // Bounded discovery: once the archive queue is full, retain the remaining files.
-        let mut candidates = vec![];
-        let mut archive_parts = HashSet::new();
-        let mut possible_companions = HashSet::new();
-        for path in &paths {
-            ctl.check()?;
-            if self.plan.nodes.len() + candidates.len() > self.plan.limits.archives {
-                self.plan.undiscovered_sources += 1;
-                self.plan.nodes[id].unscanned = true;
-                break;
-            }
-            let mut companion = possible_companions.contains(path);
-            if let crate::deep_volume_plan::Member::Later {
-                family: group,
-                expected,
-                first,
-            } = volume_member(path, &paths)
-            {
-                if first.is_none() {
-                    let key = missing_volume_key(path, &group);
-                    if !self.sources.contains_key(&key) {
-                        self.sources.insert(
-                            key.clone(),
-                            Source {
-                                path: path.clone(),
-                                parts: vec![],
-                                kind: Kind::MissingFirst(expected),
-                            },
-                        );
-                        candidates.push(Candidate {
-                            source: key,
-                            name: path
-                                .strip_prefix(&tree)
-                                .map_err(|e| e.to_string())?
-                                .to_string_lossy()
-                                .into_owned(),
-                        });
-                    }
-                    continue;
-                }
-                companion = true;
-            }
-            let kind = if let Some(cached) = self.probes.get(path) {
-                cached.clone()
-            } else {
-                let probed = sniff(path)?;
-                self.probes.insert(path.clone(), probed.clone());
-                probed
-            };
-            if companion && (kind.is_none() || !standalone_archive(path, &opts)) {
-                self.retained_matching_files.insert(format!(
-                    "{} → {}",
-                    self.locator(id).join(" → "),
-                    path.strip_prefix(&tree)
-                        .map_err(|e| e.to_string())?
-                        .display()
-                ));
-                continue;
-            }
-            if let Some(kind) = kind {
-                let key = source_key(path);
-                possible_companions.extend(family(path, &paths).into_iter().filter(|p| p != path));
-                // Names propose discovery groups only. The decoder verified this exact
-                // source; no inferred sibling ever receives deletion/collapse authority.
-                let parts = vec![path.clone()];
-                archive_parts.insert(path.clone());
-                self.sources.insert(
-                    key.clone(),
-                    Source {
-                        path: path.clone(),
-                        parts,
-                        kind,
-                    },
-                );
-                candidates.push(Candidate {
-                    source: key,
-                    name: path
-                        .strip_prefix(&tree)
-                        .map_err(|e| e.to_string())?
-                        .to_string_lossy()
-                        .into_owned(),
-                });
-            }
-        }
-        let mut pure = candidates.len() == 1
-            && crate::deep_volume_plan::contains_only_confirmed(&paths, |p| {
-                archive_parts.contains(p)
-            });
-        if pure {
-            let mut directories = entries
-                .iter()
-                .filter(|entry| entry.is_dir && selected.contains(&entry.name))
-                .peekable();
-            if directories.peek().is_some() {
-                let populated: HashSet<_> = paths
-                    .iter()
-                    .flat_map(|path| {
-                        path.ancestors()
-                            .skip(1)
-                            .take_while(|parent| parent.starts_with(&tree))
-                    })
-                    .map(path_key)
-                    .collect();
-                for entry in directories {
-                    let directory = tree.join(validate_name(&entry.name)?);
-                    if !populated.contains(&path_key(&directory)) {
-                        pure = false;
-                        break;
-                    }
-                }
-            }
-        }
-        self.plan.decoded(id, string(&tree)?, candidates, pure);
+        self.discover(id, tree, &entries, &selected, ctl)?;
         if let Some((evidence, password)) = opts.extraction_password_use.zip(opts.password) {
             if evidence.verified(observed.0 as usize)
                 && !self.used_passwords.iter().any(|(_, used)| used == &password)
@@ -1314,17 +1236,7 @@ impl Session {
         Ok(())
     }
     pub fn drive(&mut self, ctl: &JobControl) -> Result<Report, String> {
-        self.drive_with_password_book(ctl, Vec::new)
-    }
-
-    /// The desktop supplies a lazy, short-lived snapshot. Never put the
-    /// whole book into the session, the recovery journal or the job report.
-    pub fn drive_with_password_book(
-        &mut self,
-        ctl: &JobControl,
-        load: impl FnOnce() -> Vec<String>,
-    ) -> Result<Report, String> {
-        let result = self.drive_inner(ctl, load);
+        let result = self.drive_inner(ctl);
         self.options.password = None;
         *ctl.context.lock().unwrap_or_else(|e| e.into_inner()) = None;
         result
@@ -1333,8 +1245,7 @@ impl Session {
     pub fn used_passwords(&self) -> impl Iterator<Item = (&str, &str)> {
         self.used_passwords.iter().map(|(label, password)| (label.as_str(), password.as_str()))
     }
-    fn drive_inner(&mut self, ctl: &JobControl, load: impl FnOnce() -> Vec<String>) -> Result<Report, String> {
-        let mut book = std::cell::LazyCell::new(load);
+    fn drive_inner(&mut self, ctl: &JobControl) -> Result<Report, String> {
         loop {
             ctl.check()?;
             if let Some(id) = self.plan.assembly_ready() {
@@ -1344,36 +1255,24 @@ impl Session {
                 continue;
             }
             let Some(id) = self.plan.next() else {
+                // Process the explicitly resumed child before claiming more
+                // slots for its siblings. Its own tree may need discovery.
+                if self.resume_discovery(ctl)? {
+                    continue;
+                }
                 break;
             };
-            self.options.password = self.passwords.first().cloned();
-            let mut result = self.decode(id, ctl);
-            for index in 1..self.passwords.len() {
-                if !result.as_ref().is_err_and(|e| password_error(e)) { break; }
-                ctl.check()?;
-                self.options.password = Some(self.passwords[index].clone());
-                result = self.decode(id, ctl);
-            }
-            if result.as_ref().is_err_and(|e| password_error(e)) {
-                ctl.check()?;
-                for (index, password) in book.iter().enumerate() {
-                    if self.passwords.contains(password) { continue; }
-                    ctl.check()?;
-                    self.options.password = Some(password.clone());
-                    result = self.decode(id, ctl);
-                    if result.is_ok() {
-                        // Prefer this match for other encrypted branches. Keep
-                        // only the root credential for final volume checks.
-                        if self.plan.nodes[id].parent.is_none() {
-                            self.root_passwords.insert(id, password.clone());
-                        }
-                        std::cell::LazyCell::force_mut(&mut book)[..=index].rotate_right(1);
-                        break;
-                    }
-                    if !result.as_ref().is_err_and(|e| password_error(e)) { break; }
+            let (password, remember) = self.supplied.remove(&id)
+                .map(|(value, remember)| (Some(value), remember))
+                .unwrap_or((None, false));
+            self.options.password = password;
+            let result = self.decode(id, ctl, remember);
+            let password = self.options.password.take();
+            if result.is_ok() && self.plan.nodes[id].parent.is_none() {
+                if let Some(password) = password {
+                    self.root_passwords.insert(id, password);
                 }
             }
-            self.options.password = None;
             ctl.check()?;
             if let Err(error) = result {
                 self.plan.pending(id, error);
@@ -1612,6 +1511,7 @@ impl Session {
             .filter(|n| n.state == State::Protected)
             .map(|n| n.name.clone())
             .collect::<Vec<_>>();
+        let mut retained_root_indices = Vec::new();
         let retained = self
             .plan
             .nodes
@@ -1621,37 +1521,63 @@ impl Session {
                 (node.parent.is_some() && !self.plan.fully_expanded(*id))
                     || (node.parent.is_none() && node.state == State::Skipped)
             })
-            .map(|(id, _)| self.locator(id).join(" → "))
+            .enumerate()
+            .map(|(row, (id, node))| {
+                if node.parent.is_none() {
+                    retained_root_indices.push(row);
+                }
+                self.locator(id).join(" → ")
+            })
             .collect::<Vec<_>>();
+        let deferred = self.deferred_files();
+        let undiscovered_sources = self.plan.undiscovered_sources + deferred;
         let partial = !pending.is_empty()
             || !retained.is_empty()
             || self.plan.nodes.iter().any(|n| n.state == State::Skipped)
             || self.publish_error.is_some()
-            || self.plan.undiscovered_sources > 0;
+            || undiscovered_sources > 0;
         let mut summary = if !pending.is_empty() {
             format!(
                 "已处理 {} 个压缩包，已保存 {} 个文件；{} 项等待重试或保留。未保存的已校验结果保留在恢复目录。",
                 self.plan
                     .nodes
                     .iter()
-                    .filter(|n| matches!(n.state, State::Done | State::Waiting))
+                    .filter(|n| matches!(n.state, State::Done | State::Waiting | State::Discovering))
                     .count(),
                 self.publication.len(),
                 pending.len()
             )
         } else if self.publish_error.is_some() {
-            "部分结果已保存；其余已校验数据保留在恢复目录。请检查同名文件策略后重试保存。".into()
-        } else if partial {
             format!(
-                "深度解压已结束，已保存 {} 个文件；未展开的内层压缩包已保留。",
+                "已保存 {} 个文件。未保存的已校验数据保留在恢复目录。请按错误提示排查后重新保存。",
                 self.publication.len()
             )
+        } else if partial {
+            let mut message = format!("深度解压已结束，已保存 {} 个文件。", self.publication.len());
+            if !retained_root_indices.is_empty() {
+                message.push_str("跳过的初始压缩包已保留。");
+            }
+            if retained.len() > retained_root_indices.len() {
+                message.push_str("未展开的内层压缩包已保留。");
+            }
+            message
         } else {
             format!(
                 "深度解压完成，已保存 {} 个文件；原压缩包已保留。",
                 self.publication.len()
             )
         };
+        if deferred > 0 {
+            summary.push_str(&format!(
+                " 还有 {deferred} 个文件尚未检查。提高压缩包数后可继续检查。"
+            ));
+        }
+        if self.plan.undiscovered_sources > 0 {
+            summary.push_str(&format!(
+                " 另有 {} 个文件未检查是否为压缩包，已按原样保留。",
+                self.plan.undiscovered_sources
+            ));
+        }
         if !self.retained_matching_files.is_empty() {
             summary.push_str(&format!(
                 " 另保留 {} 个同名匹配文件，未凭文件名推断分卷身份。",
@@ -1683,7 +1609,8 @@ impl Session {
                 .unwrap_or(0),
             summary,
             retained_archives: retained,
-            undiscovered_sources: self.plan.undiscovered_sources,
+            retained_root_indices,
+            undiscovered_sources,
             publish_error: self.publish_error.clone(),
             finished: self.finished,
             accounted_bytes: self.plan.decoded_bytes,
@@ -1697,7 +1624,7 @@ impl Session {
     /// guards. A resolved volume alias or protected container is never a source.
     pub fn for_each_recyclable_root(
         &self,
-        mut confirm: impl FnMut(&Path, &[String]) -> Result<(), String>,
+        mut confirm: impl FnMut(&Path, Option<&str>) -> Result<(), String>,
     ) -> Result<(), String> {
         if !self.finished
             || !self.options.selected.is_empty()
@@ -1716,9 +1643,7 @@ impl Session {
             {
                 return Err("无法确认原压缩包为已完整解压的单卷，原压缩包已保留".into());
             }
-            let passwords = self.root_passwords.get(id)
-                .map(std::slice::from_ref).unwrap_or(&self.passwords);
-            confirm(&source.path, passwords)?;
+            confirm(&source.path, self.root_passwords.get(id).map(String::as_str))?;
         }
         Ok(())
     }

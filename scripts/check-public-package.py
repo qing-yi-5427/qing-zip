@@ -73,25 +73,38 @@ def check_shared_launcher(cli, work):
     print("Shared launcher: missing and incompatible siblings rejected")
 
 
-def smoke(portable):
+def smoke(portable, *, native=False, ordinary_only=False):
+    cli_name = "qzip.exe" if native else "obz.exe"
+    worker_name = "qzip-worker.exe" if native else "obz-worker.exe"
     with tempfile.TemporaryDirectory(prefix="qing-zip-package-test-") as directory:
         work = Path(directory).resolve()
         app = work / "app"
         with zipfile.ZipFile(portable) as package:
             entries = {Path(name) for name in package.namelist()}
             required = {
-                Path("qing-zip.exe"), Path("obz.exe"), Path("obz-worker.exe"), Path("qing_zip_app.dll"),
+                Path("qing-zip.exe"), Path(cli_name), Path(worker_name),
                 Path("licenses/rust-notices.zip"), Path("runtime/zpaq/sources.zip"),
                 Path("docs/deep-extraction.md"), Path("docs/archive-recovery.md"),
                 Path("licenses/THIRD-PARTY-NOTICES.txt"), Path("licenses/unicode/UNICODE-LICENSE.txt"),
                 Path("runtime/python/python.exe"), Path("runtime/python/provenance.json"),
                 Path("runtime/7zip/7z.dll"), Path("runtime/nanazip/NanaZip.Core.dll"),
             }
+            if native:
+                required.add(Path("runtime/zpaq/qzip-zpaq.exe"))
+                banned = [path for path in entries if path.suffix.lower() in
+                          (".html", ".js", ".mjs", ".cjs", ".css") or
+                          path.name.lower() in ("qing_zip_app.dll", "webview2loader.dll", "node.exe",
+                                                "obz.exe", "obz-worker.exe", "obz-zpaq.exe")]
+                if banned or any(path.suffix.lower() == ".dll" and len(path.parts) == 1 for path in entries):
+                    raise RuntimeError(f"Unexpected native package runtime: {banned}")
+            else:
+                required.add(Path("qing_zip_app.dll"))
             if not required <= entries:
                 raise RuntimeError(f"Incomplete portable package: {required - entries}")
             package.extractall(app)
-        cli = app / "obz.exe"
-        check_shared_launcher(cli, work)
+        cli = app / cli_name
+        if not native:
+            check_shared_launcher(cli, work)
         sample = work / "交付 样本.txt"
         contents = b"qing-zip release round trip\n" * 64
         sample.write_bytes(contents)
@@ -125,8 +138,14 @@ def smoke(portable):
             if (list(target.iterdir()) != [output] or output.read_bytes() != b"existing destination"
                     or partial.read_bytes() != prefix or archive.read_bytes() != source_bytes):
                 raise RuntimeError(f"Incomplete {suffix} extraction changed files")
+            if ordinary_only:
+                print(f"{suffix.upper()}: round trip, conflicts and truncated input passed")
+                continue
             check_locked_destination(cli, work, archive, output, source_bytes, contents)
             print(f"{suffix.upper()}: round trip, conflicts, incomplete download, locked destination and retry passed")
+        if ordinary_only:
+            print("Not run: locked-destination, update helper and retry scenarios")
+            return
         edit = work / "editing.zip"
         folder = work / "folder"
         folder.mkdir()
@@ -149,4 +168,7 @@ def smoke(portable):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("portable", type=Path)
-    smoke(parser.parse_args().portable.resolve(strict=True))
+    parser.add_argument("--native", action="store_true", help="Verify the standalone native executable layout")
+    parser.add_argument("--ordinary-only", action="store_true", help="Limit host smoke tests to ordinary files")
+    args = parser.parse_args()
+    smoke(args.portable.resolve(strict=True), native=args.native, ordinary_only=args.ordinary_only)

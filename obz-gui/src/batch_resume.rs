@@ -1,7 +1,8 @@
 //! A queue for explicit continuation after stopping or exiting.
 mod journal;
 
-use journal::{Admission, Journal};
+use journal::Journal;
+pub use journal::{Admission, Finished};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -16,18 +17,44 @@ use std::{
 
 const RECORD: &str = "pending.json";
 const VERSION: u32 = 1;
+// v3/v4 remain reserved for unidentified records from older installations.
+// Older clients must refuse a smart/deep queue instead of silently resuming it
+// as ordinary extraction. Keep ordinary v1/v2 records byte-compatible.
+const MODE_VERSION: u32 = 5;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BatchMode {
+    #[default]
+    Extract,
+    Smart,
+    Deep,
+}
+
+impl BatchMode {
+    fn ordinary(&self) -> bool {
+        *self == Self::Extract
+    }
+    fn version(self, running: bool) -> u32 {
+        let stopped = if self.ordinary() {
+            VERSION
+        } else {
+            MODE_VERSION
+        };
+        stopped + u32::from(running)
+    }
+}
 
 // Individual extraction jobs may all be idle while the main window hands off
 // to the next entry or writes its paused queue.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static JOURNAL: Mutex<Option<Journal>> = Mutex::new(None);
 
-pub(crate) fn running() -> bool {
+pub fn running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }
 
-#[tauri::command]
-pub(crate) fn set_batch_resume_running(active: bool, active_revision: Option<String>) {
+pub fn set_batch_resume_running(active: bool, active_revision: Option<String>) {
     if !active {
         let mut slot = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
         if slot
@@ -36,16 +63,25 @@ pub(crate) fn set_batch_resume_running(active: bool, active_revision: Option<Str
         {
             return;
         }
-        if let Some(journal) = slot.take() {
-            journal.finish();
-        }
+        // Releasing the worker (including an unwind) says nothing about the
+        // last admitted item. Only an explicit, settled report can retire it.
+        slot.take();
     }
     RUNNING.store(active, Ordering::SeqCst);
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+/// Called only after the worker has accounted for every unstarted item.
+/// Keep the running guard until the worker itself leaves its critical section.
+pub fn complete_batch_resume_run(active_revision: &str) -> Result<(), String> {
+    let mut slot = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
+    slot.take_if(|journal| journal.owns(Some(active_revision)))
+        .ok_or("当前批量任务的续跑记录已变化。")?
+        .finish()
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Status {
+pub enum Status {
     Complete,
     Partial,
     Failed,
@@ -54,36 +90,38 @@ enum Status {
     Pending,
 }
 
-#[derive(Clone, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Overwrite {
+pub enum Overwrite {
     Error,
     Rename,
     Skip,
     Overwrite,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Entry {
-    path: String,
-    dest: String,
-    status: Status,
-    has_output: bool,
+pub struct Entry {
+    pub path: String,
+    pub dest: String,
+    pub status: Status,
+    pub has_output: bool,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct BatchPlan {
-    destination: String,
-    overwrite: Overwrite,
-    entries: Vec<Entry>,
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BatchPlan {
+    #[serde(default, skip_serializing_if = "BatchMode::ordinary")]
+    pub mode: BatchMode,
+    pub destination: String,
+    pub overwrite: Overwrite,
+    pub entries: Vec<Entry>,
 }
 
 #[derive(Deserialize, Serialize)]
-pub(crate) struct SavedBatch {
-    version: u32,
-    revision: String,
-    plan: BatchPlan,
+pub struct SavedBatch {
+    pub version: u32,
+    pub revision: String,
+    pub plan: BatchPlan,
 }
 
 fn root() -> Result<PathBuf, String> {
@@ -131,7 +169,7 @@ enum Record {
 
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
-pub(crate) enum BatchResumeState {
+pub enum BatchResumeState {
     Empty,
     Ready { record: SavedBatch },
     Damaged,
@@ -146,7 +184,7 @@ fn read(root: &Path) -> Result<Record, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Record::Missing),
         Err(error) => return Err(error.to_string()),
     };
-    if bytes.starts_with(journal::MARKER) {
+    if journal::has_marker(&bytes) {
         return Ok(match journal::decode(&bytes) {
             Some(record) => Record::Running(record),
             None => Record::Damaged(bytes),
@@ -155,18 +193,24 @@ fn read(root: &Path) -> Result<Record, String> {
     let document = match serde_json::from_slice::<serde_json::Value>(&bytes) {
         Ok(document) => document,
         // Current records always begin with this marker, even when a write was cut short.
-        Err(_) if bytes.is_empty() || bytes.starts_with(br#"{"version":1,"#) => {
+        Err(_)
+            if bytes.is_empty()
+                || bytes.starts_with(br#"{"version":1,"#)
+                || bytes.starts_with(br#"{"version":5,"#) =>
+        {
             return Ok(Record::Damaged(bytes))
         }
         Err(_) => return Ok(Record::Unsupported),
     };
-    if document.get("version").and_then(serde_json::Value::as_u64) != Some(u64::from(VERSION)) {
+    let version = document.get("version").and_then(serde_json::Value::as_u64);
+    if version != Some(u64::from(VERSION)) && version != Some(u64::from(MODE_VERSION)) {
         return Ok(Record::Unsupported);
     }
     let Ok(record) = serde_json::from_value::<SavedBatch>(document) else {
         return Ok(Record::Damaged(bytes));
     };
-    if record.revision.is_empty()
+    if record.version != record.plan.mode.version(false)
+        || record.revision.is_empty()
         || !Path::new(&record.plan.destination).is_absolute()
         || !record
             .plan
@@ -219,7 +263,7 @@ fn persist(root: &Path, record: &SavedBatch, journal: bool) -> Result<File, Stri
 
 fn save_stopped(root: &Path, plan: BatchPlan) -> Result<SavedBatch, String> {
     let record = SavedBatch {
-        version: VERSION,
+        version: plan.mode.version(false),
         revision: new_revision()?,
         plan,
     };
@@ -289,88 +333,71 @@ fn load(root: &Path) -> Result<BatchResumeState, String> {
     })
 }
 
-#[tauri::command]
-pub(crate) async fn load_batch_resume() -> Result<BatchResumeState, String> {
-    tauri::async_runtime::spawn_blocking(|| load(&root()?))
-        .await
-        .map_err(|e| e.to_string())?
+pub fn load_batch_resume() -> Result<BatchResumeState, String> {
+    load(&root()?)
 }
 
-#[tauri::command]
-pub(crate) async fn begin_batch_resume_run(
+pub fn begin_batch_resume_run(
     plan: Option<BatchPlan>,
     revision: Option<String>,
 ) -> Result<Option<SavedBatch>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut active = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
-        if active.is_some() {
-            return Err("当前批量任务已有续跑记录。".into());
-        }
-        let Some((journal, record)) = Journal::begin(&root()?, plan, revision.as_deref())? else {
-            return Ok(None);
-        };
-        *active = Some(journal);
-        Ok(Some(record))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let mut active = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
+    if active.is_some() {
+        return Err("当前批量任务已有续跑记录。".into());
+    }
+    let Some((journal, record)) = Journal::begin(&root()?, plan, revision.as_deref())? else {
+        return Ok(None);
+    };
+    *active = Some(journal);
+    Ok(Some(record))
 }
 
-#[tauri::command]
-pub(crate) async fn admit_batch_archive(
-    active_revision: String,
-    admission: Admission,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        JOURNAL
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_mut()
-            .filter(|journal| journal.owns(Some(&active_revision)))
-            .ok_or_else(|| "当前批量任务的续跑记录已关闭。".to_string())?
-            .admit(admission)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub fn admit_batch_archive(active_revision: String, admission: Admission) -> Result<(), String> {
+    JOURNAL
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_mut()
+        .filter(|journal| journal.owns(Some(&active_revision)))
+        .ok_or_else(|| "当前批量任务的续跑记录已关闭。".to_string())?
+        .admit(admission)
 }
 
-#[tauri::command]
-pub(crate) async fn backup_damaged_batch_resume() -> Result<PathBuf, String> {
-    tauri::async_runtime::spawn_blocking(|| backup_damaged(&root()?))
-        .await
-        .map_err(|e| e.to_string())?
+pub fn admit_deep_group(revision: &str) -> Result<(), String> {
+    JOURNAL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+        .filter(|journal| journal.owns(Some(revision)))
+        .ok_or("当前批量任务的续跑记录已关闭。")?
+        .admit_deep()
 }
 
-#[tauri::command]
-pub(crate) async fn save_batch_resume(
+pub fn backup_damaged_batch_resume() -> Result<PathBuf, String> {
+    backup_damaged(&root()?)
+}
+
+pub fn save_batch_resume(
     plan: BatchPlan,
     previous: Option<String>,
     active_revision: Option<String>,
 ) -> Result<SavedBatch, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut active = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(journal) = active.as_mut() {
-            if previous.is_some() || !journal.owns(active_revision.as_deref()) {
-                return Err("当前待继续记录已变更。".into());
-            }
-            let record = journal.seal(plan.normalize()?)?;
-            active.take();
-            Ok(record)
-        } else if active_revision.is_none() {
-            save(&root()?, plan, previous.as_deref())
-        } else {
-            Err("当前批量续跑记录已结束。".into())
+    let mut active = JOURNAL.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(journal) = active.as_mut() {
+        if previous.is_some() || !journal.owns(active_revision.as_deref()) {
+            return Err("当前待继续记录已变更。".into());
         }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        let record = journal.seal(plan.normalize()?)?;
+        active.take();
+        Ok(record)
+    } else if active_revision.is_none() {
+        save(&root()?, plan, previous.as_deref())
+    } else {
+        Err("当前批量续跑记录已结束。".into())
+    }
 }
 
-#[tauri::command]
-pub(crate) async fn take_batch_resume(revision: String) -> Result<Option<SavedBatch>, String> {
-    tauri::async_runtime::spawn_blocking(move || take(&root()?, &revision))
-        .await
-        .map_err(|e| e.to_string())?
+pub fn take_batch_resume(revision: String) -> Result<Option<SavedBatch>, String> {
+    take(&root()?, &revision)
 }
 
 #[cfg(test)]
@@ -469,6 +496,87 @@ mod tests {
     }
 
     #[test]
+    fn mode_aware_queues_survive_pause_and_interruption_without_downgrading() {
+        for mode in [BatchMode::Extract, BatchMode::Smart, BatchMode::Deep] {
+            let folder = tempfile::tempdir().unwrap();
+            let root = folder.path();
+            let mut plan = fresh_plan();
+            plan.mode = mode;
+            let stopped = save(root, plan, None).unwrap();
+            let bytes = fs::read_to_string(root.join(RECORD)).unwrap();
+            assert_eq!(bytes.contains(r#""mode":"#), mode != BatchMode::Extract);
+            assert_eq!(
+                stopped.version,
+                if mode == BatchMode::Extract { 1 } else { 5 }
+            );
+            let (mut journal, active) = Journal::begin(root, None, Some(&stopped.revision))
+                .unwrap()
+                .unwrap();
+            assert_eq!(active.version, stopped.version + 1);
+            assert_eq!(active.plan.mode, mode);
+            journal.admit(next(0, None)).unwrap();
+            let mut wrong = active.plan.clone();
+            wrong.mode = if mode == BatchMode::Extract {
+                BatchMode::Deep
+            } else {
+                BatchMode::Extract
+            };
+            assert!(journal.seal(wrong).is_err());
+            drop(journal);
+            let BatchResumeState::Ready { record } = load(root).unwrap() else {
+                panic!("missing interrupted record")
+            };
+            assert_eq!(record.plan.mode, mode);
+            assert_eq!(record.plan.entries[0].status, Status::Interrupted);
+            let (mut journal, resumed) = Journal::begin(root, None, Some(&record.revision))
+                .unwrap()
+                .unwrap();
+            let paused = journal.seal(resumed.plan).unwrap();
+            drop(journal);
+            let final_plan = take(root, &paused.revision).unwrap().unwrap().plan;
+            assert_eq!(final_plan.mode, mode);
+            assert_eq!(final_plan.entries[1].status, Status::Pending);
+        }
+    }
+
+    #[test]
+    fn grouped_deep_admission_marks_every_pending_root_before_dispatch() {
+        for mode in [BatchMode::Extract, BatchMode::Smart, BatchMode::Deep] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let mut plan = fresh_plan();
+            plan.mode = mode;
+            plan.entries[1].status = Status::Complete;
+            let (mut journal, _) = Journal::begin(root, Some(plan), None).unwrap().unwrap();
+            if mode != BatchMode::Deep {
+                assert!(journal.admit_deep().is_err());
+                continue;
+            }
+            journal.admit_deep().unwrap();
+            assert!(journal.admit_deep().is_err());
+            assert!(journal.admit(next(2, None)).is_err());
+            drop(journal);
+            let BatchResumeState::Ready { record } = load(root).unwrap() else {
+                panic!("missing group")
+            };
+            let statuses = record
+                .plan
+                .entries
+                .iter()
+                .map(|e| e.status)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                statuses,
+                [Status::Interrupted, Status::Complete, Status::Interrupted]
+            );
+            assert!(Journal::begin(root, None, Some(&record.revision))
+                .unwrap()
+                .is_none());
+            assert!(take(root, &record.revision).unwrap().is_some());
+        }
+    }
+
+    #[test]
     fn a_large_plan_remains_complete_after_registering_the_first_archive() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
@@ -521,7 +629,7 @@ mod tests {
             .unwrap();
         assert!(resumed.admit(next(1, None)).is_err());
         resumed.admit(next(2, None)).unwrap();
-        resumed.finish();
+        resumed.finish().unwrap();
         assert!(matches!(load(root).unwrap(), BatchResumeState::Empty));
     }
 

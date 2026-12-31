@@ -9,10 +9,14 @@ mod links;
 pub use links::{create_link, LinkKind, CreatedLink,inspect_link,edit_link,LinkReceipt,InspectedLink,EditedLink};
 #[path = "file_workspace_stamp.rs"]
 mod stamp;
+#[path = "file_workspace_review.rs"]
+mod review;
+pub use review::{review_targets, ReviewSource, ReviewedTargets};
+pub(super) use review::PublishProof;
 #[path = "file_workspace_streams.rs"]
 mod stream_inventory;
-pub use stream_inventory::{list_streams, StreamInventory,export_streams,StreamExportItem,StreamExportReport};
-pub use stamp::{directory_stamp,DirectoryStamp};
+pub use stream_inventory::{list_streams, StreamInventory,StreamInfo,export_streams,StreamExportItem,StreamExportReport};
+pub use stamp::{directory_stamp, DirectoryStamp, MANUAL_REFRESH_ONLY};
 use sha2::{Digest, Sha256};
 #[path = "file_workspace_preserved.rs"]
 mod preserved;
@@ -41,7 +45,7 @@ pub struct Directory {
     pub total: usize,
     pub next: Option<BrowseCursor>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowseCursor {
     revision: String,
     directory: bool,
@@ -618,6 +622,8 @@ impl Source {
     }
 }
 
+const MAX_PIN_BUDGET: usize = 96 * 1024 * 1024;
+
 fn collect(
     path: &Path,
     relative: PathBuf,
@@ -630,7 +636,6 @@ fn collect(
     if relative.components().count() > 256 {
         return Err("文件夹层级过深".into());
     }
-    const MAX_PIN_BUDGET: usize = 96 * 1024 * 1024;
     *budget = budget.checked_add(Source::pin_budget_bytes(path, &relative))
         .ok_or("来源项目资源预算溢出")?;
     if *budget > MAX_PIN_BUDGET {
@@ -843,6 +848,14 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             &ctl,
         )?;
         }
+    }
+    // Recheck all projected conflicts on the actual, pinned source tree.
+    // This must precede even the first atomic move or directory publication.
+    if let Some(review) = &opts.reviewed_workspace {
+        if opts.overwrite != "overwrite" || protection.is_some() || capture.is_some() {
+            return Err("同名处理方式已改变，请重新确认。".into());
+        }
+        review.recheck(&dest, &mut guards, &nodes, &ctl)?;
     }
     if capture.is_some() {
         guards.archive_snapshot_pin_limit=Some(nodes.iter().filter(|node|node.directory).count()
@@ -1127,8 +1140,12 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
             };
             target = chosen;
             let overwrite = opts.overwrite == "overwrite";
+            let approved = opts.reviewed_workspace.as_ref()
+                .and_then(|review| review.approved(&node.relative));
             let replace = match protection {
                 Some(protection) => protection.replace_target(&target, overwrite)?,
+                // An explicit empty approval never grants a blanket replace.
+                None if opts.reviewed_workspace.is_some() => approved.is_some(),
                 None => overwrite,
             };
             let parent = target.parent().ok_or("缺少目标父目录")?;
@@ -1156,7 +1173,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 }
                 node.handle=Some(prepared.source().try_clone().map_err(|e|e.to_string())?);
                 let expected_digest=prepared.digest();
-                let output=prepared.publish(&target,replace,&ctl)?;
+                let output=prepared.publish_reviewed(&target,replace,&ctl,approved)?;
                 if let Some(ledger)=ledger.as_mut(){ledger.committed(&node.path,&target);}
                 result.copied+=1;
                 let id=directory_identity(&output)?;
@@ -1194,8 +1211,9 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                     digest: expected,
                     control: ctl.clone(),
                 };
+                let guarded = PublishProof { proof: &proof, approved, control: &ctl };
                 temp.inner
-                    .commit_local_streams(&target, replace, &proof)
+                    .commit_local_streams(&target, replace, &guarded)
                     .map(|file| (file, expected)).map_err(|e|format!("发布文件：{e}"))
             }).map_err(|e|format!("准备或写入输出文件：{e}"))?;
             if let Some(ledger)=ledger.as_mut(){ledger.committed(&node.path,&target);}

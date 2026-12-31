@@ -2,8 +2,35 @@
 //! encryption metadata on the proposal before publishing it.
 use super::*;
 
+// A date-based update is allowed to keep a matching old member. A
+// different observed payload or protection cannot be that retained member.
+// Missing values alone are inconclusive (in particular, ZIP AES may omit
+// its CRC). Do not retain the full listing or read the input again.
+struct Original {
+    rank: u8,
+    size: Option<u64>,
+    crc: Option<u32>,
+}
+
+impl Original {
+    fn from_entry(entry: &Entry) -> Self {
+        Self {
+            rank: strength(entry),
+            size: entry.size_known.then_some(entry.size),
+            crc: u32::from_str_radix(&entry.crc, 16).ok(),
+        }
+    }
+
+    fn changed(&self, entry: &Entry, rank: u8) -> bool {
+        self.rank != rank
+            || entry.size_known && self.size.is_some_and(|old| old != entry.size)
+            || self.crc.zip(u32::from_str_radix(&entry.crc, 16).ok())
+                .is_some_and(|(a, b)| a != b)
+    }
+}
+
 pub(super) struct Protection {
-    original: HashMap<String, u8>,
+    original: HashMap<String, Original>,
     method: Option<(&'static str, u8)>,
     headers: bool,
     password: bool,
@@ -69,7 +96,7 @@ impl Protection {
         let mut original = HashMap::new();
         if password {
             for entry in entries.iter().filter(|entry| !entry.is_dir) {
-                if original.insert(name(entry), strength(entry)).is_some() {
+                if original.insert(name(entry), Original::from_entry(entry)).is_some() {
                     return Err("压缩包包含重名文件，无法核验更新后的加密状态".into());
                 }
             }
@@ -82,7 +109,12 @@ impl Protection {
         if self.headers { args.push("-mhe=on".into()); }
     }
 
-    pub(super) fn verify(&self, path: &Path, opts: &EngineOptions) -> Result<(), String> {
+    pub(super) fn verify(
+        &self,
+        path: &Path,
+        opts: &EngineOptions,
+        plan: &add_verify::Plan,
+    ) -> Result<(), String> {
         if !self.password { return Ok(()); }
         let mut listing = opts.clone();
         listing.selected.clear();
@@ -93,24 +125,48 @@ impl Protection {
             if list(path, &without_password).is_ok() { return Err("更新后压缩包文件名未加密".into()); }
             control(opts).check()?;
         }
+        self.verify_entries(list(path, &listing)?, opts.update_mode, |key| plan.retained(key))
+    }
+
+    fn verify_entries(
+        &self,
+        entries: Vec<Entry>,
+        mode: UpdateMode,
+        retained: impl Fn(&str) -> bool,
+    ) -> Result<(), String> {
         let mut seen = HashSet::new();
-        for entry in list(path, &listing)?.into_iter().filter(|entry| !entry.is_dir) {
+        for entry in entries.into_iter().filter(|entry| !entry.is_dir) {
             let key = name(&entry);
-            let rank = match self.original.get(&key) {
-                Some(&rank) => rank,
-                // 7z may represent empty files outside an encrypted data block.
-                None if entry.size == 0 && self.method.is_none() => 0,
-                None => self.method.map_or(1, |(_, rank)| rank),
-            };
-            if strength(&entry) < rank || !seen.insert(key) {
+            let old = self.original.get(&key);
+            let actual = strength(&entry);
+            // Plain Add always replaces a matching input. Use the final
+            // projected path so skipped files and other folders stay intact.
+            // Update/Fresh/Sync can legitimately keep the old member by date.
+            let written = old.is_none_or(|before| {
+                mode == UpdateMode::Add && !retained(&key) || before.changed(&entry, actual)
+            });
+            let mut rank = old.map_or(0, |before| before.rank);
+            if written {
+                // 7z may store an empty file outside an encrypted data block.
+                let required = match self.method {
+                    Some((_, selected)) => selected,
+                    None if entry.size_known && entry.size == 0 => 0,
+                    None => 1,
+                };
+                rank = rank.max(required);
+            }
+            if actual < rank || !seen.insert(key) {
                 return Err(format!("无法核验更新后的文件加密状态：{}", entry.name));
             }
         }
-        if opts.update_mode != UpdateMode::Sync
-            && self.original.iter().any(|(name, &rank)| rank > 0 && !seen.contains(name))
+        if mode != UpdateMode::Sync
+            && self.original.iter().any(|(name, before)| before.rank > 0 && !seen.contains(name))
         {
             return Err("更新后压缩包缺少原有加密文件".into());
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

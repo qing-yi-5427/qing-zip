@@ -24,7 +24,7 @@ pub(in crate::engine) fn try_encode(
 ) -> Result<bool, String> {
     if names.is_empty() || names.len() > MAX_ROOTS { return Ok(false); }
     let _timer = PhaseTimer::new("zip-append-owned-worker");
-    let helper = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("obz-worker.exe");
+    let helper = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qzip-worker.exe");
     let Ok(_image) = crate::engine_stream::pin(&helper) else { return Ok(false); };
     let Some(_runtime) = owned_update::verified_bundled_nana_console(program) else { return Ok(false); };
 

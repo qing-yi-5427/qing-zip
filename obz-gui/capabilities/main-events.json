@@ -1,6 +1,0 @@
-{
-  "identifier": "main-events",
-  "description": "Local window event subscriptions",
-  "windows": ["main", "tools"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
-}

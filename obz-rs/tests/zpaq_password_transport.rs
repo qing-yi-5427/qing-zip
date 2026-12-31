@@ -1,7 +1,7 @@
 use obz_core::{engine::{EngineOptions, JobControl}, engine_password::PasswordInput, operations, rare};
 use std::{fs, io::Write, path::{Path, PathBuf}, process::{Command, Output, Stdio}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-fn executable() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/zpaq/obz-zpaq.exe") }
+fn executable() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/zpaq/qzip-zpaq.exe") }
 fn fixture() -> String { Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zpaq/encrypted.zpaq").display().to_string() }
 fn command(root: &Path, args: &[&str]) -> Command {
     let mut command=Command::new(executable());

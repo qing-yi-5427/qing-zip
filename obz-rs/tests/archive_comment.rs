@@ -149,6 +149,7 @@ fn reads_gbk_zip_comment_without_rewriting_archive() {
     })
     .unwrap();
     assert_eq!(response["comment"], "发票");
+    assert_eq!(response["keep_utf8"], false);
     assert_eq!(fs::read(path).unwrap(), before);
 }
 
@@ -214,4 +215,43 @@ fn saved_comments_stay_readable_by_legacy_code_page_readers() {
     archive_comment::set(&p(&path), "plain", &gbk).unwrap();
     assert_eq!(raw_comment(&path), b"plain");
     engine::test(&p(&path), &EngineOptions::default()).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn edited_utf8_comment_survives_filename_overrides_and_obeys_its_own_byte_limit() {
+    use obz_core::operations::{execute, Request};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("original.zip");
+    let opts = EngineOptions {
+        codepage: Some(936),
+        ..Default::default()
+    };
+    zip_with_legacy_comment(&path, "资料归档中".as_bytes());
+    let before = fs::read(&path).unwrap();
+    let initial = execute(Request {
+        operation: "comment-get".into(),
+        path: p(&path),
+        options: opts.clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(initial["keep_utf8"], true);
+    assert_eq!(initial["comment"], "资料归档中");
+
+    let too_long = "界".repeat(21_846);
+    assert_eq!(archive_comment::edited_len(&too_long, Some(936), true), 65_538);
+    assert_eq!(archive_comment::edited_len(&too_long, Some(936), false), 43_692);
+    assert!(archive_comment::set(&p(&path), &too_long, &opts).is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let exact = "界".repeat(21_845);
+    archive_comment::set(&p(&path), &exact, &opts).unwrap();
+    assert_eq!(archive_comment::get(&p(&path)).unwrap(), exact);
+    let updated = fs::read(&path).unwrap();
+    let prefix = before.len() - 2 - "资料归档中".len();
+    assert_eq!(&updated[..prefix], &before[..prefix]);
+    assert_eq!(&updated[prefix..prefix + 2], &u16::MAX.to_le_bytes());
+    assert_eq!(&updated[prefix + 2..], exact.as_bytes());
 }

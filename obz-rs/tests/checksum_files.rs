@@ -8,7 +8,7 @@ fn checksum_cli_recurses_and_preserves_mixed_input_order() {
     fs::write(tree.join("nested/a.txt"),b"").unwrap();
     let extra=dir.path().join("outside.txt");fs::write(&extra,b"abc").unwrap();
     for names in [&[][..],&["--hash","SHA256","--hash","CRC32"][..],&["--hash","*"][..]] {
-        let output=Command::new(env!("CARGO_BIN_EXE_obz")).arg("checksum").args([&tree,&extra]).args(names).output().unwrap();
+        let output=Command::new(env!("CARGO_BIN_EXE_qzip")).arg("checksum").args([&tree,&extra]).args(names).output().unwrap();
         assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
         let value:serde_json::Value=serde_json::from_slice(&output.stdout).unwrap();
         let rows=value["checksums"].as_array().unwrap();assert_eq!(rows.len(),3);
@@ -31,7 +31,7 @@ fn checksum_cli_preserves_order_and_single_file_shape() {
     fs::write(&first, b"abc").unwrap();
     fs::write(&second, b"").unwrap();
     let run = |paths: &[&std::path::Path], args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_obz"))
+        Command::new(env!("CARGO_BIN_EXE_qzip"))
             .arg("checksum")
             .args(paths)
             .args(args)
@@ -95,7 +95,7 @@ fn a_writable_source_cannot_return_a_mixed_checksum() {
         .open(&busy)
         .unwrap();
     for args in [&[][..], &["--hash", "SHA256"][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_obz"))
+        let output = Command::new(env!("CARGO_BIN_EXE_qzip"))
             .arg("checksum")
             .args([&stable, &busy])
             .args(args)

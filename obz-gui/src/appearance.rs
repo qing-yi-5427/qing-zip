@@ -1,8 +1,14 @@
-use serde::Serialize;
-use std::cell::Cell;
+//! Native window-frame appearance. Keep GPUI responsible for the client area.
 use std::sync::OnceLock;
-use tauri::{utils::config::WindowEffectsConfig, utils::WindowEffect, Theme, WebviewWindow};
-use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
+    },
+    System::SystemInformation::OSVERSIONINFOW,
+    UI::WindowsAndMessaging::GetWindowThreadProcessId,
+};
 
 #[link(name = "ntdll")]
 extern "system" {
@@ -24,67 +30,72 @@ pub(crate) fn windows_build() -> u32 {
     })
 }
 
-#[derive(Serialize)]
-pub(crate) struct Appearance {
-    dark: bool,
-    material: &'static str,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Appearance {
+    pub dark: bool,
+    pub material: &'static str,
 }
 
-thread_local! {
-    static MAIN_EFFECT: Cell<Option<(&'static str, bool)>> = const { Cell::new(None) };
+fn attribute(window: HWND, attribute: DWMWINDOWATTRIBUTE, value: i32) -> Result<(), String> {
+    // Both supported attributes accept a 32-bit BOOL or enum by value.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            attribute,
+            std::ptr::from_ref(&value).cast(),
+            std::mem::size_of::<i32>() as u32,
+        )
+    }
+    .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub(crate) fn set_appearance(
-    window: WebviewWindow,
-    theme: String,
-    material: String,
-) -> Result<Appearance, String> {
-    let theme = match theme.as_str() {
-        "system" => None,
-        "light" => Some(Theme::Light),
-        "dark" => Some(Theme::Dark),
-        _ => return Err("unknown theme".into()),
-    };
-    window.set_theme(theme).map_err(|err| err.to_string())?;
-    // Read the native window after releasing any explicit override. A WebView's
-    // media query can reflect its previous forced profile theme at this point.
-    let dark = window.theme().map_err(|err| err.to_string())? == Theme::Dark;
-    let (material, effect) = match material.as_str() {
-        "acrylic" if windows_build() >= 17763 => ("acrylic", Some(WindowEffect::Acrylic)),
-        "mica" if windows_build() >= 22000 => (
-            "mica",
-            Some(if dark {
-                WindowEffect::MicaDark
-            } else {
-                WindowEffect::MicaLight
-            }),
-        ),
-        "solid" | "mica" | "acrylic" => ("solid", None),
-        _ => return Err("unknown material".into()),
-    };
-    if window.label() == "main" {
-        MAIN_EFFECT.with(|last| {
-            let next = (material, material == "mica" && dark);
-            if last.get() == Some(next) {
-                return Ok(());
-            }
-            // Some Windows 11 releases implement Mica and Acrylic with separate
-            // attributes. Clear the old material before installing a different one.
-            if effect.is_none() || last.get().is_some_and(|old| old.0 != material) {
-                window.set_effects(None).map_err(|err| err.to_string())?;
-            }
-            if let Some(effect) = effect {
-                window
-                    .set_effects(WindowEffectsConfig {
-                        effects: vec![effect],
-                        ..Default::default()
-                    })
-                    .map_err(|err| err.to_string())?;
-            }
-            last.set(Some(next));
-            Ok::<_, String>(())
-        })?;
+fn available_material(requested: &str, build: u32) -> Result<&'static str, String> {
+    match requested {
+        "acrylic" if build >= 22621 => Ok("acrylic"),
+        "mica" if build >= 22621 => Ok("mica"),
+        "solid" | "mica" | "acrylic" => Ok("solid"),
+        _ => Err("不支持的窗口材质".into()),
+    }
+}
+
+/// Apply once after creating a window, then upon appearance changes. A user
+/// changing themes must affect each open window even if they share a UI thread.
+pub fn set_appearance(hwnd: isize, dark: bool, material: &str) -> Result<Appearance, String> {
+    let window = HWND(hwnd as *mut _);
+    let mut pid = 0;
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut pid));
+    }
+    if pid != std::process::id() {
+        return Err("窗口不可用".into());
+    }
+    let build = windows_build();
+    let material = available_material(material, build)?;
+    if build >= 22000 {
+        attribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, dark.into())?;
+    }
+    if build >= 22621 {
+        let backdrop = match material {
+            "acrylic" => DWMSBT_TRANSIENTWINDOW,
+            "mica" => DWMSBT_MAINWINDOW,
+            _ => DWMSBT_NONE,
+        };
+        attribute(window, DWMWA_SYSTEMBACKDROP_TYPE, backdrop.0)?;
     }
     Ok(Appearance { dark, material })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chooses_supported_backdrop_per_window() {
+        assert_eq!(available_material("mica", 22000).unwrap(), "solid");
+        assert_eq!(available_material("acrylic", 22621).unwrap(), "acrylic");
+        assert_eq!(available_material("mica", 26100).unwrap(), "mica");
+        assert_eq!(available_material("solid", 22621).unwrap(), "solid");
+        assert!(available_material("other", 22621).is_err());
+        assert!(set_appearance(0, true, "solid").is_err());
+    }
 }

@@ -1,0 +1,323 @@
+--- a/src/platform/windows/window.rs
++++ b/src/platform/windows/window.rs
+@@ -1,11 +1,10 @@
+ #![deny(unsafe_op_in_unsafe_fn)]
+ 
+ use std::{
+-    cell::RefCell,
++    cell::{Cell, RefCell},
+     num::NonZeroIsize,
+     path::PathBuf,
+     rc::{Rc, Weak},
+-    str::FromStr,
+     sync::{Arc, Once},
+     time::{Duration, Instant},
+ };
+@@ -862,16 +861,80 @@
+     }
+ }
+ 
++// qing-zip modification. A CF_HDROP medium already contains an HDROP.
++// Never dereference the opaque handle. Reject a partially decoded group.
++fn drop_paths(data: &IDataObject) -> Option<ExternalPaths> {
++    struct Medium(STGMEDIUM);
++    impl Drop for Medium {
++        fn drop(&mut self) {
++            unsafe { ReleaseStgMedium(&mut self.0) }
++        }
++    }
++
++    let format = FORMATETC {
++        cfFormat: CF_HDROP.0,
++        dwAspect: DVASPECT_CONTENT.0,
++        lindex: -1,
++        tymed: TYMED_HGLOBAL.0 as _,
++        ..Default::default()
++    };
++    unsafe {
++        if data.QueryGetData(&format) != S_OK {
++            return None;
++        }
++        let medium = Medium(data.GetData(&format).log_err()?);
++        if medium.0.tymed != format.tymed || medium.0.u.hGlobal.is_invalid() {
++            return None;
++        }
++        let files = HDROP(medium.0.u.hGlobal.0);
++        let count = DragQueryFileW(files, u32::MAX, None);
++        if count == 0 {
++            return None;
++        }
++        let mut paths = SmallVec::<[PathBuf; 2]>::new();
++        let mut wide = Vec::new();
++        for index in 0..count {
++            let length = DragQueryFileW(files, index, None);
++            if !(1..=32767).contains(&length) {
++                return None;
++            }
++            wide.resize(length as usize + 1, 0);
++            if DragQueryFileW(files, index, Some(&mut wide)) != length {
++                return None;
++            }
++            paths.push(PathBuf::from(
++                String::from_utf16(&wide[..length as usize]).ok()?,
++            ));
++        }
++        Some(ExternalPaths(paths))
++    }
++}
++
+ #[implement(IDropTarget)]
+-struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
++struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>, Cell<bool>);
+ 
+ impl WindowsDragDropHandler {
+-    fn handle_drag_drop(&self, input: PlatformInput) {
+-        let mut lock = self.0.state.borrow_mut();
+-        if let Some(mut func) = lock.callbacks.input.take() {
+-            drop(lock);
+-            func(input);
+-            self.0.state.borrow_mut().callbacks.input = Some(func);
++    fn position(&self, mut pt: POINT) -> Option<Point<Pixels>> {
++        unsafe { ScreenToClient(self.0.hwnd, &mut pt) }
++            .ok()
++            .log_err()?;
++        Some(logical_point(
++            pt.x as f32,
++            pt.y as f32,
++            self.0.state.borrow().scale_factor,
++        ))
++    }
++
++    fn dispatch(&self, event: FileDropEvent) -> Option<DispatchEventResult> {
++        let mut func = self.0.state.borrow_mut().callbacks.input.take()?;
++        let result = func(PlatformInput::FileDrop(event));
++        self.0.state.borrow_mut().callbacks.input = Some(func);
++        Some(result)
++    }
++
++    fn exit(&self) {
++        if self.1.replace(false) {
++            self.dispatch(FileDropEvent::Exited);
+         }
+     }
+ }
+@@ -885,52 +948,25 @@
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
++        self.exit();
++        let effect = unsafe { pdweffect.as_mut() }.ok_or(E_POINTER)?;
++        let allowed = std::mem::replace(effect, DROPEFFECT_NONE);
++        let data = pdataobj.ok()?;
++        let point = POINT { x: pt.x, y: pt.y };
++        if allowed.contains(DROPEFFECT_COPY)
++            && let Some(position) = self.position(point)
++            && let Some(paths) = drop_paths(data)
++            && self
++                .dispatch(FileDropEvent::Entered { position, paths })
++                .is_some()
++        {
++            self.1.set(true);
++            *effect = DROPEFFECT_COPY;
++        }
+         unsafe {
+-            let idata_obj = pdataobj.ok()?;
+-            let config = FORMATETC {
+-                cfFormat: CF_HDROP.0,
+-                ptd: std::ptr::null_mut() as _,
+-                dwAspect: DVASPECT_CONTENT.0,
+-                lindex: -1,
+-                tymed: TYMED_HGLOBAL.0 as _,
+-            };
+-            let cursor_position = POINT { x: pt.x, y: pt.y };
+-            if idata_obj.QueryGetData(&config as _) == S_OK {
+-                *pdweffect = DROPEFFECT_COPY;
+-                let Some(mut idata) = idata_obj.GetData(&config as _).log_err() else {
+-                    return Ok(());
+-                };
+-                if idata.u.hGlobal.is_invalid() {
+-                    return Ok(());
+-                }
+-                let hdrop = idata.u.hGlobal.0 as *mut HDROP;
+-                let mut paths = SmallVec::<[PathBuf; 2]>::new();
+-                with_file_names(*hdrop, |file_name| {
+-                    if let Some(path) = PathBuf::from_str(&file_name).log_err() {
+-                        paths.push(path);
+-                    }
+-                });
+-                ReleaseStgMedium(&mut idata);
+-                let mut cursor_position = cursor_position;
+-                ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                    .ok()
+-                    .log_err();
+-                let scale_factor = self.0.state.borrow().scale_factor;
+-                let input = PlatformInput::FileDrop(FileDropEvent::Entered {
+-                    position: logical_point(
+-                        cursor_position.x as f32,
+-                        cursor_position.y as f32,
+-                        scale_factor,
+-                    ),
+-                    paths: ExternalPaths(paths),
+-                });
+-                self.handle_drag_drop(input);
+-            } else {
+-                *pdweffect = DROPEFFECT_NONE;
+-            }
+             self.0
+                 .drop_target_helper
+-                .DragEnter(self.0.hwnd, idata_obj, &cursor_position, *pdweffect)
++                .DragEnter(self.0.hwnd, data, &point, *effect)
+                 .log_err();
+         }
+         Ok(())
+@@ -942,27 +978,29 @@
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
++        let effect = unsafe { pdweffect.as_mut() }.ok_or_else(|| {
++            self.exit();
++            E_POINTER
++        })?;
++        let allowed = std::mem::replace(effect, DROPEFFECT_NONE);
++        let point = POINT { x: pt.x, y: pt.y };
++        if self.1.get()
++            && allowed.contains(DROPEFFECT_COPY)
++            && let Some(position) = self.position(point)
++            && self
++                .dispatch(FileDropEvent::Pending { position })
++                .is_some_and(|r| !r.default_prevented)
++        {
++            *effect = DROPEFFECT_COPY;
++        } else {
++            self.exit();
++        }
+         unsafe {
+-            *pdweffect = DROPEFFECT_COPY;
+             self.0
+                 .drop_target_helper
+-                .DragOver(&cursor_position, *pdweffect)
++                .DragOver(&point, *effect)
+                 .log_err();
+-            ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                .ok()
+-                .log_err();
+-        }
+-        let scale_factor = self.0.state.borrow().scale_factor;
+-        let input = PlatformInput::FileDrop(FileDropEvent::Pending {
+-            position: logical_point(
+-                cursor_position.x as f32,
+-                cursor_position.y as f32,
+-                scale_factor,
+-            ),
+-        });
+-        self.handle_drag_drop(input);
+-
++        }
+         Ok(())
+     }
+ 
+@@ -970,9 +1008,7 @@
+         unsafe {
+             self.0.drop_target_helper.DragLeave().log_err();
+         }
+-        let input = PlatformInput::FileDrop(FileDropEvent::Exited);
+-        self.handle_drag_drop(input);
+-
++        self.exit();
+         Ok(())
+     }
+ 
+@@ -983,28 +1019,28 @@
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+-        let idata_obj = pdataobj.ok()?;
+-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
++        let Some(effect) = (unsafe { pdweffect.as_mut() }) else {
++            self.exit();
++            return Err(E_POINTER.into());
++        };
++        let allowed = std::mem::replace(effect, DROPEFFECT_NONE);
++        let data = pdataobj.ok().inspect_err(|_| self.exit())?;
++        let point = POINT { x: pt.x, y: pt.y };
++        if self.1.get()
++            && allowed.contains(DROPEFFECT_COPY)
++            && let Some(position) = self.position(point)
++            && let Some(result) = self.dispatch(FileDropEvent::Submit { position })
++            && !result.propagate
++        {
++            *effect = DROPEFFECT_COPY;
++        }
++        self.exit();
+         unsafe {
+-            *pdweffect = DROPEFFECT_COPY;
+             self.0
+                 .drop_target_helper
+-                .Drop(idata_obj, &cursor_position, *pdweffect)
++                .Drop(data, &point, *effect)
+                 .log_err();
+-            ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                .ok()
+-                .log_err();
+-        }
+-        let scale_factor = self.0.state.borrow().scale_factor;
+-        let input = PlatformInput::FileDrop(FileDropEvent::Submit {
+-            position: logical_point(
+-                cursor_position.x as f32,
+-                cursor_position.y as f32,
+-                scale_factor,
+-            ),
+-        });
+-        self.handle_drag_drop(input);
+-
++        }
+         Ok(())
+     }
+ }
+@@ -1236,7 +1272,7 @@
+ 
+ fn register_drag_drop(window: &Rc<WindowsWindowInner>) -> Result<()> {
+     let window_handle = window.hwnd;
+-    let handler = WindowsDragDropHandler(window.clone());
++    let handler = WindowsDragDropHandler(window.clone(), Cell::new(false));
+     // The lifetime of `IDropTarget` is handled by Windows, it won't release until
+     // we call `RevokeDragDrop`.
+     // So, it's safe to drop it here.
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3636,6 +3636,18 @@
+                         modifiers: Modifiers::default(),
+                     })
+                 }
++                // qing-zip modification. A cancelled external drag must not
++                // become a synthetic mouse event over an unrelated control.
++                FileDropEvent::Pending { .. } | FileDropEvent::Submit { .. }
++                    if cx.active_drag.as_ref().is_none_or(|drag| {
++                        !drag.value.as_ref().is::<crate::ExternalPaths>()
++                    }) =>
++                {
++                    return DispatchEventResult {
++                        propagate: true,
++                        default_prevented: true,
++                    };
++                }
+                 FileDropEvent::Pending { position } => {
+                     self.mouse_position = position;
+                     PlatformInput::MouseMove(MouseMoveEvent {
+@@ -3655,7 +3667,14 @@
+                     })
+                 }
+                 FileDropEvent::Exited => {
+-                    cx.active_drag.take();
++                    if cx.active_drag.as_ref().is_some_and(|drag| {
++                        drag.value.as_ref().is::<crate::ExternalPaths>()
++                    }) {
++                        // Windows stops reporting pointer positions inside an OLE
++                        // loop. A real DragLeave also ends ordinary button hover.
++                        self.mouse_position = point(px(-1.), px(-1.));
++                        cx.stop_active_drag(self);
++                    }
+                     PlatformInput::FileDrop(FileDropEvent::Exited)
+                 }
+             },

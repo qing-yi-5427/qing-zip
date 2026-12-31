@@ -8,6 +8,8 @@
 /OpenArchive-*-portable/
 /obz.exe
 /obz-worker.exe
+/qzip.exe
+/qzip-worker.exe
 /REPORT.md
 /docs/verification/
 /docs/*-长期目标验收/

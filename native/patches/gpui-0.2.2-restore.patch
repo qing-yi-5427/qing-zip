@@ -1,0 +1,59 @@
+--- a/src/platform/windows/events.rs
++++ b/src/platform/windows/events.rs
+@@ -170,8 +170,8 @@
+     fn handle_size_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+         let mut lock = self.state.borrow_mut();
+ 
+-        // Don't resize the renderer when the window is minimized, but record that it was minimized so
+-        // that on restore the swap chain can be recreated via `update_drawable_size_even_if_unchanged`.
++        // qing-zip modification: ignore the zero-sized iconic window. Restore can
++        // land directly in a maximized or differently scaled client area.
+         if wparam.0 == SIZE_MINIMIZED as usize {
+             // qing-zip modification: a second minimize must not clear the saved callback.
+             if lock.restore_from_minimized.is_none() {
+@@ -185,30 +185,21 @@
+         let new_size = size(DevicePixels(width), DevicePixels(height));
+ 
+         let scale_factor = lock.scale_factor;
+-        let mut should_resize_renderer = false;
+-        if lock.restore_from_minimized.is_some() {
+-            lock.callbacks.request_frame = lock.restore_from_minimized.take();
+-        } else {
+-            should_resize_renderer = true;
++        if let Some(callback) = lock.restore_from_minimized.take() {
++            lock.callbacks.request_frame = Some(callback);
+         }
+         drop(lock);
+ 
+-        self.handle_size_change(new_size, scale_factor, should_resize_renderer);
++        self.handle_size_change(new_size, scale_factor);
+         Some(0)
+     }
+ 
+-    fn handle_size_change(
+-        &self,
+-        device_size: Size<DevicePixels>,
+-        scale_factor: f32,
+-        should_resize_renderer: bool,
+-    ) {
++    fn handle_size_change(&self, device_size: Size<DevicePixels>, scale_factor: f32) {
+         let new_logical_size = device_size.to_pixels(scale_factor);
+         let mut lock = self.state.borrow_mut();
+         lock.logical_size = new_logical_size;
+-        if should_resize_renderer {
+-            lock.renderer.resize(device_size).log_err();
+-        }
++        // DirectXRenderer::resize returns immediately if the viewport already fits.
++        lock.renderer.resize(device_size).log_err();
+         if let Some(mut callback) = lock.callbacks.resize.take() {
+             drop(lock);
+             callback(new_logical_size, scale_factor);
+@@ -813,7 +804,7 @@
+         // update the size and call the resize callback
+         if is_maximized {
+             let device_size = size(DevicePixels(width), DevicePixels(height));
+-            self.handle_size_change(device_size, new_scale_factor, true);
++            self.handle_size_change(device_size, new_scale_factor);
+         }
+ 
+         Some(0)

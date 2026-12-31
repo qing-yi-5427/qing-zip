@@ -1,6 +1,6 @@
 [package]
 name = "obz-rs"
-version = "0.18.0"
+version = "0.20.0"
 edition = "2021"
 description = "qing-zip native toolkit: packages and archives"
 license = "MIT"
@@ -10,11 +10,11 @@ name = "obz_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "obz"
+name = "qzip"
 path = "src/main.rs"
 
 [[bin]]
-name = "obz-worker"
+name = "qzip-worker"
 path = "src/worker_main.rs"
 
 [dependencies]
@@ -45,6 +45,12 @@ delharc = { version = "=0.8.0", features = ["pm"] }
 
 aescrypt-rs = "=0.2.0-rc.15"
 lzma-rust2 = { path = "vendor/lzma-rust2", version = "=0.23.0", default-features = false, features = ["std", "lzip", "encoder"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_System_Registry",
+  "Win32_System_Threading", "Win32_UI_Shell",
+] }
 
 [build-dependencies]
 cc = "=1.10.0"

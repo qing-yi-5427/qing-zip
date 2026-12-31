@@ -1,7 +1,11 @@
 //! GUI-owned deep sessions survive ordinary job eviction and password dialogs.
+mod recycle;
+mod review;
+pub use review::ReviewedSources;
+
 use crate::{
     desktop::ArchiveRecycleGuard,
-    jobs::{commit_recycle, confirm_single_volume, pinned_zip_entries},
+    jobs::{commit_recycle, verified_volume},
 };
 use obz_core::{
     engine::{deep_extract::Session, JobControl},
@@ -31,7 +35,10 @@ fn sessions() -> &'static Sessions {
 }
 
 fn acquire_sources(request: &Request) -> Result<BTreeMap<PathBuf, ArchiveRecycleGuard>, String> {
-    if !request.options.selected.is_empty() || request.options.overwrite == "skip" {
+    if request.require_selection
+        || !request.options.selected.is_empty()
+        || request.options.overwrite == "skip"
+    {
         return Err("自动回收要求完整解压且没有跳过项目".into());
     }
     let mut guards = BTreeMap::new();
@@ -50,7 +57,7 @@ fn acquire_sources(request: &Request) -> Result<BTreeMap<PathBuf, ArchiveRecycle
                 .join(key);
         }
         let guard =
-            ArchiveRecycleGuard::acquire_deep(input).map_err(|e| format!("{input}：{e}"))?;
+            ArchiveRecycleGuard::acquire(input).map_err(|e| format!("{input}：{e}"))?;
         if guards.insert(key, guard).is_some() {
             return Err("输入包含重复的压缩包路径，原压缩包已保留".into());
         }
@@ -64,8 +71,8 @@ fn recycle_completed(
     codepage: Option<u32>,
     control: &JobControl,
     mut recycle: impl FnMut(ArchiveRecycleGuard) -> Result<(), String>,
-) -> Result<(Vec<String>, Vec<String>, Option<String>), String> {
-    let confirm = engine.for_each_recyclable_root(|path, passwords| {
+) -> Result<recycle::Receipt, String> {
+    let confirm = engine.for_each_recyclable_root(|path, password| {
         let file = path.to_string_lossy();
         let guard = guards.get(path).ok_or("无法确认解压来源与原压缩包一致")?;
         guard.unchanged().map_err(|e| format!("{file}：{e}"))?;
@@ -74,56 +81,33 @@ fn recycle_completed(
             ..Request::default()
         };
         crate::nested::validate_request(&request, true)?;
-        if pinned_zip_entries(guard.file()).map_err(|error| format!("{file}：{error}"))?.is_some()
-            || obz_core::engine::standalone_7z_source(guard.file()).map_err(|error| format!("{file}：{error}"))?
-        {
-            return Ok(());
-        }
         request.options.codepage = codepage;
-        let result = if passwords.is_empty() {
-            confirm_single_volume(&request, control)
-        } else {
-            let mut result = Err("引擎未确认此压缩包为单卷".into());
-            for password in passwords {
-                if control.cancelled.load(Ordering::SeqCst) {
-                    return Err("任务已取消，原压缩包已保留".into());
-                }
-                request.options.password = Some(password.clone());
-                result = confirm_single_volume(&request, control);
-                if result.is_ok() {
-                    break;
-                }
-            }
-            result
-        };
-        result.map_err(|e| format!("{file}：{e}"))
+        if control.cancelled.load(Ordering::SeqCst) {
+            return Err("任务已取消，原压缩包已保留".into());
+        }
+        request.options.password = password.map(str::to_owned);
+        verified_volume(guard.file(), &request, control)
+            .map(|_| ())
+            .map_err(|e| format!("{file}：{e}"))
     });
     confirm?;
+    // A new tab may have opened while a different root was being checked.
+    // Commit the whole group against one session snapshot.
+    let _admission = crate::nested::recycle_admission(guards.values().map(ArchiveRecycleGuard::path))?;
     commit_recycle(control)?;
-    let mut recycled = Vec::new();
-    let mut retained = Vec::new();
-    let mut warnings = Vec::new();
+    let mut receipt = recycle::Receipt::default();
     for (path, guard) in guards {
-        match recycle(guard) {
-            Ok(()) => recycled.push(path.to_string_lossy().into_owned()),
-            Err(error) => {
-                warnings.push(format!("{}：{error}", path.display()));
-                retained.push(path.to_string_lossy().into_owned());
-            }
-        }
+        let original = guard.preservation_check();
+        receipt.record(&path, recycle(guard), original);
     }
-    Ok((
-        recycled,
-        retained,
-        (!warnings.is_empty()).then(|| warnings.join("\n")),
-    ))
+    Ok(receipt)
 }
 
-pub fn execute(
+pub(crate) fn execute(
     mut request: Request,
     recycle: bool,
     control: &JobControl,
-    use_book: bool,
+    reviewed: Option<ReviewedSources>,
 ) -> Result<OperationResponse, String> {
     if request.operation == "deep-extract" {
         if request.require_selection && request.options.selected.is_empty() {
@@ -140,14 +124,17 @@ pub fn execute(
         return Err("深度解压不支持这些添加文件选项".into());
     }
     let (id, session) = if request.operation == "deep-extract" {
-        let mut registry = sessions().lock().map_err(|_| "深度解压会话不可用")?;
-        if registry.len() >= 4 {
-            return Err("已有四个待处理的深度解压会话，请先完成或结束其中一个".into());
-        }
         if request.inputs.is_empty() && !request.path.is_empty() {
             request.inputs.push(request.path.clone());
         }
         let recycle = recycle.then(|| acquire_sources(&request));
+        if let Some(reviewed) = reviewed {
+            reviewed.verify(&request.inputs, control)?;
+        }
+        let mut registry = sessions().lock().map_err(|_| "深度解压会话不可用")?;
+        if registry.len() >= 4 {
+            return Err("已有四个待处理的深度解压会话，请先完成或结束其中一个".into());
+        }
         let engine = Session::start(
             request.inputs.clone(),
             &request.dest,
@@ -213,45 +200,31 @@ pub fn execute(
         }
         state.engine.retry_publication(request.options.overwrite)?;
     }
-    let mut book_error = None;
-    let mut tried_book = false;
-    let mut report = match state.engine.drive_with_password_book(control, || {
-        if !use_book { return Vec::new(); }
-        match crate::password_book::saved() {
-            Ok(entries) => {
-                tried_book = !entries.is_empty();
-                entries.into_iter().map(|(_, password)| password).collect()
-            }
-            Err(error) => { book_error = Some(error); Vec::new() }
-        }
-    }) {
+    let mut pause_reason = None;
+    let mut report = match state.engine.drive(control) {
         Ok(report) => report,
         Err(error) => {
             let mut report = state.engine.report();
             report.partial = true;
-            report.summary = format!(
-                "{}；原压缩包和已校验结果已保留，可从恢复目录继续。",
-                if control.cancelled.load(Ordering::SeqCst) {
-                    "深度解压已取消".to_owned()
-                } else {
-                    error
-                }
-            );
+            let reason = if control.cancelled.load(Ordering::SeqCst) {
+                "深度解压已取消".to_owned()
+            } else {
+                error
+            };
+            report.summary = format!("{reason}；原压缩包和已校验结果已保留，可从恢复目录继续。");
+            pause_reason = Some(reason);
             report
         }
     };
     for pending in &mut report.pending {
         if obz_core::engine_password::password_error(&pending.reason) {
-            pending.reason = if tried_book {
-                "密码本中没有匹配的密码，请手动输入密码。若密码正确，请检查文件是否损坏。"
-            } else {
-                "此压缩包需要密码，请输入密码后继续。"
-            }.into();
+            pending.reason = "此压缩包需要密码，请输入密码后继续。".into();
         }
     }
-    if let Some(error) = book_error { report.summary.push_str(&format!(" {error}")); }
     let finished = report.finished;
-    if !finished && state.engine.record_recovery(request.operation == "deep-extract").is_err() {
+    let registration_failed = !finished
+        && state.engine.record_recovery(request.operation == "deep-extract").is_err();
+    if registration_failed {
         report.summary.push_str(" 请保留恢复目录路径，本次未能登记恢复副本。");
     }
     let cancelled = control.cancelled.load(Ordering::SeqCst);
@@ -264,37 +237,21 @@ pub fn execute(
             state.recycle = Some(Err("此前已部分保存结果，原压缩包已保留".into()));
         }
     }
-    let mut recycled = Vec::new();
-    let mut retained = Vec::new();
-    let mut recycle_error = None;
+    let mut receipt = recycle::Receipt::default();
     if finished {
         state.closed = true;
         if let Some(recycle) = state.recycle.take() {
-            match match recycle {
+            let outcome = match recycle {
                 Ok(guards) if !report.partial && !cancelled => {
                     recycle_completed(&state.engine, guards, state.codepage, control, |guard| guard.recycle(|| Ok(())))
                 }
                 Ok(_) => Err("任务未完整解压，原压缩包已保留".into()),
                 Err(error) => Err(error),
-            } {
-                Ok(outcome) => (recycled, retained, recycle_error) = outcome,
-                Err(error) => {
-                    retained = std::mem::take(&mut state.recycle_inputs);
-                    recycle_error = Some(error);
-                }
             };
-            if !recycled.is_empty() {
-                report.summary = format!(
-                    "深度解压已保存 {} 个文件，{} 个原压缩包已移入回收站。",
-                    report.files,
-                    recycled.len()
-                );
-            }
-            if let Some(error) = recycle_error.as_deref() {
-                report
-                    .summary
-                    .push_str(&format!("\n{} 个原压缩包已保留：{error}", retained.len()));
-            }
+            receipt = outcome.unwrap_or_else(|error| {
+                recycle::Receipt::withheld(std::mem::take(&mut state.recycle_inputs), error)
+            });
+            receipt.describe(&mut report.summary, report.files);
         }
     }
     if !report.protected_archives.is_empty() {
@@ -309,18 +266,19 @@ pub fn execute(
         None
     };
     let mut result = serde_json::to_value(report).map_err(|e| e.to_string())?;
+    if let Some(reason) = pause_reason {
+        result["pause_reason"] = reason.into();
+    }
+    if registration_failed {
+        result["recovery_registration_failed"] = true.into();
+    }
     if let Some(error) = password_book_error {
         result["password_book_error"] = error.into();
     }
     result["deep_session"] = Value::from(id);
     result["cancelled"] = control.cancelled.load(Ordering::SeqCst).into();
     result["recycle_pending"] = matches!(&state.recycle, Some(Ok(_))).into();
-    result["recycled_sources"] = recycled.len().into();
-    result["recycled_originals"] = serde_json::to_value(recycled).map_err(|e| e.to_string())?;
-    result["retained_originals"] = serde_json::to_value(retained).map_err(|e| e.to_string())?;
-    if let Some(error) = recycle_error {
-        result["recycle_error"] = error.into();
-    }
+    receipt.append(&mut result);
     drop(state);
     if finished {
         sessions()
@@ -344,45 +302,43 @@ fn active_recovery() -> Result<BTreeMap<PathBuf, u64>, String> {
     Ok(active)
 }
 
-#[tauri::command]
-pub async fn recovery_folders() -> Result<Vec<obz_core::engine::recovery_files::Folder>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut folders = obz_core::engine::recovery_files::list()?;
-        let live = active_recovery();
-        for folder in &mut folders {
-            folder.busy = live.is_err();
-            folder.session = live.as_ref().ok().and_then(|m| m.get(&PathBuf::from(&folder.path))).copied();
-            folder.can_recycle &= !folder.busy && folder.session.is_none();
-        }
-        Ok(folders)
-    }).await.map_err(|e| e.to_string())?
+pub fn recovery_folders() -> Result<Vec<obz_core::engine::recovery_files::Folder>, String> {
+    let mut folders = obz_core::engine::recovery_files::list()?;
+    let live = active_recovery();
+    let busy = live.is_err() || crate::batch_resume::running() || crate::jobs::running();
+    for folder in &mut folders {
+        folder.busy = busy;
+        folder.session = live.as_ref().ok().and_then(|m| m.get(&PathBuf::from(&folder.path))).copied();
+        folder.can_recycle &= !folder.busy && folder.session.is_none();
+    }
+    Ok(folders)
 }
 
-#[tauri::command]
-pub async fn recycle_recovery_folders(selected: Vec<(String, String)>) -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use obz_core::engine::recovery_files;
-        let check = || {
-            let held = recovery_files::review_selection(&selected)?;
-            let live = active_recovery()?;
-            if held.paths.iter().any(|path| live.contains_key(&PathBuf::from(path))) {
-                return Err("请先结束对应的深度解压会话".to_string());
-            }
-            Ok(held)
-        };
-        let held = check()?;
-        let paths = crate::desktop::recycle_candidates(held.paths.clone())?;
-        if held.paths != paths { return Err("恢复目录路径已变化，请刷新后再试".into()); }
-        let count = crate::desktop::perform_recycle(&paths, || {
-            let current = check()?;
-            if current.paths != paths { return Err("恢复目录清单已变化".into()); }
-            drop(current);
-            drop(held);
-            Ok(())
-        })?;
-        for path in paths { recovery_files::retire_missing(std::path::Path::new(&path)); }
-        Ok(count)
-    }).await.map_err(|e| e.to_string())?
+pub fn recycle_recovery_folders(selected: Vec<(String, String)>) -> Result<usize, String> {
+    use obz_core::engine::recovery_files;
+    let check = || {
+        if crate::batch_resume::running() || crate::jobs::running() {
+            return Err("当前仍有任务正在运行，请稍后重试".to_string());
+        }
+        let held = recovery_files::review_selection(&selected)?;
+        let live = active_recovery()?;
+        if held.paths.iter().any(|path| live.contains_key(&PathBuf::from(path))) {
+            return Err("请先结束对应的深度解压会话".to_string());
+        }
+        Ok(held)
+    };
+    let held = check()?;
+    let paths = crate::desktop::recycle_candidates(held.paths.clone())?;
+    if held.paths != paths { return Err("恢复目录路径已变化，请刷新后再试".into()); }
+    let count = crate::desktop::perform_recycle(&paths, || {
+        let current = check()?;
+        if current.paths != paths { return Err("恢复目录清单已变化".into()); }
+        drop(current);
+        drop(held);
+        Ok(())
+    })?;
+    for path in paths { recovery_files::retire_missing(std::path::Path::new(&path)); }
+    Ok(count)
 }
 
 // A convenience suggestion, never a reservation. Publication still requires
@@ -419,9 +375,8 @@ fn free_recovery_folder(value: &str) -> Option<String> {
     None
 }
 
-#[tauri::command]
-pub async fn suggest_recovery_folder(path: String) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || free_recovery_folder(&path)).await.ok().flatten()
+pub fn suggest_recovery_folder(path: String) -> Option<String> {
+    free_recovery_folder(&path)
 }
 
 #[cfg(test)]
@@ -432,9 +387,14 @@ mod quick_tests {
 
     #[test]
     fn quick_recycling_only_hands_verified_roots_to_the_shell_after_publication() {
+        let stream = crate::jobs::recycle_formats::zstd();
+        let compound = crate::jobs::recycle_formats::tlz();
         for (name, bytes, output, expected) in [
             ("资料.rar", include_bytes!("../../obz-rs/tests/fixtures/deep/rar5-m3.rar").as_slice(), "bigtext_64k.bin", 65536),
             ("sample.rar", include_bytes!("../../obz-rs/tests/fixtures/deep/rar15/compressed.rar").as_slice(), "payload.txt", 21),
+            ("renamed.data", include_bytes!("../../obz-rs/tests/fixtures/deep/rar15/compressed.rar").as_slice(), "payload.txt", 21),
+            ("raw.zst", stream.as_slice(), "raw", 16),
+            ("packed.tlz", compound.as_slice(), "hello.txt", 704),
         ] {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join(name);
@@ -458,32 +418,82 @@ mod quick_tests {
                 |_| panic!("cancelled job")).is_err());
             let guards = acquire_sources(&request).unwrap();
             let control = JobControl::new();
-            let (recycled, retained, warning) = recycle_completed(&session, guards, None, &control, |guard| {
+            let receipt = recycle_completed(&session, guards, None, &control, |guard| {
                 guard.unchanged()?;
                 assert_eq!(control.snapshot().phase, "recycling");
                 assert_eq!(fs::metadata(PathBuf::from(&result.outputs[0]).join(output)).unwrap().len(), expected);
                 // Exercise the handoff and failure receipt without touching the system bin.
                 Err("simulated unavailable recycle bin".into())
             }).unwrap();
-            assert!(recycled.is_empty());
-            assert_eq!(retained, request.inputs);
-            assert!(warning.unwrap().contains("simulated"));
+            assert!(receipt.recycled.is_empty());
+            assert_eq!(receipt.retained, request.inputs);
+            let mut proof = serde_json::json!({});
+            receipt.append(&mut proof);
+            assert!(proof["recycle_error"].as_str().unwrap().contains("simulated"));
+            assert!(proof.get("recycle_uncertain").is_none());
             assert_eq!(fs::read(&path).unwrap(), bytes);
             let guards = acquire_sources(&request).unwrap();
             let recovered = temp.path().join("mock-bin");
-            let (recycled, retained, warning) = recycle_completed(
+            let receipt = recycle_completed(
                 &session, guards, None, &JobControl::new(), |guard| {
                     guard.unchanged()?;
                     drop(guard);
                     fs::rename(&path, &recovered).map_err(|error| error.to_string())
                 }
             ).unwrap();
-            assert_eq!(recycled, request.inputs);
-            assert!(retained.is_empty() && warning.is_none());
+            assert_eq!(receipt.recycled, request.inputs);
+            assert!(receipt.retained.is_empty());
+            let mut proof = serde_json::json!({});
+            receipt.append(&mut proof);
+            assert!(proof.get("recycle_error").is_none());
+            assert!(proof.get("recycle_uncertain").is_none());
             assert!(!path.exists());
             assert_eq!(fs::read(recovered).unwrap(), bytes);
             assert_eq!(fs::metadata(PathBuf::from(&result.outputs[0]).join(output)).unwrap().len(), expected);
         }
+    }
+
+    #[test]
+    fn deep_recycle_refuses_uncertain_groups_and_unreviewed_selections() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join("first.zst");
+        let second = temp.path().join("second.rar");
+        let rar = include_bytes!("../../obz-rs/tests/fixtures/deep/rar5-m3.rar");
+        let bytes = crate::jobs::recycle_formats::zstd();
+        fs::write(&first, &bytes).unwrap();
+        fs::write(&second, rar).unwrap();
+        let mut request = Request {
+            inputs: vec![first.display().to_string(), second.display().to_string()],
+            ..Request::default()
+        };
+        request.require_selection = true;
+        assert!(acquire_sources(&request).is_err());
+        request.require_selection = false;
+        request.options.selected.push("one.txt".into());
+        assert!(acquire_sources(&request).is_err());
+        request.options.selected.clear();
+        request.options.overwrite = "skip".into();
+        assert!(acquire_sources(&request).is_err());
+        request.options.overwrite = "error".into();
+        let guards = acquire_sources(&request).unwrap();
+        let settings = Settings {
+            dedicated_output: true,
+            recovery_directory: Some(temp.path().join("recovery").display().to_string()),
+            ..Default::default()
+        };
+        let control = JobControl::new();
+        let mut session = Session::start(request.inputs.clone(), "", true, Default::default(), settings).unwrap();
+        let result = session.drive(&control).unwrap();
+        assert!(result.finished && !result.partial, "{}", result.summary);
+        // A companion appeared after publication. No verified sibling is
+        // submitted when any root can no longer prove its single-volume status.
+        fs::write(temp.path().join("second.r00"), b"ordinary fixture").unwrap();
+        assert!(recycle_completed(&session, guards, None, &control, |_| {
+            panic!("late companion should have stopped the whole group")
+        }).is_err());
+        assert_ne!(control.snapshot().phase, "recycling");
+        assert_eq!(fs::read(first).unwrap(), bytes);
+        assert_eq!(fs::read(second).unwrap(), rar);
     }
 }
 

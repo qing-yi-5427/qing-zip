@@ -954,7 +954,7 @@ pub(super) fn plan<'a>(path: &'a str, first: &File, parts: &[File], entries: &[E
     }
     let Some(runtime) = runtime_dir()? else { return Ok(None); };
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let exe = current.with_file_name("obz.exe");
+    let exe = current.with_file_name("qzip.exe");
     Ok(exe.is_file().then_some(WorkerPlan { path, leaf, exe, runtime }))
 }
 
@@ -1008,7 +1008,7 @@ mod tests {
     #[test]
     fn invalid_reuse_wire_mode_exits_before_manifest_or_output_grant(){
         let t=tempfile::tempdir().unwrap();let source=t.path().join("test.7z.001");fs::write(&source,b"test").unwrap();let source=crate::engine_stream::pin(&source).unwrap();
-        let exe=std::env::current_exe().unwrap().with_file_name("obz.exe");let runtime=runtime_dir().unwrap().unwrap();let ctl=JobControl::new();let mut session=Session::start(&exe,false).unwrap();let mut request=vec![0u8;16];
+        let exe=std::env::current_exe().unwrap().with_file_name("qzip.exe");let runtime=runtime_dir().unwrap().unwrap();let ctl=JobControl::new();let mut session=Session::start(&exe,false).unwrap();let mut request=vec![0u8;16];
         wide(&mut request,runtime.as_os_str()).unwrap();request.extend_from_slice(&duplicate(&session.child,unsafe{GetCurrentProcess()},0x100000).unwrap().to_le_bytes());request.extend_from_slice(&1u32.to_le_bytes());
         request.extend_from_slice(&duplicate(&session.child,source.as_raw_handle(),0x100081).unwrap().to_le_bytes());request.extend_from_slice(&4u64.to_le_bytes());wide(&mut request,OsStr::new("test.7z.001")).unwrap();request.extend_from_slice(&0u32.to_le_bytes());request.extend_from_slice(&2u32.to_le_bytes());
         session.send(1,request,&ctl).unwrap();assert!(session.next(&ctl).unwrap().is_none());assert_ne!(session.wait_exit(&ctl).unwrap(),0);
@@ -1052,7 +1052,7 @@ mod tests {
     }
     #[test]
     fn exit_wait_cancels_pending_worker_and_drop_reaps_it() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("obz.exe");
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("qzip.exe");
         assert!(exe.is_file(), "build the CLI before worker lifecycle tests");
         let session = Session::start(&exe, false).unwrap();
         let child = session.child.try_clone().unwrap();
@@ -1066,7 +1066,7 @@ mod tests {
 
     #[test]
     fn exit_wait_observes_an_already_exited_worker_and_keeps_status() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("obz.exe");
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("qzip.exe");
         assert!(exe.is_file());
         let mut session = Session::start(&exe, false).unwrap();
         session.input.take(); // Closed request channel: worker fails without outputs.

@@ -194,7 +194,7 @@ fn zpaq_args(action: &str, path: &str, o: &EngineOptions) -> Result<Vec<String>,
     Ok(a)
 }
 fn zpaq_list(path: &str, o: &EngineOptions) -> Result<Vec<Entry>, String> {
-    let text = run(&runtime("zpaq/obz-zpaq.exe")?, &zpaq_args("l", path, o)?, o)?;
+    let text = run(&runtime("zpaq/qzip-zpaq.exe")?, &zpaq_args("l", path, o)?, o)?;
     let mut result = Vec::new();
     for line in text.lines().filter(|l| l.starts_with("OBZ1 ")) {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -337,7 +337,7 @@ fn materialize(path: &str, o: &EngineOptions) -> Result<(tempfile::TempDir, Vec<
             format!("{}/", stage.path().display()),
             "-noattributes".into(),
         ]);
-        run(&runtime("zpaq/obz-zpaq.exe")?, &args, o)?;
+        run(&runtime("zpaq/qzip-zpaq.exe")?, &args, o)?;
         entries
     };
     let mut allowed = HashSet::new();

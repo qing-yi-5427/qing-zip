@@ -1,5 +1,5 @@
-//! Explorer's DelegateExecute verb runs in a short-lived STA, before Tauri or
-//! its single-instance plugin starts. COM supplies the entire selection.
+//! Explorer's DelegateExecute verb runs in a short-lived STA, before window
+//! or instance initialization. COM supplies the entire selection.
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,

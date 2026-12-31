@@ -108,7 +108,7 @@ fn cancel_decode_does_not_publish_destination() {
 
 #[cfg(nana_selected_worker)]
 fn extract_split(archive: &Path, dest: &Path, selected: &[&str]) -> std::process::Output {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_obz"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_qzip"));
     command
         .env("OPEN_ARCHIVE_PROFILE", "1")
         .arg("extract")
@@ -347,7 +347,7 @@ fn selected_split_commits_only_verified_files_on_the_target_volume() {
     let zone = b"[ZoneTransfer]\r\nZoneId=3\r\n";
     fs::write(format!("{}:Zone.Identifier", part(1).display()), zone).unwrap();
     let extract = |dest: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_obz"))
+        Command::new(env!("CARGO_BIN_EXE_qzip"))
             .arg("extract")
             .arg(part(1))
             .arg(dest)
@@ -478,7 +478,7 @@ fn verified_memory_zip_publishes_only_after_the_final_large_member_verifies() {
     let zone = b"[ZoneTransfer]\r\nZoneId=3\r\n";
     fs::write(format!("{}:Zone.Identifier", archive.display()), zone).unwrap();
     let extract = |dest: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_obz"))
+        Command::new(env!("CARGO_BIN_EXE_qzip"))
             .args(["extract"])
             .arg(&archive)
             .arg(dest)
@@ -572,7 +572,7 @@ fn verified_memory_solid_7z_checks_the_whole_folder_before_publishing() {
     let zone = b"[ZoneTransfer]\r\nZoneId=3\r\n";
     fs::write(format!("{}:Zone.Identifier", archive.display()), zone).unwrap();
     let extract = |dest: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_obz"))
+        Command::new(env!("CARGO_BIN_EXE_qzip"))
             .arg("extract")
             .arg(&archive)
             .arg(dest)

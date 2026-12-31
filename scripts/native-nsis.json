@@ -1,0 +1,34 @@
+{
+  "v3.11": {
+    "files": {
+      "Bin/makensis.exe": "42850802704ecb11163f7e0329d35ee54bd288953200d4966e226d572848cfc5",
+      "Bin/zlib1.dll": "c78eab41b346598736be1196eb949660b710356ad83204f6ef5bf9585c94731e",
+      "COPYING": "e7dd514003ab96cb3ddccbc028fe5c795fccf57dc41f21cfb9d4dd16ead23bf5",
+      "Contrib/Graphics/Checks/modern.bmp": "5ac685bb79e6fe75e6e54b9fd4e9524d8da6bc8acb269f50c42bf372af671570",
+      "Contrib/Graphics/Wizard/win.bmp": "3ad2dc318056d0a2024af1804ea741146cfc18cc404649a44610cbf8b2056cf2",
+      "Plugins/x86-unicode/System.dll": "8b4c47c4cf5e76ec57dd5a050d5acd832a0d532ee875d7b44f6cdaf68f90d37c",
+      "Plugins/x86-unicode/nsDialogs.dll": "b1350f487692057c8ffde75dcc55287a52a3272240d4d4912f24464b27551fc0",
+      "Plugins/x86-unicode/nsExec.dll": "b121689861b506dbc9c3797b49bc8a90d555cb7db58cb959165cc758391c00bb",
+      "Stubs/lzma_solid-x86-unicode": "a0d065b62d34be5f0aaaf7c162e101a5e25d7cd3eb10a13fdb37f91b02ebfce2",
+      "makensis.exe": "f497e92deb9f179f7b8f7553fcb3bd04f511bb2949e5e4a2aee80a10f7b20431"
+    },
+    "sha256": "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1",
+    "source": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip"
+  },
+  "v3.13": {
+    "files": {
+      "Bin/makensis.exe": "65343c225ec88393cc4453b0963caf63f763f42f48cb55736d51893ff2e29d4a",
+      "Bin/zlib1.dll": "c78eab41b346598736be1196eb949660b710356ad83204f6ef5bf9585c94731e",
+      "COPYING": "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba",
+      "Contrib/Graphics/Checks/modern.bmp": "5ac685bb79e6fe75e6e54b9fd4e9524d8da6bc8acb269f50c42bf372af671570",
+      "Contrib/Graphics/Wizard/win.bmp": "3ad2dc318056d0a2024af1804ea741146cfc18cc404649a44610cbf8b2056cf2",
+      "Plugins/x86-unicode/System.dll": "afe032f942e2ed0bf7494ec08ba813f5739fb522c640bde81d30ecaf9f894432",
+      "Plugins/x86-unicode/nsDialogs.dll": "9c76f4d53ceee2a471c936e0899688405e1009ce962d140e9acb49ed68d114cb",
+      "Plugins/x86-unicode/nsExec.dll": "1dee37f6abb2dec9e767bd022d29386b6b295bbd55bf316d2649b8d298f89e9d",
+      "Stubs/lzma_solid-x86-unicode": "8c9b997c456a4e0fef32baf78bb3557e48403efec129d56a311b079a081bc699",
+      "makensis.exe": "4ec390d0f96f9728507fbc2f4e91311dd90bfc6c8ddfe2159357b3651ae151c0"
+    },
+    "sha256": "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8",
+    "source": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip"
+  }
+}

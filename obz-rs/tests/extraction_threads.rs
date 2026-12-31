@@ -10,7 +10,7 @@ fn cli_thread_option_works_for_test_and_extraction() {
     zip.write_all(b"thread-limited decode").unwrap();
     zip.finish().unwrap();
     for threads in ["1", "3"] {
-        let tested = Command::new(env!("CARGO_BIN_EXE_obz"))
+        let tested = Command::new(env!("CARGO_BIN_EXE_qzip"))
             .args(["test", path.to_str().unwrap(), "--threads", threads])
             .output()
             .unwrap();
@@ -20,7 +20,7 @@ fn cli_thread_option_works_for_test_and_extraction() {
             String::from_utf8_lossy(&tested.stderr)
         );
         let output = temp.path().join(threads);
-        let extracted = Command::new(env!("CARGO_BIN_EXE_obz"))
+        let extracted = Command::new(env!("CARGO_BIN_EXE_qzip"))
             .args([
                 "extract",
                 path.to_str().unwrap(),

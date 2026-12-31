@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, HSTRING, PCWSTR},
     Win32::{
         Networking::WinHttp::*,
         UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -22,7 +22,7 @@ static CHECK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum CheckError {
+pub enum CheckError {
     Busy,
     Network,
     Timeout,
@@ -41,18 +41,18 @@ struct Release {
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum State {
+pub enum State {
     Update,
     Current,
     Ahead,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct UpdateInfo {
-    current: String,
-    latest: String,
-    state: State,
-    notes: String,
+pub struct UpdateInfo {
+    pub current: String,
+    pub latest: String,
+    pub state: State,
+    pub notes: String,
 }
 
 fn compare(body: &[u8], current: &str) -> Result<UpdateInfo, CheckError> {
@@ -183,7 +183,7 @@ fn fetch(source: Source, current: &str, start: Instant) -> Result<UpdateInfo, Ch
             w!("/repos/qing-yi-5427/qing-zip/releases/latest"),
         ),
     };
-    // Synchronous on a blocking thread. No WebView network permission, access
+    // Synchronous on a blocking thread. No browser state, access
     // token, cookies, automatic authentication, or server-directed redirects.
     unsafe {
         let session = Handle::new(WinHttpOpen(
@@ -273,48 +273,78 @@ fn fetch(source: Source, current: &str, start: Instant) -> Result<UpdateInfo, Ch
     }
 }
 
-#[tauri::command]
-pub(crate) async fn check_for_updates() -> Result<UpdateInfo, CheckError> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let _guard = CHECK.try_lock().map_err(|_| CheckError::Busy)?;
-        let current = env!("CARGO_PKG_VERSION");
-        let start = Instant::now();
-        resolve(fetch(Source::Page, current, start), || {
-            if start.elapsed() > Duration::from_secs(8) {
-                return Err(CheckError::Timeout);
-            }
-            fetch(Source::Api, current, start)
-        })
+pub fn check_for_updates() -> Result<UpdateInfo, CheckError> {
+    check_for_version(env!("CARGO_PKG_VERSION"))
+}
+
+/// The host application can be versioned separately from this service crate.
+/// The supplied version is compared locally, never sent in a request.
+pub fn check_for_version(current: &str) -> Result<UpdateInfo, CheckError> {
+    check_with(current, isolated(), &CHECK, fetch)
+}
+
+fn isolated() -> bool {
+    std::env::var_os("QING_ZIP_ISOLATED").is_some()
+}
+
+fn check_with(
+    current: &str,
+    private: bool,
+    lock: &Mutex<()>,
+    mut lookup: impl FnMut(Source, &str, Instant) -> Result<UpdateInfo, CheckError>,
+) -> Result<UpdateInfo, CheckError> {
+    if private {
+        return Err(CheckError::Unavailable);
+    }
+    let _guard = lock.try_lock().map_err(|_| CheckError::Busy)?;
+    let start = Instant::now();
+    resolve(lookup(Source::Page, current, start), || {
+        if start.elapsed() > Duration::from_secs(8) {
+            return Err(CheckError::Timeout);
+        }
+        lookup(Source::Api, current, start)
     })
-    .await
-    .map_err(|_| CheckError::Unavailable)?
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Page {
+pub enum Page {
     Releases,
+    History,
     Website,
 }
 
-#[tauri::command]
-pub(crate) fn open_update_page(page: Page) -> Result<(), String> {
-    let link = match page {
-        Page::Releases => w!("https://github.com/qing-yi-5427/qing-zip/releases/latest"),
-        Page::Website => w!("https://qingzip.qyvega.top/"),
-    };
+impl Page {
+    fn link(&self) -> &'static str {
+        match self {
+            Page::Releases => "https://github.com/qing-yi-5427/qing-zip/releases/latest",
+            Page::History => "https://github.com/qing-yi-5427/qing-zip/releases",
+            Page::Website => "https://qingzip.qyvega.top/",
+        }
+    }
+
+    fn browser_error(&self) -> String {
+        format!("无法启动默认浏览器，请访问 {} 。", self.link())
+    }
+}
+
+pub fn open_update_page(page: Page) -> Result<(), String> {
+    if isolated() {
+        return Err("隔离测试不会打开系统浏览器。".into());
+    }
+    let link = HSTRING::from(page.link());
     let result = unsafe {
         ShellExecuteW(
             None,
             w!("open"),
-            link,
+            &link,
             PCWSTR::null(),
             PCWSTR::null(),
             SW_SHOWNORMAL,
         )
     };
     if result.0 as isize <= 32 {
-        return Err("无法启动默认浏览器，请访问 https://qingzip.qyvega.top/ 。".into());
+        return Err(page.browser_error());
     }
     Ok(())
 }
@@ -322,6 +352,44 @@ pub(crate) fn open_update_page(page: Page) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn isolated_or_duplicate_checks_never_start_a_lookup() {
+        let lock = Mutex::new(());
+        let blocked = |private| {
+            check_with("1.0.0", private, &lock, |_, _, _| {
+                panic!("unexpected lookup")
+            })
+            .unwrap_err()
+        };
+        assert_eq!(blocked(true), CheckError::Unavailable);
+        let mut sequence = Vec::new();
+        let failed = check_with("1.0.0", false, &lock, |source, _, _| {
+            assert_eq!(blocked(false), CheckError::Busy);
+            sequence.push(source);
+            Err(CheckError::Network)
+        });
+        assert_eq!(failed.unwrap_err(), CheckError::Network);
+        assert!(sequence == [Source::Page, Source::Api]);
+        // A failed check must not block the next manual request.
+        let retry = check_with("1.0.0", false, &lock, |source, _, _| match source {
+            Source::Page => Err(CheckError::Network),
+            Source::Api => Err(CheckError::Timeout),
+        });
+        assert_eq!(retry.unwrap_err(), CheckError::Timeout);
+    }
+
+    #[test]
+    fn manual_check_compares_the_host_version_shown_in_about() {
+        let current = "42.0.0";
+        let result = check_with(current, false, &Mutex::new(()), |source, version, _| {
+            assert!(source == Source::Page);
+            compare_tag("v42.0.0", version, "")
+        })
+        .unwrap();
+        assert_eq!(result.current, current);
+        assert_eq!(result.state, State::Current);
+    }
+
     fn fixture(tag: &str) -> serde_json::Value {
         serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,
             "html_url":"https://example.invalid/", "body":"升级说明"})
@@ -405,6 +473,35 @@ mod tests {
     }
 
     #[test]
+    fn history_and_latest_release_have_distinct_fixed_destinations() {
+        let page: Page = serde_json::from_str(r#""history""#).unwrap();
+        let history = page.link();
+        let latest = Page::Releases.link();
+        assert_eq!(history, "https://github.com/qing-yi-5427/qing-zip/releases");
+        assert_eq!(latest, format!("{history}/latest"));
+    }
+
+    #[test]
+    fn browser_failure_names_the_requested_fixed_destination() {
+        for (page, expected) in [
+            (Page::Website, "https://qingzip.qyvega.top/"),
+            (
+                Page::History,
+                "https://github.com/qing-yi-5427/qing-zip/releases",
+            ),
+            (
+                Page::Releases,
+                "https://github.com/qing-yi-5427/qing-zip/releases/latest",
+            ),
+        ] {
+            assert_eq!(
+                page.browser_error(),
+                format!("无法启动默认浏览器，请访问 {expected} 。")
+            );
+        }
+    }
+
+    #[test]
     fn no_metadata_url_redirect_or_malformed_version_can_be_used() {
         for tag in [
             "v1.0",
@@ -440,5 +537,98 @@ mod tests {
         let notes = compare(data.to_string().as_bytes(), "0.1.0").unwrap().notes;
         assert_eq!(notes.chars().count(), NOTES_LIMIT + 1);
         assert!(notes.ends_with('…'));
+    }
+
+    #[test]
+    fn blocked_page_falls_back_once_and_compares_the_host_version() {
+        let body = fixture("v1.12.10").to_string();
+        for (current, expected) in [
+            ("1.12.9", State::Update),
+            ("1.12.10-rc.1+local", State::Update),
+            ("1.12.10+local", State::Current),
+            ("1.13.0-rc.1", State::Ahead),
+        ] {
+            let mut requests = vec![];
+            let result = check_with(current, false, &Mutex::new(()), |source, host, start| {
+                assert_eq!(host, current);
+                requests.push((source, start));
+                match source {
+                    Source::Page => Err(CheckError::RateLimit),
+                    Source::Api => compare(body.as_bytes(), host),
+                }
+            })
+            .unwrap();
+            assert_eq!(result.state, expected);
+            assert_eq!(result.current, current);
+            assert_eq!(result.latest, "1.12.10");
+            assert!(matches!(
+                &requests[..],
+                [(Source::Page, a), (Source::Api, b)] if a == b
+            ));
+        }
+    }
+
+    #[test]
+    fn api_failure_keeps_confirmed_updates_and_releases_the_manual_check_guard() {
+        const LOCATION: &str = "https://github.com/qing-yi-5427/qing-zip/releases/tag/v1.12.10";
+        let lock = Mutex::new(());
+        for (status, expected) in [
+            (403, CheckError::RateLimit),
+            (429, CheckError::RateLimit),
+            (503, CheckError::Unavailable),
+            (302, CheckError::InvalidResponse),
+        ] {
+            let api_failure = || {
+                validate_status(status)?;
+                panic!("unexpected success")
+            };
+            let failed = check_with("1.12.9", false, &lock, |source, _, _| match source {
+                Source::Page => Err(CheckError::Network),
+                Source::Api => api_failure(),
+            });
+            assert_eq!(failed.unwrap_err(), expected);
+
+            // A new explicit request can succeed via the fixed public release page
+            // even if the optional notes endpoint is still unavailable.
+            let retry = check_with("1.12.9", false, &lock, |source, current, _| match source {
+                Source::Page => page_version(LOCATION, current),
+                Source::Api => api_failure(),
+            })
+            .unwrap();
+            assert_eq!(retry.state, State::Update);
+            assert_eq!(retry.latest, "1.12.10");
+            assert!(retry.notes.is_empty());
+        }
+    }
+
+    #[test]
+    fn mismatched_or_unpublished_notes_cannot_replace_a_confirmed_version() {
+        let mut draft = fixture("v1.2.3");
+        draft["draft"] = true.into();
+        let mut prerelease = fixture("v1.2.3");
+        prerelease["prerelease"] = true.into();
+        for api in [fixture("v1.2.4"), fixture("v1.2.3-beta"), draft, prerelease] {
+            let body = api.to_string();
+            let check = |page_available: bool| {
+                check_with(
+                    "1.2.0",
+                    false,
+                    &Mutex::new(()),
+                    |source, current, _| match source {
+                        Source::Page if page_available => compare_tag("v1.2.3", current, ""),
+                        Source::Page => Err(CheckError::Unavailable),
+                        Source::Api => compare(body.as_bytes(), current),
+                    },
+                )
+            };
+            let result = check(true).unwrap();
+            assert_eq!(result.latest, "1.2.3");
+            assert!(result.notes.is_empty());
+            if api["tag_name"] == "v1.2.4" {
+                assert_eq!(check(false).unwrap().latest, "1.2.4");
+            } else {
+                assert_eq!(check(false).unwrap_err(), CheckError::InvalidResponse);
+            }
+        }
     }
 }

@@ -94,7 +94,7 @@ def verify_layout(root):
     for script in ['acefile.py','ace_worker.py','disc_worker.py','LICENSE-ACEFILE.md']:
         if sha(root/'python'/script)!=sha(ROOT/'runtime/python'/script):raise ValueError(f'invalid Python adapter: {script}')
     files={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.suffix.lower() in SUFFIXES}
-    if not {'nanazip-arm64/NanaZip.Universal.Console.exe','7zip/7z.exe','7zip/7z.dll','7zip/7z.sfx','python/python.exe','zpaq/obz-zpaq.exe'} <= files:
+    if not {'nanazip-arm64/NanaZip.Universal.Console.exe','7zip/7z.exe','7zip/7z.dll','7zip/7z.sfx','python/python.exe','zpaq/qzip-zpaq.exe'} <= files:
         raise ValueError('incomplete ARM64 runtime')
     for name in files:
         if machine(root/name)!=0xaa64: raise ValueError(f'non-native runtime binary: {name}')
@@ -145,8 +145,8 @@ def build(out, cache):
     for name in ['COPYING','readme.txt']:shutil.copyfile(ROOT/'runtime/zpaq'/name,zp/name)
     with tempfile.TemporaryDirectory(dir=cache) as work:
         subprocess.run(['cl','/nologo','/O2','/EHsc','/MT','/DNOJIT','/guard:cf',zp/'zpaq.cpp',zp/'libzpaq.cpp',
-            'advapi32.lib','/Fe:'+str(zp/'obz-zpaq.exe'),'/link','/DYNAMICBASE','/NXCOMPAT','/HIGHENTROPYVA','/guard:cf'],cwd=work,check=True)
-    zmeta.update(architecture='arm64',runtime_sha256=sha(zp/'obz-zpaq.exe'),build='Native MSVC ARM64 /MT /DNOJIT /O2 /EHsc /guard:cf')
+            'advapi32.lib','/Fe:'+str(zp/'qzip-zpaq.exe'),'/link','/DYNAMICBASE','/NXCOMPAT','/HIGHENTROPYVA','/guard:cf'],cwd=work,check=True)
+    zmeta.update(architecture='arm64',runtime_sha256=sha(zp/'qzip-zpaq.exe'),build='Native MSVC ARM64 /MT /DNOJIT /O2 /EHsc /guard:cf')
     zmeta['modifications']=[line.replace('MSVC x64','MSVC ARM64') for line in zmeta['modifications']]
     (zp/'SOURCE.json').write_text(json.dumps(zmeta,indent=2),encoding='utf8')
     with zipfile.ZipFile(fetch(cache,NSIS)) as installer_tools:

@@ -8,7 +8,7 @@ use std::{
 };
 
 fn request(message: serde_json::Value) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_obz"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qzip"))
         .arg("json")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

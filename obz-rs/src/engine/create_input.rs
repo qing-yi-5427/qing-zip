@@ -280,16 +280,30 @@ pub(super) fn split_and_publish(
             #[cfg(not(test))] let _=index;
             with_output_temp(parent,&guards,|out|{
                 file.seek(SeekFrom::Start(0)).map_err(|e|e.to_string())?;let mut copied=0;
-                copy_hash(&mut **file,out.as_file_mut(),*n,*n,&mut copied,&mut Sha256::new(),ctl)?;
+                // copy_hash already updates a whole-stream hash. This call
+                // copies exactly one final volume, so reuse that digest.
+                let mut digest = Sha256::new();
+                copy_hash(&mut **file,out.as_file_mut(),*n,*n,&mut copied,&mut digest,ctl)?;
                 if opts.archive_timestamp==ArchiveTimestamp::Latest {out.as_file().set_times(std::fs::FileTimes::new().set_modified(modified)).map_err(|e|e.to_string())?;}
                 out.as_file().sync_all().map_err(|e|e.to_string())?;ctl.check()?;
-                publish_output_recorded(out,&target,false,Some(&journal)).map(drop)
+                let published = publish_output_recorded(out, &target, false, Some(&journal))?;
+                if ctl.creation_capture.is_some() {
+                    created_output::record_digest(&target, &published, digest.finalize().into(), ctl);
+                }
+                Ok(())
             })?;
             results.push(target.display().to_string());
         }
         ctl.check()?;Ok(())
     })();
-    if let Err(reason)=result {let errors=journal.rollback();return if errors.is_empty(){Err(reason)}else{Err(format!("{reason}; volume rollback incomplete: {}",errors.join("; ")))};}
+    if let Err(reason) = result {
+        created_output::discard(ctl);
+        let errors = journal.rollback();
+        if compression_outputs::report_incomplete_volume_rollback(ctl, Some(parent), &errors) {
+            return Err(format!("{reason}; volume rollback incomplete: {}", errors.join("; ")));
+        }
+        return Err(reason);
+    }
     Ok(results)
 }
 

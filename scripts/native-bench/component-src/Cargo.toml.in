@@ -1,0 +1,22 @@
+[package]
+name = "qing-zip-cli-component"
+version = "0.20.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "qing_zip_cli"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "qzip"
+path = "src/main.rs"
+
+[dependencies]
+obz-core = { package = "obz-rs", path = "../src/obz-rs", version = "=0.20.0" }
+sha2 = "=0.11.1"
+
+# Keep the same SHA intrinsic settings as the engine for debug checks.
+[profile.dev.package.sha2]
+opt-level = 2

@@ -1,6 +1,6 @@
 """Check the public ZIP test command. Optionally compare two packages on 192 MiB.
 
-Run with --cli PACKAGE/obz.exe --require-parallel for the ordinary regression
+Run with --cli PACKAGE/qzip.exe --require-parallel for the ordinary regression
 matrix. Add --base OLD_PACKAGE/obz.exe --receipt result.json for alternating
 measurements of the same archive and the GUI's default create plus test sequence.
 """
@@ -35,7 +35,7 @@ def sha(path):
 
 
 def binary_hashes(cli):
-    files = [cli, cli.with_name("obz-worker.exe"), cli.with_name("qing_zip_app.dll")]
+    files = [cli, cli.with_name(f"{cli.stem}-worker.exe"), cli.with_name("qing_zip_app.dll")]
     return {p.name: sha(p) for p in files if p.is_file()}
 
 

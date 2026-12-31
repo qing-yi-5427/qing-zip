@@ -1,5 +1,5 @@
 //! Minimal ZIP reader/writer (store + deflate) for the installer UI layer
-//! and the generic `obz` archive commands.
+//! and the generic `qzip` archive commands.
 
 use std::fs;
 use std::io::Write;

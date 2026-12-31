@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path, process::{Command, Stdio}};
 
 fn call(root: &Path, request: Value) -> Result<Value, String> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_obz"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qzip"))
         .arg("json").env("LOCALAPPDATA", root.join("profile"))
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     child.stdin.take().unwrap().write_all(serde_json::to_string(&request).unwrap().as_bytes()).unwrap();

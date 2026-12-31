@@ -17,12 +17,20 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--arm64-runtime', type=Path, help='Verified staged ARM64 runtime to accompany the trial package')
 parser.add_argument('--output-directory', type=Path)
 parser.add_argument('--source-cache', type=Path, help='Reuse source archives downloaded during the runtime build')
+parser.add_argument('--native', action='store_true', help='Use the native x64 Cargo package version')
+parser.add_argument('--offline', action='store_true', help='Require previously verified local source archives')
 args = parser.parse_args()
+if args.arm64_runtime and args.native:
+    parser.error('The native release supports x64 only')
 runtime = args.arm64_runtime.resolve(strict=True) if args.arm64_runtime else root / 'runtime'
 if args.arm64_runtime:
     from arm64_package_runtime import verify_layout
     verify_layout(runtime)
-version = json.loads((root / 'obz-gui/tauri.conf.json').read_text())['version']
+if args.native:
+    import tomllib
+    version = tomllib.loads((root / 'native/Cargo.toml').read_text(encoding='utf-8'))['package']['version']
+else:
+    version = json.loads((root / 'obz-gui/tauri.conf.json').read_text())['version']
 components = [
     ('nanazip', 'nanazip-7.0.1882.0/NanaZip-7.0.1882.0-source.zip'),
     ('7zip', '7zip-26.06/7z2606-src.7z'),
@@ -38,7 +46,11 @@ for component, relative in components:
     cached = root / 'tools' / relative
     if args.source_cache and (args.source_cache / cached.name).is_file():
         cached = args.source_cache / cached.name
+    elif args.source_cache and (args.source_cache / relative).is_file():
+        cached = args.source_cache / relative
     if not cached.is_file():
+        if args.offline:
+            raise SystemExit(f'Missing offline source archive: {relative}')
         cached.parent.mkdir(parents=True, exist_ok=True)
         urls = [url]
         prefix = 'https://api.github.com/repos/M2Team/NanaZip/zipball/'
@@ -96,7 +108,7 @@ if output.exists():
     raise SystemExit(0)
 with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_STORED) as archive:
     for name, content in expected_members.items():
-        archive.writestr(name, content)
+        archive.writestr(zipfile.ZipInfo(name) if args.native else name, content)
 print(output)
 
 if args.arm64_runtime:

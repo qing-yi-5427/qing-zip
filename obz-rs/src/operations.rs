@@ -61,6 +61,34 @@ pub fn projected_extraction_location(
     crate::smart_extract::projected_location(path, smart, roots, member)
 }
 
+/// Preview the directory actually shown after extraction using the same
+/// selection, validation and wrapper rules as the publication path.
+pub fn projected_listing_location(
+    archive: &str, entries: &[engine::Entry], selected: Vec<String>,
+) -> Result<String, String> {
+    let options = EngineOptions { selected, ..Default::default() };
+    let layout = crate::smart_extract::layout(archive, "", entries, &options)?;
+    layout.projected(None)
+}
+
+/// For a single selection the destination field and copy command include
+/// the member itself. A whole archive or several items share the directory.
+pub fn projected_listing_output(
+    archive: &str, entries: &[engine::Entry], selected: Vec<String>, smart: bool,
+) -> Result<String, String> {
+    let options = EngineOptions { selected, ..Default::default() };
+    let member = match options.selected.as_slice() {
+        [name] => Some(name.as_str()),
+        _ => None,
+    };
+    let layout = if smart {
+        crate::smart_extract::layout(archive, "", entries, &options)?
+    } else {
+        crate::smart_extract::Layout::default()
+    };
+    layout.projected(member)
+}
+
 pub fn list_archive(path:&str,opts:&EngineOptions)->Result<Vec<engine::Entry>,String>{
     let result=list_archive_once(path,opts);
     #[cfg(windows)]
@@ -255,19 +283,40 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
     if r.operation != "add" && r.options.update_mode != engine::UpdateMode::Add {
         return Err("更新模式仅适用于添加文件".into());
     }
-    let archive_operation = matches!(r.operation.as_str(), "capabilities" | "archive-properties" | "list" | "test" | "extract" | "create" | "add" | "archive-add" | "archive-move" | "archive-copy" | "archive-export" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "comment-get" | "comment-set" | "recover");
+    let archive_operation = matches!(r.operation.as_str(), "capabilities" | "archive-properties" | "list" | "test" | "extract" | "create" | "add" | "archive-add" | "archive-move" | "archive-copy" | "archive-export" | "delete" | "rename" | "preview" | "repair" | "repair-rar" | "salvage-zip" | "comment-get" | "comment-set");
     let policy = archive_operation.then(crate::machine_policy::scope);
     let restricted = policy.as_ref().is_some_and(|p| p.restricted());
     if let Some(id) = &r.password_id {
         if r.options.password.is_some() { return Err("choose password or password_id, not both".into()); }
         r.options.password = Some(services::Vault::open(vault_path()?)?.password_book_password(id)?);
     }
+    #[cfg(windows)]
+    if let Some(check) = r.options.created_check.take() {
+        if r.operation != "test" || r.options.reviewed_archive.is_some() || !r.options.selected.is_empty() {
+            return Err(engine::created_output::UNCONFIRMED.into());
+        }
+        let (revision, bytes) = engine::ReviewedInput::test_created(
+            std::path::Path::new(&r.path), &check, &r.options,
+            |path| test_archive(path, &r.options),
+        )?;
+        return Ok(OperationResponse::Json(json!({
+            "valid":true, "archive_revision":revision, "archive_bytes":bytes
+        })));
+    }
     if r.operation == "list" {
-        // Failed revision capture still allows browsing. An empty revision
-        // cannot authorize an edit, including through a preloaded listing.
+        // An ordinary open can fall back to browsing without a revision.
+        // Reinterpreting reviewed names must keep the original input pinned,
+        // including all of its volumes, before the first name is decoded.
         #[cfg(windows)]
-        let pin = r.capture_revision.then(|| engine::ReviewedInput::capture(std::path::Path::new(&r.path),
-            &r.options.control.clone().unwrap_or_default()).ok()).flatten();
+        let pin = if let Some(expected) = r.options.reviewed_archive.as_deref() {
+            engine::ReviewedInput::checked(std::path::Path::new(&r.path), Some(expected),
+                &r.options.control.clone().unwrap_or_default())?
+        } else if r.capture_revision {
+            engine::ReviewedInput::capture(std::path::Path::new(&r.path),
+                &r.options.control.clone().unwrap_or_default()).ok()
+        } else {
+            None
+        };
         #[cfg(windows)]
         let archive_revision = r.capture_revision.then(|| pin.as_ref().map_or("", |p| p.revision()).to_owned());
         #[cfg(not(windows))]
@@ -308,7 +357,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         if let Some(options)=with_name_codepage(&r.path,&r.options) { r.options=options; }
     }
     #[cfg(windows)]
-    let _reviewed_read = if matches!(r.operation.as_str(), "extract" | "archive-export" | "preview" | "salvage-zip") {
+    let _reviewed_read = if matches!(r.operation.as_str(), "extract" | "archive-export" | "preview" | "test" | "archive-properties" | "salvage-zip" | "comment-get" | "repair") {
         let (path, revision) = match &r.source_archive {
             Some(source) if r.operation == "archive-export" => (&source.path, &r.options.reviewed_source),
             _ => (&r.path, &r.options.reviewed_archive),
@@ -320,8 +369,12 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
         Some(engine::ReviewedInput::capture(std::path::Path::new(&r.path), &r.options.control.clone().unwrap_or_default())?)
     } else { None };
     #[cfg(windows)]
-    let skip_revision = if r.capture_revision && r.operation == "extract" && r.options.overwrite == "skip" {
-        skip_pin.as_ref().or(_reviewed_read.as_ref()).map(|pin| pin.revision().to_owned())
+    let receipt_revision = if r.capture_revision && r.operation == "extract" && r.options.overwrite == "skip" {
+        skip_pin.as_ref().or(_reviewed_read.as_ref()).map(engine::ReviewedInput::revision)
+    } else if matches!(r.operation.as_str(), "test" | "archive-properties") {
+        // Borrow the exact token across execute_json. Never recompute it by
+        // reopening a path after the reviewed read has completed.
+        _reviewed_read.as_ref().map(engine::ReviewedInput::revision)
     } else { None };
     let explain_volumes=(r.operation == "extract" && r.smart).then(|| r.path.clone());
     let outcomes = if r.operation == "extract" && matches!(r.options.overwrite.as_str(), "rename" | "skip") {
@@ -337,7 +390,7 @@ pub fn execute_request(mut r: Request) -> Result<OperationResponse, String> {
     if let Some(report)=atime{let report=report.lock().unwrap_or_else(|e|e.into_inner());result["input_atime"]=serde_json::to_value(&*report).map_err(|e|e.to_string())?;result["input_atime"]["summary"]=report.summary().into();}
     if let Some(outcomes) = outcomes { outcomes.append_to(&mut result); }
     #[cfg(windows)]
-    if let Some(revision) = skip_revision { result["archive_revision"] = json!(revision); }
+    if let Some(revision) = receipt_revision { result["archive_revision"] = json!(revision); }
     Ok(OperationResponse::Json(result))
 }
 
@@ -394,7 +447,7 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             caps.limitations.push("ACE adapter has bounded member/total sizes; not every historical ACE variant is validated".into());
             caps.limitations.push("EGG/ALZ adapters are bounded to 100000 entries and 8 GiB total decoded data; ALZ cancellation is checked during decode IO".into());
             caps.limitations.push("Not all historical format variants are covered; ZIP repair is bounded salvage, not guaranteed full recovery".into());
-            Ok(json!({"engine":caps,"services":["zip_repair","password_vault","candidate_and_charset_recovery","image_preview","file_checksums","shell_menu"],"schema_version":1}))
+            Ok(json!({"engine":caps,"services":["zip_repair","password_vault","image_preview","file_checksums","shell_menu"],"schema_version":1}))
         },
         "test" => { test_archive(&r.path, &r.options)?; Ok(json!({"valid":true})) },
         "extract" => {
@@ -466,9 +519,8 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             }
             if format=="lzh" {return Ok(json!({"outputs":crate::legacy::create_lzh(&r.path,&r.inputs,&r.options)?}));}
             if format=="iso" {
-                let cancel=r.options.control.as_ref().map(|c|c.cancelled.clone()).unwrap_or_default();
                 if r.options.password.is_some() || r.options.volume_bytes.is_some() { return Err("ISO creation does not support passwords or splitting".into()); }
-                return Ok(json!({"outputs":[services::create_iso_with_cancel(&r.inputs,&r.path,&cancel)?]}));
+                return Ok(json!({"outputs":[services::create_iso_with_control(&r.inputs,&r.path,&engine::control(&r.options))?]}));
             }
             Ok(json!({"outputs": engine::create(&r.path, &r.inputs, format, &r.options)?}))
         },
@@ -483,7 +535,11 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             }
             if r.operation == "archive-copy" {
                 #[cfg(windows)]
-                engine::archive_export::copy(r.source_archive.as_ref().ok_or("缺少源压缩包参数")?, &r.path, &r.dest, &r.options)?;
+                {
+                    let source = r.source_archive.as_ref().ok_or("缺少源压缩包参数")?;
+                    let outcome = engine::archive_export::copy_with_report(source, &r.path, &r.dest, &r.options)?;
+                    return Ok(workspace_update_receipt(&r.path, outcome));
+                }
                 #[cfg(not(windows))]
                 return Err("文件管理复制仅支持 Windows".into());
             } else if r.operation == "archive-move" {
@@ -493,7 +549,10 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
                 return Err("文件管理移动仅支持 Windows".into());
             } else if r.operation == "archive-add" {
                 #[cfg(windows)]
-                engine::archive_add(&r.path, &r.inputs, &r.dest, &r.options)?;
+                {
+                    let outcome = engine::archive_add_with_report(&r.path, &r.inputs, &r.dest, &r.options)?;
+                    return Ok(workspace_update_receipt(&r.path, outcome));
+                }
                 #[cfg(not(windows))]
                 return Err("文件管理添加仅支持 Windows".into());
             } else if r.operation == "add" && !r.dest.is_empty() {
@@ -522,12 +581,20 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
         })),
         #[cfg(windows)]
         "repair-rar" => engine::rar_repair::repair(&r.path, &r.dest, &r.options),
-        "repair" => Ok(json!(services::repair_zip_with_options(&r.path, &r.dest, r.max_bytes.unwrap_or(512 * 1024 * 1024), r.options.password.as_deref(), r.options.codepage)?)),
+        "repair" => Ok(json!(services::repair_zip_controlled(
+            &r.path, &r.dest, r.max_bytes.unwrap_or(512 * 1024 * 1024),
+            r.options.password.as_deref(), r.options.codepage,
+            &r.options.control.clone().unwrap_or_default(),
+        )?)),
         "checksum-files" => crate::checksum::checksum_files(&r.inputs, &r.hashes, &r.options),
         "checksum-manifest" => crate::checksum::verify_manifest(&r.path, &r.dest, &r.options),
         "checksum" => crate::checksum::checksum_selected(&r.path, &r.hashes, &r.options),
         "checksum-algorithms" => Ok(json!({"algorithms": crate::checksum::algorithms(&r.options)?})),
-        "comment-get" => Ok(json!({"comment":crate::archive_comment::get_with_codepage(&r.path, r.options.codepage)?})),
+        "comment-get" => {
+            let (comment, keep_utf8) =
+                crate::archive_comment::get_with_codepage(&r.path, r.options.codepage)?;
+            Ok(json!({"comment":comment, "keep_utf8":keep_utf8}))
+        }
         "comment-set" => {crate::archive_comment::set(&r.path,&r.name,&r.options)?;Ok(json!({"updated":r.path}))},
         "vault-list" => Ok(json!(services::Vault::open(vault_path()?)?.list()?)),
         "vault-put" => {
@@ -536,37 +603,31 @@ fn execute_json(mut r: Request, restricted: bool) -> Result<Value, String> {
             Ok(json!({"saved":r.name}))
         },
         "vault-delete" => { services::Vault::open(vault_path()?)?.remove(&r.name)?; Ok(json!({"removed":r.name})) },
-        "recover" => {
-            if restricted { return Err("Password recovery is unavailable under NanaZip machine format policy because an engine denial cannot safely be classified as a wrong password".into()); }
-            let mut probe=r.options.clone(); probe.password=None;
-            match list_archive(&r.path,&probe) {
-                Ok(entries) if !entries.iter().any(|e|e.encrypted) => return Err("archive has no encrypted entries".into()),
-                Ok(_) => {},
-                Err(e) if e.to_lowercase().contains("password") => {},
-                Err(e) => return Err(e),
-            }
-            let cancel = r.options.control.as_ref().map(|c| c.cancelled.clone()).unwrap_or_default();
-            let mut check = |password: &str| {
-                let mut opts = r.options.clone(); opts.password = Some(password.to_string());
-                match test_archive(&r.path, &opts) {
-                    Ok(()) => Ok(true),
-                    Err(e) if e.to_lowercase().contains("password") || e.to_lowercase().contains("data error") => Ok(false),
-                    Err(e) => Err(e),
-                }
-            };
-            let max_attempts = r.max_attempts.unwrap_or(1000);
-            if max_attempts > 1_000_000 { return Err("attempt limit exceeds 1000000".into()); }
-            let result = if let Some(charset) = &r.charset {
-                services::recover_charset_password(charset,r.min_length.unwrap_or(1),r.max_length.unwrap_or(4),max_attempts,&cancel,&mut check)?
-            } else {services::recover_password(r.candidates,max_attempts,&cancel,&mut check)?};
-            Ok(json!(result))
-        },
         "shell-enable" | "shell-disable" => {
             services::shell_menu(r.operation == "shell-enable", &r.path)?;
             Ok(json!({"enabled":r.operation == "shell-enable"}))
         },
         _ => Err(format!("unknown operation {}", r.operation)),
     }
+}
+
+#[cfg(windows)]
+fn workspace_update_receipt(path: &str, outcome: engine::WorkspaceUpdate) -> Value {
+    let engine::WorkspaceUpdate { written, skipped } = outcome;
+    if skipped == 0 {
+        return json!({"updated": path});
+    }
+    // Older clients use updated to identify the target even for a no-op.
+    // Only target_committed confirms whether this request changed it.
+    let summary = if written == 0 {
+        format!("已跳过 {skipped} 个同名项目，压缩包未修改。")
+    } else {
+        format!("已写入 {written} 项，跳过 {skipped} 个同名项目。")
+    };
+    json!({
+        "updated": path, "target_committed": written != 0,
+        "written": written, "skipped": skipped, "partial": true, "summary": summary
+    })
 }
 
 fn infer_format(path: &str) -> Result<&str, String> {
@@ -607,6 +668,24 @@ fn base64(data: &[u8]) -> String {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn workspace_skip_receipt_preserves_legacy_success_and_distinguishes_no_op() {
+        let receipt = |written, skipped| {
+            workspace_update_receipt("target.zip", engine::WorkspaceUpdate { written, skipped })
+        };
+        assert_eq!(receipt(3, 0), json!({"updated": "target.zip"}));
+        for (written, committed, summary) in [
+            (0, false, "已跳过 2 个同名项目，压缩包未修改。"),
+            (3, true, "已写入 3 项，跳过 2 个同名项目。"),
+        ] {
+            assert_eq!(receipt(written, 2), json!({
+                "updated": "target.zip", "written": written, "skipped": 2,
+                "target_committed": committed, "summary": summary, "partial": true
+            }));
+        }
+    }
+
     #[cfg(windows)]
     #[test] fn local_link_request_contract_and_no_replace(){
         let root=tempfile::tempdir().unwrap();let source=root.path().join("source");std::fs::write(&source,b"keep").unwrap();

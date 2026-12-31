@@ -47,7 +47,7 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 
 // Read attributes through one handle. ChangeTime detects edits even when a
 // program restores the original modification time; access time is irrelevant.
-fn stamp(path: &Path, hash: &mut Sha256) -> Result<fs::Metadata, String> {
+pub(super) fn stamp(path: &Path, hash: &mut Sha256) -> Result<fs::Metadata, String> {
     #[repr(C)]
     #[derive(Default)]
     struct BasicInfo {
@@ -113,7 +113,9 @@ pub(super) fn reviewed_replace(
     }
     let path = std::path::absolute(target).map_err(|e| e.to_string())?;
     let key = path_key(&path);
-    let Some(fingerprint) = approved.get(&key) else { return Ok(false); };
+    let Some(fingerprint) = approved.get(&key) else {
+        return Ok(false);
+    };
     let mut hash = Sha256::new();
     field(&mut hash, key.as_bytes());
     field(&mut hash, b"file");
@@ -125,8 +127,9 @@ pub(super) fn reviewed_replace(
 }
 
 fn member_key(name: &str) -> String {
-    validate_name(name).map(|member|path_key(&member))
-        .unwrap_or_else(|_|name.replace('\\', "/").trim_end_matches('/').to_lowercase())
+    validate_name(name)
+        .map(|member| path_key(&member))
+        .unwrap_or_else(|_| name.replace('\\', "/").trim_end_matches('/').to_lowercase())
 }
 
 fn source_tree(
@@ -173,7 +176,14 @@ pub fn sync(
     let path = absolute(path)?;
     no_links(&path)?;
     let sources = SyncSources::read(folder, inputs, opts)?;
-    let _pin = crate::engine_stream::pin(&path)?;
+    // The deletion list is a review of the tab the user opened. A replacement
+    // must not contribute names or encoding hints to that confirmation.
+    // Keep the checked input alive through both listing and plan stamping.
+    let reviewed = ReviewedInput::checked(&path, opts.reviewed_archive.as_deref(), &control(opts))?;
+    let _pin = reviewed
+        .is_none()
+        .then(|| crate::engine_stream::pin(&path))
+        .transpose()?;
     let options =
         crate::operations::with_name_codepage(path.to_str().ok_or("invalid archive path")?, opts);
     let options = options.as_ref().unwrap_or(opts);
@@ -555,6 +565,55 @@ mod tests {
             assert!(issue.contains("同名") && issue.contains("same"), "{issue}");
             assert_eq!(fs::read(&archive).unwrap(), original);
         }
+    }
+
+    #[test]
+    fn sync_preview_requires_the_reviewed_archive_before_disclosing_deletions() {
+        let root = tempfile::tempdir().unwrap();
+        let docs = root.path().join("docs");
+        fs::create_dir(&docs).unwrap();
+        fs::write(docs.join("keep"), b"new").unwrap();
+        let inputs = [docs.display().to_string()];
+        let path = root.path().join("review.zip");
+        let make = |leaf: &str| {
+            let mut writer = zip::ZipWriter::new(File::create_new(&path).unwrap());
+            writer
+                .start_file(
+                    format!("docs/{leaf}"),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            writer.finish().unwrap();
+        };
+        let options = || EngineOptions {
+            reviewed_archive: Some(
+                ReviewedInput::capture(&path, &JobControl::new())
+                    .unwrap()
+                    .revision()
+                    .to_owned(),
+            ),
+            update_mode: UpdateMode::Sync,
+            ..Default::default()
+        };
+        make("A");
+        let initial = options();
+        let name = path.to_str().unwrap();
+        assert_eq!(
+            sync(name, "", &inputs, &initial).unwrap().removed,
+            ["docs/A"]
+        );
+        fs::rename(&path, root.path().join("original.zip")).unwrap();
+        make("B");
+        let before = fs::read(&path).unwrap();
+        assert_eq!(
+            sync(name, "", &inputs, &initial).err().as_deref(),
+            Some(ReviewedInput::STALE)
+        );
+        assert_eq!(
+            sync(name, "", &inputs, &options()).unwrap().removed,
+            ["docs/B"]
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     #[test]

@@ -416,6 +416,15 @@ impl NestedArchive {
         self.ordinary_source
     }
 
+    /// Compare the original member, not the potentially modified work file.
+    /// Both parents remain identifiable through their own metadata handles.
+    pub fn same_opened_member(&self, fresh: &Self) -> Result<bool, String> {
+        Ok(self.member.replace('\\', "/") == fresh.member.replace('\\', "/")
+            && self.original_hash == fresh.original_hash
+            && super::directory_identity(&self.parent_identity)?
+                == super::directory_identity(&fresh.parent_identity)?)
+    }
+
     pub fn check_parent_current(&self) -> Result<(), String> {
         let current = engine_stream::pin(&self.parent)?;
         if super::directory_identity(&current)? != super::directory_identity(&self.parent_identity)? {

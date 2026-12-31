@@ -19,9 +19,22 @@ pub(crate) fn archive_name(path: &str) -> Result<String,String> {
     Ok(name)
 }
 
+#[derive(Default)]
 pub(crate) struct Layout {
     pub directory: String,
     pub retained_directory: Option<String>,
+}
+
+impl Layout {
+    pub(crate) fn projected(self, member: Option<&str>) -> Result<String, String> {
+        // A retained wrapper already appears in each member's own path.
+        if let Some(name) = member {
+            let relative = PathBuf::from(self.directory).join(engine::validate_name(name)?);
+            Ok(relative.to_string_lossy().into_owned())
+        } else {
+            Ok(self.retained_directory.unwrap_or(self.directory))
+        }
+    }
 }
 
 pub(crate) fn layout(archive: &str, base: &str, entries: &[Entry], opts: &EngineOptions) -> Result<Layout, String> {
@@ -82,24 +95,16 @@ impl Roots {
 pub(crate) fn projected_location(
     archive: &str, smart: bool, representatives: &[(String, bool)], member: Option<&str>,
 ) -> Result<String, String> {
-    let mut relative = PathBuf::new();
-    if smart {
+    let layout = if smart {
         let mut roots = Roots::new(archive)?;
         for (name, dir) in representatives {
             roots.include(&engine::validate_name(name)?, *dir)?;
         }
-        let plan = roots.finish("");
-        relative = PathBuf::from(plan.directory);
-        if member.is_none() {
-            if let Some(wrapper) = plan.retained_directory {
-                return Ok(wrapper);
-            }
-        }
-    }
-    if let Some(name) = member {
-        relative.push(engine::validate_name(name)?);
-    }
-    Ok(relative.to_string_lossy().into_owned())
+        roots.finish("")
+    } else {
+        Layout::default()
+    };
+    layout.projected(member)
 }
 
 pub fn destination(archive: &str, base: &str, entries: &[Entry], opts: &EngineOptions) -> Result<String, String> {
@@ -172,6 +177,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn exact_preview_keeps_wrapper_spelling_and_selected_path() {
+        use crate::operations::{projected_listing_location, projected_listing_output};
+        let entries = [e("Book/pages/one.txt", false), e("other.txt", false)];
+        let item = |s: &str| vec![s.to_string()];
+        let preview = |s: &str, smart| projected_listing_output("book.zip", &entries, item(s), smart);
+        for smart in [true, false] {
+            let out = preview("Book/pages/one.txt", smart).unwrap();
+            assert_eq!(PathBuf::from(out), Path::new("Book/pages/one.txt"));
+        }
+        assert_eq!(projected_listing_location("book.zip", &entries, item("Book/pages/one.txt")).unwrap(), "Book");
+        assert_eq!(PathBuf::from(preview("other.txt", true).unwrap()), Path::new("book/other.txt"));
+        assert_eq!(PathBuf::from(preview("Book/pages/", true).unwrap()), Path::new("Book/pages"));
+        assert_eq!(preview("other.txt", false).unwrap(), "other.txt");
+        assert!(preview("../escape", false).is_err());
+        assert!(preview("missing.txt", true).is_err());
+        let invalid = [e("other.txt", false), e("../outside", false)];
+        assert!(projected_listing_output("book.zip", &invalid, item("other.txt"), true).is_err());
+        for selection in [vec![], vec!["Book/pages/one.txt".into(), "other.txt".into()]] {
+            assert_eq!(projected_listing_output("book.zip", &entries, selection.clone(), true).unwrap(), "book");
+            assert_eq!(projected_listing_output("book.zip", &entries, selection, false).unwrap(), "");
+        }
+    }
 }
 
 #[test]

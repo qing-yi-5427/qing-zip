@@ -1,0 +1,255 @@
+--- a/src/platform.rs
++++ b/src/platform.rs
+@@ -161,6 +161,12 @@
+ }
+ 
+ pub(crate) trait Platform: 'static {
++    // qing-zip modification: test platforms keep driving their own frames.
++    #[cfg(target_os = "windows")]
++    fn frame_requester(&self) -> Option<flume::Sender<()>> {
++        None
++    }
++
+     fn background_executor(&self) -> BackgroundExecutor;
+     fn foreground_executor(&self) -> ForegroundExecutor;
+     fn text_system(&self) -> Arc<dyn PlatformTextSystem>;
+--- a/src/platform/windows/platform.rs
++++ b/src/platform/windows/platform.rs
+@@ -31,6 +31,8 @@
+ pub(crate) struct WindowsPlatform {
+     inner: Rc<WindowsPlatformInner>,
+     raw_window_handles: Arc<RwLock<SmallVec<[SafeHwnd; 4]>>>,
++    // qing-zip modification: coalesce wakeups, never queue a window handle.
++    frame_requests: (flume::Sender<()>, flume::Receiver<()>),
+     // The below members will never change throughout the entire lifecycle of the app.
+     icon: HICON,
+     background_executor: BackgroundExecutor,
+@@ -151,6 +153,7 @@
+             inner,
+             handle,
+             raw_window_handles,
++            frame_requests: flume::bounded(1),
+             icon,
+             background_executor,
+             foreground_executor,
+@@ -241,6 +244,7 @@
+         let mut directx_device = (*self.inner.state.borrow().directx_devices).clone();
+         let platform_window: SafeHwnd = self.handle.into();
+         let validation_number = self.inner.validation_number;
++        let requests = self.frame_requests.1.clone();
+         let all_windows = Arc::downgrade(&self.raw_window_handles);
+         let text_system = Arc::downgrade(&self.text_system);
+         std::thread::Builder::new()
+@@ -248,8 +252,18 @@
+             .spawn(move || {
+                 let vsync_provider = VSyncProvider::new();
+                 loop {
+-                    vsync_provider.wait_for_vsync();
+-                    if check_device_lost(&directx_device.device) {
++                    // Wake immediately from idle. A timeout only checks device health;
++                    // it does not invalidate windows or force a compositor flush.
++                    let requested = match requests.recv_timeout(std::time::Duration::from_secs(1)) {
++                        Ok(()) => true,
++                        Err(flume::RecvTimeoutError::Timeout) => false,
++                        Err(flume::RecvTimeoutError::Disconnected) => break,
++                    };
++                    if all_windows.strong_count() == 0 {
++                        break;
++                    }
++                    let lost = check_device_lost(&directx_device.device);
++                    if lost {
+                         handle_gpu_device_lost(
+                             &mut directx_device,
+                             platform_window.as_raw(),
+@@ -258,14 +272,22 @@
+                             &text_system,
+                         );
+                     }
+-                    let Some(all_windows) = all_windows.upgrade() else {
++                    if !requested && !lost {
++                        continue;
++                    }
++                    let Some(windows) = all_windows.upgrade() else {
+                         break;
+                     };
+-                    for hwnd in all_windows.read().iter() {
++                    for hwnd in windows.read().iter() {
+                         unsafe {
+                             let _ = RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE);
+                         }
+                     }
++                    drop(windows);
++                    // Pace subsequent frames, including animation and the post-input burst.
++                    if requested {
++                        vsync_provider.wait_for_vsync();
++                    }
+                 }
+             })
+             .unwrap();
+@@ -273,6 +295,10 @@
+ }
+ 
+ impl Platform for WindowsPlatform {
++    fn frame_requester(&self) -> Option<flume::Sender<()>> {
++        Some(self.frame_requests.0.clone())
++    }
++
+     fn background_executor(&self) -> BackgroundExecutor {
+         self.background_executor.clone()
+     }
+--- a/src/platform/windows/events.rs
++++ b/src/platform/windows/events.rs
+@@ -173,7 +173,10 @@
+         // Don't resize the renderer when the window is minimized, but record that it was minimized so
+         // that on restore the swap chain can be recreated via `update_drawable_size_even_if_unchanged`.
+         if wparam.0 == SIZE_MINIMIZED as usize {
+-            lock.restore_from_minimized = lock.callbacks.request_frame.take();
++            // qing-zip modification: a second minimize must not clear the saved callback.
++            if lock.restore_from_minimized.is_none() {
++                lock.restore_from_minimized = lock.callbacks.request_frame.take();
++            }
+             return Some(0);
+         }
+ 
+@@ -1195,12 +1198,14 @@
+     #[inline]
+     fn draw_window(&self, handle: HWND, force_render: bool) -> Option<isize> {
+         let mut request_frame = self.state.borrow_mut().callbacks.request_frame.take()?;
++        // Consume only the invalidation we are handling. A frame queued while
++        // callbacks run must remain pending, even if there is no following vsync.
++        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+         request_frame(RequestFrameOptions {
+             require_presentation: false,
+             force_render,
+         });
+         self.state.borrow_mut().callbacks.request_frame = Some(request_frame);
+-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+         Some(0)
+     }
+ 
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -100,11 +100,16 @@
+ #[derive(Clone)]
+ pub(crate) struct WindowInvalidator {
+     inner: Rc<RefCell<WindowInvalidatorInner>>,
++    // qing-zip modification: signal the Windows frame pump without retaining the platform.
++    #[cfg(target_os = "windows")]
++    frame_requester: Option<flume::Sender<()>>,
+ }
+ 
+ impl WindowInvalidator {
+-    pub fn new() -> Self {
++    pub fn new(_platform: &dyn crate::platform::Platform) -> Self {
+         WindowInvalidator {
++            #[cfg(target_os = "windows")]
++            frame_requester: _platform.frame_requester(),
+             inner: Rc::new(RefCell::new(WindowInvalidatorInner {
+                 dirty: true,
+                 draw_phase: DrawPhase::None,
+@@ -113,11 +118,20 @@
+         }
+     }
+ 
++    fn request_frame(&self) {
++        #[cfg(target_os = "windows")]
++        if let Some(requests) = &self.frame_requester {
++            // A full channel already guarantees another pass. Never block the UI.
++            let _ = requests.try_send(());
++        }
++    }
++
+     pub fn invalidate_view(&self, entity: EntityId, cx: &mut App) -> bool {
+         let mut inner = self.inner.borrow_mut();
+         inner.dirty_views.insert(entity);
+         if inner.draw_phase == DrawPhase::None {
+             inner.dirty = true;
++            self.request_frame();
+             cx.push_effect(Effect::Notify { emitter: entity });
+             true
+         } else {
+@@ -130,7 +144,10 @@
+     }
+ 
+     pub fn set_dirty(&self, dirty: bool) {
+-        self.inner.borrow_mut().dirty = dirty
++        self.inner.borrow_mut().dirty = dirty;
++        if dirty {
++            self.request_frame();
++        }
+     }
+ 
+     pub fn set_phase(&self, phase: DrawPhase) {
+@@ -986,7 +1003,7 @@
+         let scale_factor = platform_window.scale_factor();
+         let appearance = platform_window.appearance();
+         let text_system = Arc::new(WindowTextSystem::new(cx.text_system().clone()));
+-        let invalidator = WindowInvalidator::new();
++        let invalidator = WindowInvalidator::new(cx.platform.as_ref());
+         let active = Rc::new(Cell::new(platform_window.is_active()));
+         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
+         let needs_present = Rc::new(Cell::new(false));
+@@ -1036,16 +1053,17 @@
+ 
+                 // Keep presenting the current scene for 1 extra second since the
+                 // last input to prevent the display from underclocking the refresh rate.
++                let keep_presenting = active.get()
++                    && last_input_timestamp.get().elapsed() < Duration::from_secs(1);
+                 let needs_present = request_frame_options.require_presentation
+                     || needs_present.get()
+-                    || (active.get()
+-                        && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
++                    || keep_presenting;
+ 
+                 if invalidator.is_dirty() || request_frame_options.force_render {
+                     measure("frame duration", || {
+                         handle
+                             .update(&mut cx, |_, window, cx| {
+-                                let arena_clear_needed = window.draw(cx);
++                                let arena_clear_needed = window.draw_for_frame(cx);
+                                 window.present();
+                                 // drop the arena elements after present to reduce latency
+                                 arena_clear_needed.clear();
+@@ -1063,6 +1081,9 @@
+                         window.complete_frame();
+                     })
+                     .log_err();
++                if keep_presenting {
++                    invalidator.request_frame();
++                }
+             }
+         }));
+         platform_window.on_resize(Box::new({
+@@ -1643,6 +1664,7 @@
+     /// Schedule the given closure to be run directly after the current frame is rendered.
+     pub fn on_next_frame(&self, callback: impl FnOnce(&mut Window, &mut App) + 'static) {
+         RefCell::borrow_mut(&self.next_frame_callbacks).push(Box::new(callback));
++        self.invalidator.request_frame();
+     }
+ 
+     /// Schedule a frame to be drawn on the next animation frame.
+@@ -1910,8 +1932,15 @@
+ 
+     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
+     /// the contents of the new [`Scene`], use [`Self::present`].
++    pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
++        // Initial layout and keyboard dispatch can draw outside the paint callback.
++        let clear = self.draw_for_frame(cx);
++        self.invalidator.request_frame();
++        clear
++    }
++
+     #[profiling::function]
+-    pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
++    fn draw_for_frame(&mut self, cx: &mut App) -> ArenaClearNeeded {
+         self.invalidate_entities();
+         cx.entities.clear_accessed();
+         debug_assert!(self.rendered_entity_stack.is_empty());
+@@ -3580,6 +3609,7 @@
+     #[profiling::function]
+     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+         self.last_input_timestamp.set(Instant::now());
++        self.invalidator.request_frame();
+         // Handlers may set this to false by calling `stop_propagation`.
+         cx.propagate_event = true;
+         // Handlers may set this to true by calling `prevent_default`.

@@ -1,6 +1,21 @@
 # Third-party runtimes and corresponding sources are byte-verified by provenance.
 # A Windows checkout must not rewrite upstream line endings or invalidate hashes.
 /runtime/** -text
+/licenses/** -text
+# Keep the approved unified diff byte-identical, including blank context lines.
+/native/patches/gpui-0.2.2-d3d.patch -text -whitespace
+/native/patches/gpui-0.2.2-drop.patch -text -whitespace
+/native/patches/gpui-0.2.2-cjk.patch -text -whitespace
+/native/patches/gpui-0.2.2-directwrite.patch -text -whitespace
+/native/patches/gpui-0.2.2-frames.patch -text -whitespace
+/native/patches/gpui-0.2.2-restore.patch -text -whitespace
+/native/patches/gpui-0.2.2-recovery.patch -text -whitespace
+/native/patches/gpui-0.2.2-drop-result.patch -text -whitespace
+/native/patches/gpui-0.2.2-titlebar.patch -text -whitespace
+# Imported notices must retain original CRLF and trailing spaces. Their
+# exact bytes are verified by scripts/native_notices.py.
+/licenses/rust/** -whitespace
+/licenses/rav1e-0.7.1/PATENTS -whitespace
 /obz-rs/native/nana/vendor/** -text
 /obz-rs/native/nana/licenses/** -text
 # Archive fixtures and decoded expectations must also retain their exact bytes.

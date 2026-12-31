@@ -1,0 +1,99 @@
+"""Isolated keep-original requests share one compact GPUI window.
+
+Only synthetic ordinary archives on our private desktop. The receiver must
+keep the waiting password sheet, deduplicate repeated paths and decline
+stale exit confirmation. Capture no populated credential control.
+"""
+from functools import partial
+import json
+
+import win32con as wc
+import win32gui
+
+from host import private_app
+from workbench import Access, ROOT, TEXT, Window, archive, main, require, until
+from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof
+from workbench_vault import checked, protected, type_known
+
+
+def send(w, sample, out, result):
+    with another(w, sample, out, result) as other:
+        require(other is None, "Expected handoff instead of a second window")
+    w.app.check(w.hwnd)
+    require(w.app.windows() == [w.hwnd], "Primary lost ownership")
+    require(not list(sample.parent.rglob("plain.txt")), "Waiting item was released too early")
+
+
+def exercise(case, exe, root, out, result):
+    require(root.name.startswith("qing-native-") and not any(root.iterdir())
+            and root.resolve(strict=True) == root
+            and root.is_relative_to((ROOT / "evidence").resolve()),
+            "Expected a fresh disposable directory")
+    samples, profile, a, b, original, known, before, primary = fixtures(exe, root, result)
+    sources = [a, b, original]
+    with private_app(exe, [KEEP, a], profile, primary) as app:
+        w = Window(app, out, primary)
+        until(lambda: pending(w) == "继续深度解压", "First archive did not pause")
+        require(w.wait_for("密码", Access.EDIT).focus, "Password did not acquire focus")
+        w.shot("01-first")
+        send(w, b, out, result)
+        w.wait_for("等待 1 项")
+        send(w, a, out, result)
+        send(w, b, out, result)
+        w.wait_for("等待 1 项")
+        require(w.wait_for("密码", Access.EDIT).focus, "Handoff moved input focus")
+        w.shot("02-queued")
+        require(not list(samples.rglob("private.txt")), "Unexpected private output")
+        if case == "resume":
+            type_known(w, "密码", known)
+            w.button("继续或重新保存", Access.BUTTON)
+            until(lambda: len(list(samples.rglob("plain.txt"))) == 1, "Waiting ZIP did not run")
+            w.wait_for("查看结果", Access.BUTTON)
+            w.absent("密码")
+            w.shot("03-complete")
+            result["manual_password_submissions"] = 1
+            expected = {"private.txt": TEXT, "plain.txt": TEXT}
+        else:
+            w.key(wc.VK_ESCAPE)
+            w.wait_for("队列已暂停  ·  等待 1 项")
+            w.wait_for("处理会话", Access.BUTTON)
+            w.shot("03-paused")
+            if case == "exit_changed":
+                c = samples / "C.zip"
+                c.write_bytes(archive({"later.txt": b"third"}))
+                sources.append(c)
+                before[c.name] = proof(c)
+                app.check(w.hwnd)
+                win32gui.PostMessage(w.hwnd, wc.WM_CLOSE, 0, 0)
+                w.wait_for("解压队列尚未完成")
+                send(w, c, out, result)
+                w.wait_for("等待 2 项")
+                w.button("清空等待项并退出", Access.BUTTON)
+                w.wait_for("刚收到新的解压请求。请核对更新后的队列，再确认是否退出。")
+                w.wait_for("还有 2 个压缩包尚未处理。退出后将清空等待项，原包保留。")
+                w.shot("04-recheck")
+                w.key(wc.VK_ESCAPE)
+                w.wait_for("队列已暂停  ·  等待 2 项")
+                result["later_delivery_retained"] = True
+            w.button("清空等待项", Access.BUTTON)
+            w.absent("清空等待项")
+            w.button("处理会话", Access.BUTTON)
+            w.wait_for("继续深度解压")
+            cancel(w, "05-cancelled")
+            expected = {}
+    checked(profile, known, False)
+    require(before == {p.name: proof(p) for p in sources}, "An original was changed")
+    files = [p for p in samples.rglob("*") if p.is_file() and p not in sources]
+    require(len(files) == len(expected) and {p.name: p.read_bytes() for p in files} == expected,
+            "Wrong file count, names or bytes")
+    require(known not in json.dumps(result), "Unexpected credential in receipt")
+    clients = result["runs"][1:]
+    require(all(not c["window_created"] and c["exit"] == 0 for c in clients),
+            "One or more launches failed to join the compact window")
+    result.update(exact_outputs=len(expected), no_secondary_windows=True, handoffs=len(clients),
+                  originals_intact=True, password_persisted=False)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main({k: protected(partial(exercise, k))
+                           for k in ("resume", "clear", "exit_changed")}))

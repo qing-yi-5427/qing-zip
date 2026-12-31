@@ -82,7 +82,7 @@ fn verify_encrypted_split_method(method: &str) {
         assert!(create.status.success());
         let extract = |dest: &Path, password: &str| {
             run(
-                Command::new(env!("CARGO_BIN_EXE_obz"))
+                Command::new(env!("CARGO_BIN_EXE_qzip"))
                     .arg("extract")
                     .arg(&first)
                     .arg(dest)

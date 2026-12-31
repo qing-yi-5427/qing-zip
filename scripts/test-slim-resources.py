@@ -27,14 +27,15 @@ class Resources(unittest.TestCase):
         cls.stage = Path(temp.name)
         runtime = cls.stage / "runtime/zpaq"
         runtime.mkdir(parents=True)
-        for name in ("COPYING", "SOURCE.json", "obz-zpaq.exe"):
+        for name in ("COPYING", "SOURCE.json", "qzip-zpaq.exe"):
             shutil.copyfile(ROOT / "runtime/zpaq" / name, runtime / name)
         stage_resources(ROOT, cls.stage)
 
     def test_readme_images_are_local_and_screenshots_are_unchanged(self):
         from PIL import Image
         readme = (self.stage / "README.md").read_text(encoding="utf-8")
-        self.assertEqual(readme.replace(".webp)", ".png)"), (ROOT / "README.md").read_text(encoding="utf-8"))
+        guide = (ROOT / "docs/legacy/README.md").read_text(encoding="utf-8")
+        self.assertEqual(readme.replace(".webp)", ".png)"), guide.replace("../../", ""))
         paths = set(re.findall(r'(?:src="|\]\()assets/([^")]+)', readme))
         assets = files(self.stage / "assets")
         self.assertEqual(set(assets), paths)
@@ -82,8 +83,8 @@ class Resources(unittest.TestCase):
     def test_zpaq_build_tree_and_standalone_notices_are_complete(self):
         source = ROOT / "runtime/zpaq"
         packaged = files(self.stage / "runtime/zpaq")
-        self.assertEqual(set(packaged), {"COPYING", "SOURCE.json", "obz-zpaq.exe", "sources.zip"})
-        for name in ("COPYING", "SOURCE.json", "obz-zpaq.exe"):
+        self.assertEqual(set(packaged), {"COPYING", "SOURCE.json", "qzip-zpaq.exe", "sources.zip"})
+        for name in ("COPYING", "SOURCE.json", "qzip-zpaq.exe"):
             self.assertEqual(packaged[name], (source / name).read_bytes())
         manifest = json.loads(packaged["SOURCE.json"])
         required = set(manifest["patched_source_sha256"]) | {"Makefile", "readme.txt", "zpaq.pod"}

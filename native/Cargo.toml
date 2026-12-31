@@ -1,0 +1,45 @@
+[package]
+name = "qing-zip"
+version = "0.20.0"
+edition = "2024"
+license = "MIT"
+description = "qing-zip native Windows archive manager"
+
+[dependencies]
+qing-model = { path = "../native-model" }
+qing-desktop = { path = "../obz-gui" }
+gpui = { version = "=0.2.2", default-features = false }
+obz-core = { package = "obz-rs", path = "../obz-rs" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+async-channel = "2"
+unicode-segmentation = "1"
+raw-window-handle = "0.6"
+accesskit = "=0.21.1"
+accesskit_windows = "=0.29.2"
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi",
+  "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_Globalization",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_Graphics_Dwm",
+  "Win32_System_SystemInformation", "Win32_System_Threading",
+  "Win32_System_LibraryLoader", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi"
+] }
+rusty-leveldb = { version = "=4.0.2", default-features = false }
+rfd = { version = "0.15", default-features = false }
+anyhow = "1"
+
+[build-dependencies]
+sha2 = "=0.11.1"
+resvg = {version="=0.45.1", default-features=false}
+winresource = "=0.1.34"
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+strip = "debuginfo"

@@ -1,4 +1,4 @@
-"""Compare two or three obz.exe builds on ordinary files, including startup and exit.
+"""Compare two or three qzip.exe builds on ordinary files, including startup and exit.
 
 Generate a reusable, disposable corpus with --prepare-only --corpus DIR --sevenzip
 7z.exe [--rar Rar.exe]. To reuse it pass --corpus DIR --base OLD --candidate NEW
@@ -360,8 +360,8 @@ def main():
                   "binaries": {role: sha(path) for role, path in binaries.items()},
                   "shared_apps": {role: sha(path.with_name("qing_zip_app.dll"))
                                   for role, path in binaries.items() if path.with_name("qing_zip_app.dll").is_file()},
-                  "workers": {role: sha(path.with_name("obz-worker.exe"))
-                              for role, path in binaries.items() if path.with_name("obz-worker.exe").is_file()},
+                  "workers": {role: sha(path.with_name(f"{path.stem}-worker.exe"))
+                              for role, path in binaries.items() if path.with_name(f"{path.stem}-worker.exe").is_file()},
                   "timing": "CLI launch to exit, new output directory, SHA-256 checks outside timer",
                   "order": "warmup in listed binary order, then rotate left by one per round",
                   "cases": {}}

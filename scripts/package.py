@@ -7,8 +7,7 @@ from pathlib import Path
 
 from audit_pe_security import hardened_issues, imports, inspect, needs_private_runtime
 from x64_runtime import x64_runtime_files
-from slim_python_runtime import stage_python_runtime
-from slim_resources import NON_NOTICE_TREES, ZPAQ_SOURCE_FILES, stage_resources
+from slim_resources import NON_NOTICE_TREES, stage_modified_crate, stage_resources, stage_x64_runtime
 
 
 def main():
@@ -96,23 +95,9 @@ def main():
         for name in ("licenses", "assets"):
             shutil.copytree(root / name, stage / name, ignore=ignore_resources)
     else:
-        for relative in x64_files:
-            if relative.parts[0] == "python" or relative in ZPAQ_SOURCE_FILES:
-                continue
-            target = stage / "runtime" / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(runtime_source / relative, target)
-        stage_python_runtime(runtime_source / "python", stage / "runtime/python")
+        stage_x64_runtime(runtime_source, stage, x64_files)
         stage_resources(root, stage)
-    # This dependency has a local owned-output extension. Ship the original
-    # license and modification provenance without touching generated user notices.
-    modified_crate = root / "obz-rs/vendor/lzma-rust2"
-    modified_notice = stage / "licenses/lzma-rust2-modified-0.23.0"
-    modified_notice.mkdir()
-    for name in ("LICENSE", "README.md", "QING-ZIP-MODIFICATIONS.md", "UPSTREAM.json"):
-        shutil.copyfile(modified_crate / name, modified_notice / name)
-    with (stage / "licenses/THIRD-PARTY-NOTICES.txt").open("a", encoding="utf-8") as notice_file:
-        notice_file.write("\nModified lzma-rust2 0.23.0: see licenses/lzma-rust2-modified-0.23.0/. Full source is in the engine-sources release asset and obz-rs/vendor/lzma-rust2.\n")
+    stage_modified_crate(root, stage)
     if args.architecture == "arm64":
         # The common notice tree ships x64 build descriptions. Keep the legal
         # texts, and replace just the architecture-specific build records.

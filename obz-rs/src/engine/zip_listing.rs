@@ -238,12 +238,12 @@ pub(crate) fn try_list(
     };
     let exe = std::env::current_exe()
         .map_err(|e| e.to_string())?
-        .with_file_name("obz.exe");
+        .with_file_name("qzip.exe");
     #[cfg(test)]
     let exe = if exe.is_file() {
         exe
     } else {
-        exe.parent().unwrap().parent().unwrap().join("obz.exe")
+        exe.parent().unwrap().parent().unwrap().join("qzip.exe")
     };
     if !exe.is_file() {
         return Ok(None);

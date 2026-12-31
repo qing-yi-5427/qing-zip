@@ -1,4 +1,4 @@
-"""Check actual archive methods and round trips using a portable obz.exe."""
+"""Check actual archive methods and round trips using a portable qzip.exe."""
 import argparse, json, subprocess, tempfile, zipfile
 from pathlib import Path
 

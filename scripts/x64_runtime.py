@@ -72,7 +72,7 @@ def x64_runtime_files(root):
             or set(zpaq_manifest["patched_source_sha256"]) != {"zpaq.cpp", "libzpaq.cpp", "libzpaq.h"}):
         raise ValueError("Invalid ZPAQ runtime manifest")
     files += checked_files(zpaq, {
-        "obz-zpaq.exe": zpaq_manifest["runtime_sha256"], **zpaq_manifest["patched_source_sha256"],
+        "qzip-zpaq.exe": zpaq_manifest["runtime_sha256"], **zpaq_manifest["patched_source_sha256"],
     })
     files += [zpaq / name for name in ("SOURCE.json", "COPYING", "Makefile", "readme.txt", "zpaq.pod")]
 

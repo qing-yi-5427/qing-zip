@@ -137,7 +137,7 @@ def discover_children(kernel, cli, pid, epoch, handles, lock, started, stop, res
                 identity = process_identity(kernel, handle)
                 if identity is None or identity[0] < epoch or not (
                         identity[1].is_relative_to(runtime)
-                        or identity[1] == cli.parent / "obz-worker.exe"):
+                        or identity[1] == cli.with_name(f"{cli.stem}-worker.exe")):
                     kernel.CloseHandle(handle)
                     continue
                 with lock:
@@ -249,24 +249,41 @@ def run(kernel, cli, args, work, env, *, interval_ms, use_job):
                 # Assign the root process before its code can launch a child.
                 # The observation job applies no scheduling or memory limits.
                 flags = subprocess.CREATE_NO_WINDOW | (0x4 if use_job else 0)
+                before_create = time.perf_counter()
                 proc, thread, pid, _ = _winapi.CreateProcess(str(cli), command, None, None, True,
                                                              flags, env, str(work), startup)
+                created = time.perf_counter()
             finally:
                 for stream in streams:
                     os.set_handle_inheritable(stream, False)
             if job and not kernel.AssignProcessToJobObject(job, proc):
                 raise c.WinError(c.get_last_error())
+            assigned = time.perf_counter()
             sampler = threading.Thread(target=sample_tree, args=(
                 kernel, cli, pid, started, interval_ms / 1000, stopped, report))
             sampler.start()
-            if job and kernel.ResumeThread(thread) == 0xFFFFFFFF:
-                raise c.WinError(c.get_last_error())
+            if job:
+                before_resume = time.perf_counter()
+                previous_count = kernel.ResumeThread(thread)
+                resumed = time.perf_counter()
+                if previous_count == 0xFFFFFFFF:
+                    raise c.WinError(c.get_last_error())
             if _winapi.WaitForSingleObject(proc, 180_000) != _winapi.WAIT_OBJECT_0:
                 raise RuntimeError("Measured CLI did not complete in time")
             report["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 3)
             report["exit_code"] = _winapi.GetExitCodeProcess(proc)
             after = system_times(kernel)
             if job:
+                # The first sample races ResumeThread. Report actual creation
+                # and resume boundaries relative to the unchanged start time.
+                # Build the diagnostics only after measuring process exit.
+                report["launch_ms"] = {
+                    name: round((value - started) * 1000, 6) for name, value in (
+                        ("before_create", before_create), ("created_suspended", created),
+                        ("job_assigned", assigned), ("before_resume", before_resume),
+                        ("resume_returned", resumed))
+                }
+                report["resume_previous_count"] = previous_count
                 total_processes = completed_job(kernel, job)
                 peak = job_information(kernel, job, 9, JobMemory).peak_job_commit
                 if not peak:

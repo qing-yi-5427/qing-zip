@@ -6,13 +6,13 @@ use std::path::{Component, Path, Prefix};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum CompressionSource {
+pub enum CompressionSource {
     File,
     Directory,
 }
 
 #[derive(Debug)]
-enum Intake {
+pub enum Intake {
     Browse {
         path: String,
         entries: Vec<Entry>,
@@ -41,13 +41,11 @@ fn review(path: String, reason: impl Into<String>) -> Intake {
 
 /// Visible creation rows need only a type icon. Never parse an input archive
 /// or walk a directory tree while adding it as a compression source.
-#[tauri::command]
-pub async fn source_kinds(paths: Vec<String>) -> Result<Vec<&'static str>, String> {
+pub fn source_kinds(paths: Vec<String>) -> Result<Vec<&'static str>, String> {
     if paths.len() > 128 {
         return Err("来源信息请求过多".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        paths.into_iter().map(|path| {
+    Ok(paths.into_iter().map(|path| {
             let source = Path::new(&path);
             if !source.is_absolute() || path.contains(['\0', '\r', '\n'])
                 || !matches!(source.components().next(), Some(Component::Prefix(prefix))
@@ -59,81 +57,36 @@ pub async fn source_kinds(paths: Vec<String>) -> Result<Vec<&'static str>, Strin
                 Ok(m) if m.is_file() => "file",
                 _ => "unknown",
             }
-        }).collect()
-    }).await.map_err(|e| e.to_string())
+        }).collect())
 }
 
-#[tauri::command]
-pub async fn inspect_home_archive(path: String) -> Result<tauri::ipc::Response, String> {
-    #[derive(Serialize)]
-    #[serde(tag = "route", rename_all = "snake_case")]
-    enum Payload<'a> {
-        Browse {
-            path: &'a str,
-            rows: crate::archive_listing::Listing<'a>,
-            details: &'a engine::browse::Details,
-            archive_revision: &'a str,
-            legacy_names: bool,
-            multi_volume: bool,
-        },
-        Deep {
-            path: &'a str,
-        },
-        Review {
-            path: &'a str,
-            reason: &'a str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            compression_source: Option<CompressionSource>,
-        },
-    }
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let result = inspect(path);
-        let payload = match &result {
-            Intake::Browse { path, entries, archive_revision, multi_volume, legacy_names, details } => Payload::Browse {
-                details,
-                legacy_names: *legacy_names,
-                multi_volume: *multi_volume,
-                archive_revision,
-                path,
-                rows: crate::archive_listing::Listing(entries),
-            },
-            Intake::Deep { path } => Payload::Deep { path },
-            Intake::Review {
-                path,
-                reason,
-                compression_source,
-            } => Payload::Review {
-                path,
-                reason,
-                compression_source: *compression_source,
-            },
-        };
-        crate::archive_listing::response(payload)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub fn inspect_home_archive(path: String) -> Result<Intake, String> {
+    Ok(inspect(path))
 }
 
-#[tauri::command]
 pub fn pick_home_files() -> Vec<String> {
-    rfd::FileDialog::new()
-        .set_title("选择要识别的文件")
-        .add_filter("所有文件", &["*"])
-        .pick_files()
-        .map(|paths| {
-            paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+    try_pick_home_files().unwrap_or_default()
+}
+
+pub fn try_pick_home_files() -> Result<Vec<String>, String> {
+    crate::dialogs::selected_files(
+        rfd::FileDialog::new()
+            .set_title("选择要识别的文件")
+            .add_filter("所有文件", &["*"])
+            .pick_files(),
+    )
 }
 
 fn compression_source_name(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| engine::validate_name(name).is_ok())
+}
+
+pub fn missing_volume(reason: &str) -> bool {
+    reason.starts_with("missing archive volume: ")
+        || reason.starts_with("archive volumes may be incomplete after: ")
+        || reason == "RAR archive is missing a required volume"
 }
 
 fn inspect(path: String) -> Intake {
@@ -170,9 +123,7 @@ fn inspect(path: String) -> Intake {
     let application = deep_extract::home_application_extension(source);
     let volume = !application && deep_extract::home_volume_member(source);
     let named = application
-        || crate::associations::file_dialog_extensions()
-            .iter()
-            .any(|e| ext.eq_ignore_ascii_case(e));
+        || crate::associations::archive_extensions().any(|e| ext.eq_ignore_ascii_case(e));
     let disguised = !named
         && !volume
         && match deep_extract::home_deep_candidate(source) {
@@ -197,9 +148,7 @@ fn inspect(path: String) -> Intake {
             Intake::Deep { path }
         }
         Ok((entries, details)) => Intake::Browse { path, entries, details, archive_revision: revision(), multi_volume, legacy_names: hint.load(std::sync::atomic::Ordering::Relaxed) },
-        Err(reason) if reason.starts_with("missing archive volume: ")
-            || reason.starts_with("archive volumes may be incomplete after: ")
-            || reason == "RAR archive is missing a required volume" => review(path, reason),
+        Err(reason) if missing_volume(&reason) => review(path, reason),
         Err(reason) if volume || (disguised && requires_password(&reason)) => Intake::Deep { path },
         Err(_) if !named && !disguised => {
             let compression_source =

@@ -197,10 +197,10 @@ fn prepare_impl(path:&str,source:&File,opts:&EngineOptions,ctl:&JobControl,opera
     if mode==2 && zip_volume_view::positioned_zip_hint(&absolute(path)?) {return Ok(None);}
     probe.rewind().map_err(|e|e.to_string())?;
     let Some(runtime)=runtime_dir()? else{return Ok(None)};
-    let exe=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("obz.exe");
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("qzip.exe");
     #[cfg(test)]
-    let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("obz.exe")};
-    let helper=exe.with_file_name("obz-worker.exe");
+    let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("qzip.exe")};
+    let helper=exe.with_file_name("qzip-worker.exe");
     let exe=if helper.is_file(){helper}else{exe};
     if !exe.is_file(){return Ok(None);}
     let image=crate::engine_stream::pin(&exe)?;
@@ -427,8 +427,8 @@ mod tests {
     fn verification_native_request_rejects_bad_codepage_presence_length_and_mode() {
         let temp=tempfile::tempdir().unwrap();let archive=temp.path().join("case.zip");fixture(&archive,false);
         let source=crate::engine_stream::pin(&archive).unwrap();let ctl=JobControl::new();let runtime=runtime_dir().unwrap().unwrap();let _pins=pin_runtime(&runtime,&ctl).unwrap();
-        let exe=std::env::current_exe().unwrap().with_file_name("obz-worker.exe");
-        let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("obz-worker.exe")};let _image=crate::engine_stream::pin(&exe).unwrap();
+        let exe=std::env::current_exe().unwrap().with_file_name("qzip-worker.exe");
+        let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("qzip-worker.exe")};let _image=crate::engine_stream::pin(&exe).unwrap();
         for bad in 0..5 {
             let mut session=Session::start_mode(&exe,3).unwrap();TEST_CHILDREN.with(|v|v.borrow_mut().push(session.child.try_clone().unwrap()));
             let mut request=vec![42;16];wide(&mut request,runtime.as_os_str()).unwrap();request.extend_from_slice(&duplicate(&session.child,unsafe{GetCurrentProcess()},0x100000).unwrap().to_le_bytes());
@@ -684,7 +684,7 @@ mod tests {
         let pending=pending.unwrap();let mut image=vec![0u16;32768];let mut length=image.len() as u32;
         assert_ne!(unsafe{QueryFullProcessImageNameW(pending.session.child.as_raw_handle(),0,image.as_mut_ptr(),&mut length)},0);
         let image=PathBuf::from(String::from_utf16(&image[..length as usize]).unwrap());
-        assert_eq!(image.file_name().unwrap(),"obz-worker.exe");
+        assert_eq!(image.file_name().unwrap(),"qzip-worker.exe");
         assert!(File::options().write(true).open(&image).is_err());
         assert!(pending.session.exit_code().unwrap().is_none());
         drop(pending);reap_proof();

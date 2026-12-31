@@ -3,7 +3,7 @@
 use super::*;
 
 const SERVER_ID: &str = "{52147F90-2800-4780-B909-A5ACD9772BC3}";
-const CLASS: &str = r"Software\Classes\CLSID\{52147F90-2800-4780-B909-A5ACD9772BC3}";
+pub(super) const CLASS: &str = r"Software\Classes\CLSID\{52147F90-2800-4780-B909-A5ACD9772BC3}";
 const OWNER_VALUE: &str = "QingZipExecutable";
 
 fn entries(exe: &str) -> Result<Vec<Edit>, String> {
@@ -43,7 +43,12 @@ fn entries(exe: &str) -> Result<Vec<Edit>, String> {
     ])
 }
 
-fn matches(reg: &Registry, exe: &str) -> Result<bool, String> {
+pub(super) fn matches(reg: &dyn RegistryStore, exe: &str) -> Result<bool, String> {
+    if !dispatch::matches(FOLDER_MENU, Some(CLASS), true, |key, name| {
+        reg.read(key, name)
+    })? {
+        return Ok(false);
+    }
     for item in entries(exe)? {
         if reg.read(&item.key, &item.name)? != item.value {
             return Ok(false);
@@ -57,36 +62,102 @@ pub(crate) fn enabled() -> Result<bool, String> {
     matches(&Registry::user(), &executable_path()?)
 }
 
-fn update(reg: &Registry, exe: &str, enable: bool, upgrade_only: bool) -> Result<(), String> {
+fn plan(
+    reg: &dyn RegistryStore,
+    exe: &str,
+    enable: bool,
+    upgrade_only: bool,
+) -> Result<Option<Vec<Edit>>, String> {
     let owned = reg.owns_folder_menu(&handler_command(exe, " --compress-folder")?)?;
     if (upgrade_only || !enable) && !owned {
-        return Ok(());
+        return Ok(None);
     }
-    let owner = string_data(reg.read(FOLDER_MENU, OWNER_VALUE)?);
+    let owner = settings::menu_owner(reg, settings::Menu::Folder)?;
     let previous = owner.as_deref().unwrap_or(exe);
     if (!enable || upgrade_only) && previous != exe {
-        return Ok(());
+        return Ok(None);
+    }
+    verify_dispatch(reg)?;
+    // The legacy folder command did not use COM. It can authorize only
+    // its old verb, not an existing server without our class marker.
+    if reg.read(CLASS, OWNER_VALUE)?.is_none()
+        && reg.read(&format!(r"{CLASS}\LocalServer32"), "")?.is_some()
+    {
+        return Err("无法核对文件夹压缩处理程序的归属，已保留原注册。".into());
     }
     let mut edits = Vec::new();
     for (mut item, old) in entries(exe)?.into_iter().zip(entries(previous)?) {
         let value = reg.read(&item.key, &item.name)?;
         let legacy =
             owned && item.name == "MultiSelectModel" && value == Some(string_value("Single"));
-        if value.is_some() && value != old.value && !legacy {
+        if value.is_some() && ((owner.is_none() && !owned) || (value != old.value && !legacy)) {
             return Err("文件夹压缩入口已被其他程序更改，未覆盖。".into());
         }
         if !enable {
             item.value = None;
         }
-        if item.value != value {
-            item.expected = Some(value);
-            edits.push(item);
-        }
+        item.expected = Some(value);
+        edits.push(item);
     }
     if !enable {
         edits.reverse();
     }
-    apply_edits(reg, edits, None)?;
+    Ok(Some(edits))
+}
+
+fn verify_dispatch(reg: &dyn RegistryStore) -> Result<(), String> {
+    if !dispatch::matches(FOLDER_MENU, Some(CLASS), true, |key, name| {
+        reg.read(key, name)
+    })? {
+        return Err("文件夹压缩入口使用其他处理程序，已保留原注册。".into());
+    }
+    Ok(())
+}
+
+/// Menu opt-in is a single choice in the installer. If the second verb fails,
+/// restore only fields still carrying values written by this invocation.
+pub(super) fn install_both(
+    reg: &dyn RegistryStore,
+    exe: &str,
+    files: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    install_pair(reg, exe, false, files)
+}
+
+pub(super) fn install_local(
+    reg: &dyn RegistryStore,
+    exe: &str,
+    files: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    install_pair(reg, exe, true, files)
+}
+
+fn install_pair(
+    reg: &dyn RegistryStore,
+    exe: &str,
+    local_only: bool,
+    files: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let changes = plan(reg, exe, true, false)?.ok_or("无法核对文件夹菜单归属。")?;
+    if local_only {
+        setup::local_only(&changes, exe)?;
+    }
+    apply_then(reg, changes, None, || {
+        verify_dispatch(reg)?;
+        files()
+    })
+}
+
+pub(super) fn update(
+    reg: &dyn RegistryStore,
+    exe: &str,
+    enable: bool,
+    upgrade_only: bool,
+) -> Result<(), String> {
+    let Some(edits) = plan(reg, exe, enable, upgrade_only)? else {
+        return Ok(());
+    };
+    apply_then(reg, edits, None, || verify_dispatch(reg))?;
     if !enable {
         for path in [
             format!(r"{FOLDER_MENU}\command"),
@@ -94,7 +165,7 @@ fn update(reg: &Registry, exe: &str, enable: bool, upgrade_only: bool) -> Result
             format!(r"{CLASS}\LocalServer32"),
             CLASS.into(),
         ] {
-            quick_menu::remove_empty(reg, &path)?;
+            reg.remove_empty(&path)?;
         }
     }
     Ok(())

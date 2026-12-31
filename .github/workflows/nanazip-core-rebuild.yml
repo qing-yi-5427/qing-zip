@@ -70,8 +70,8 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             $root = Join-Path $env:RUNNER_TEMP $kind
             New-Item -ItemType Directory $root | Out-Null
-            Copy-Item target/core-rebuild/release/obz.exe, target/core-rebuild/release/obz-worker.exe $root
+            Copy-Item target/core-rebuild/release/qzip.exe, target/core-rebuild/release/qzip-worker.exe $root
             Copy-Item -Recurse runtime (Join-Path $root 'runtime')
-            python obz-rs/tests/zip_aes_interop.py (Join-Path $root 'obz.exe') (Join-Path $root 'runtime/7zip/7z.exe')
+            python obz-rs/tests/zip_aes_interop.py (Join-Path $root 'qzip.exe') (Join-Path $root 'runtime/7zip/7z.exe')
             if ($LASTEXITCODE) { throw "Interoperability failed with the $kind DLL" }
           }

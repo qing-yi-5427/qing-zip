@@ -178,7 +178,7 @@ def trial(cli, root, round_number, require_owned, action, require_reclaimed):
                             argv_folded = [arg.casefold() for arg in argv]
                             named = (len(argv) > 1 and argv[1] == backend_action and str(archive).casefold() in argv_folded
                                      and all(member.casefold() in argv_folded for member in members))
-                            seekable = (action == 'add' and image == cli.with_name('obz-worker.exe')
+                            seekable = (action == 'add' and image == cli.with_name(f'{cli.stem}-worker.exe')
                                         and argv[1:] == ['--internal-zip-append-worker'] and child.ppid() == edit.pid)
                             if ((named or seekable) and io.read_bytes >= 2 * 1024 * 1024
                                     and io.write_bytes >= 1024 * 1024):

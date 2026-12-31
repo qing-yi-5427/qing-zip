@@ -221,7 +221,7 @@ fn try_create_impl(out: &str, names: &[String], opts: &EngineOptions, ctl: &JobC
     }
     let exe = std::env::current_exe()
         .map_err(|e| e.to_string())?
-        .with_file_name("obz.exe");
+        .with_file_name("qzip.exe");
     if !exe.is_file() {
         return Ok(false);
     }
@@ -299,6 +299,9 @@ fn try_create_impl(out: &str, names: &[String], opts: &EngineOptions, ctl: &JobC
         reject_output_in_inputs(parent, &inputs)?;
         output.file().sync_all().map_err(|e| e.to_string())?;
         if let Some(value)=latest {output.set_modified_filetime(value)?;}
+        // Only this direct writer owns a final output. The snapshot writer
+        // below produces an intermediate archive that may still be split.
+        let pending = crate::engine::created_output::prepare(&target, output.file(), ctl);
         ctl.check()?;
         policy.unchanged()?;
         output.publish(target.file_name().ok_or("missing output name")?, || {
@@ -306,13 +309,28 @@ fn try_create_impl(out: &str, names: &[String], opts: &EngineOptions, ctl: &JobC
             policy.unchanged()?;
             ctl.check()
         })?;
+        pending.commit();
         Ok(true)
     });
-    match (result, output.cleanup()) {
+    finish_publication(result, output.cleanup(), parent, ctl)
+}
+
+// Only the direct writer has published the user's final archive at this point.
+// The snapshot writer below publishes an intermediate file for another stage.
+fn finish_publication(
+    result: Result<bool, String>,
+    cleanup: Result<(), String>,
+    parent: &Path,
+    ctl: &JobControl,
+) -> Result<bool, String> {
+    match (result, cleanup) {
         (Err(error), Err(cleanup)) => Err(format!("{error}; staging cleanup failed: {cleanup}")),
-        (Ok(true), Err(cleanup)) => Err(format!(
-            "archive was committed but staging cleanup failed: {cleanup}"
-        )),
+        (Ok(true), Err(cleanup)) => {
+            // The rename succeeded. Even a late cancellation must not make
+            // this output eligible for an automatic second creation.
+            ctl.report_partial(parent, 1, true);
+            Err(format!("archive was committed but staging cleanup failed: {cleanup}"))
+        }
         (Ok(false), Err(cleanup)) => Err(cleanup),
         (result, Ok(())) => result,
     }
@@ -346,7 +364,7 @@ pub(in crate::engine) fn create_from_snapshot(target:&Path, prepared:&create_inp
     if directory_identity(&parent_pin)?!=directory_identity(expected)? {return Err("output parent changed".into());}
     let runtime=runtime_dir()?.ok_or("missing native runtime")?;
     let _runtime=pin_runtime(&runtime,ctl)?;
-    let exe=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("obz.exe");
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?.with_file_name("qzip.exe");
     let _image=crate::engine_stream::pin(&exe)?;
     let mut output=crate::private_stage::ArchiveOutput::try_new(parent,&parent_pin)?.ok_or("private snapshot output unavailable")?;
     let result=(||{
@@ -430,7 +448,7 @@ pub(super) fn legacy_create_exit(session: &Session, ctl: &JobControl) -> Result<
     }
 }
 fn create_session(exe: &Path, ctl: &JobControl, need_times: bool, need_snapshot: bool, need_direct: bool, need_preserve: bool) -> Result<CreateSession, String> {
-    let helper = exe.with_file_name("obz-worker.exe");
+    let helper = exe.with_file_name("qzip-worker.exe");
     match fs::symlink_metadata(&helper) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.to_string()),
@@ -468,7 +486,7 @@ fn create_session(exe: &Path, ctl: &JobControl, need_times: bool, need_snapshot:
     Ok(CreateSession { session: Session::start(exe, true)?, _image: None })
 }
 
-// New optional-image entry. The original obz.exe entry deliberately keeps its
+// New optional-image entry. The original qzip.exe entry deliberately keeps its
 // original protocol, so a missing/older helper can still use it safely.
 pub fn helper_worker() -> u8 {
     fn handshake() -> Result<(), String> {
@@ -665,6 +683,50 @@ pub fn worker() -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn committed_archive_survives_cleanup_failure_and_late_cancellation() {
+        let parent = Path::new(r"X:\project\压缩包");
+        for cancelled in [false, true] {
+            let ctl = JobControl::new();
+            ctl.set("compressing", Some(99), "写入压缩包");
+            if cancelled {
+                ctl.cancel();
+            }
+            let error = finish_publication(Ok(true), Err("cleanup".into()), parent, &ctl)
+                .unwrap_err();
+            assert_eq!(error, "archive was committed but staging cleanup failed: cleanup");
+            assert_eq!(ctl.check().is_err(), cancelled);
+            let progress = ctl.snapshot();
+            assert_eq!(progress.phase, "compressing");
+            assert_eq!(progress.percent, Some(99));
+            let report = progress.partial_output.unwrap();
+            assert_eq!(report.destination, parent.to_str().unwrap());
+            assert_eq!(report.retained, 1);
+            assert!(report.cleanup_incomplete);
+        }
+    }
+
+    #[test]
+    fn other_publication_outcomes_keep_diagnostics_and_no_partial_output() {
+        let parent = Path::new(r"X:\project\压缩包");
+        for (result, cleanup, expected) in [
+            (Ok(true), Ok(()), Ok(true)),
+            (Ok(false), Ok(()), Ok(false)),
+            (Err("write".into()), Ok(()), Err("write".into())),
+            (Ok(false), Err("cleanup".into()), Err("cleanup".into())),
+            (
+                Err("write".into()),
+                Err("cleanup".into()),
+                Err("write; staging cleanup failed: cleanup".into()),
+            ),
+        ] {
+            let ctl = JobControl::new();
+            assert_eq!(finish_publication(result, cleanup, parent, &ctl), expected);
+            assert!(ctl.snapshot().partial_output.is_none());
+        }
+    }
+
     #[test]
     fn create_helper_identity_requires_exact_version_capabilities_and_nonce() {
         let mut oversized=std::io::Cursor::new([50u8,1,4,0,0]);

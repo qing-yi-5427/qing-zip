@@ -258,7 +258,7 @@ def synthetic_benchmark(cli, work, rounds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cli", type=Path, required=True, help="Portable staging directory's obz.exe")
+    parser.add_argument("--cli", type=Path, required=True, help="Portable staging directory's qzip.exe")
     parser.add_argument("--reference", type=Path, help="Official 7z.exe; defaults to the staged runtime")
     parser.add_argument("--rounds", type=int, choices=range(10), default=0, metavar="0-9",
                         help="Benchmark repetitions per workload after one warm-up; 0 tests only")

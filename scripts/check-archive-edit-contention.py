@@ -108,12 +108,12 @@ def interrupt_real_edit(exe, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("obz",type=Path)
+    parser.add_argument("qzip",type=Path)
     parser.add_argument("--output",type=Path)
     parser.add_argument("--root",type=Path)
     parser.add_argument("--kill",action="store_true",help="also kill a real edit at the publication boundary and reopen it")
     args=parser.parse_args()
-    exe=args.obz.resolve(strict=True)
+    exe=args.qzip.resolve(strict=True)
     rows=[]
     with tempfile.TemporaryDirectory(dir=args.root) as temp:
         root=Path(temp)

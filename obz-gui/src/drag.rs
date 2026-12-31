@@ -1,6 +1,8 @@
 //! Copy-only native Explorer drag. Sources are retained for asynchronous shell consumers.
 #[path = "drag_completion.rs"]
 mod completion;
+#[cfg(test)]
+mod receiver;
 use windows::{core::{implement, BOOL, HRESULT, PCWSTR}, Win32::{
     Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK},
     System::{Com::{CoTaskMemFree, IDataObject}, Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, OleUninitialize, DROPEFFECT, DROPEFFECT_COPY}, SystemServices::{MODIFIERKEYS_FLAGS, MK_LBUTTON}},
@@ -84,13 +86,18 @@ impl Preparation {
         Ok(true)
     }
 
-    fn complete_handoff(&self, result: HRESULT) {
-        // The active preparation keeps the files alive throughout DoDragDrop.
-        // A cancelled drag has no recipient. Other outcomes can still have
-        // asynchronous readers and must retain the export for those readers.
-        if result != DRAGDROP_S_CANCEL {
-            self.directory.retain_for_shell();
+    fn complete_handoff(&self, result: HRESULT, effect: DROPEFFECT) -> Result<bool, String> {
+        if result == DRAGDROP_S_CANCEL {
+            return Ok(false);
         }
+        result.ok().map_err(|e| format!("拖出文件失败。{e}"))?;
+        if result != DRAGDROP_S_DROP || effect != DROPEFFECT_COPY {
+            return Err("目标未接收拖出的文件。".into());
+        }
+        // A successful target may keep only the paths and read them later.
+        // Completion tracking can release this hold on a positive acknowledgement.
+        self.directory.retain_for_shell();
+        Ok(true)
     }
 }
 fn active(token: &str) -> Option<Arc<Preparation>> {
@@ -147,8 +154,12 @@ fn monitor(preparation: std::sync::Weak<Preparation>, held: impl Fn() -> bool) {
     }
 }
 
-#[tauri::command]
 pub fn start_drag_preparation(token: String, request: Request) -> Result<u64, String> {
+    if !request.require_selection
+        || request.options.reviewed_archive.as_deref().is_none_or(str::is_empty)
+    {
+        return Err("无法确认拖出文件的归档版本。".into());
+    }
     start_with_input(token, request, button_held)
 }
 fn start_with_input(
@@ -172,6 +183,8 @@ fn start_with_input(
         .to_str()
         .ok_or("临时目录编码无效")?
         .to_owned();
+    // A stale/empty selection must never turn a gesture into a full extraction.
+    request.require_selection = true;
     request.smart = false;
     request.options.overwrite = "error".into();
     let paths = crate::desktop::export_paths(directory.path(), &request.options.selected)?;
@@ -211,56 +224,60 @@ fn start_with_input(
     result
 }
 
-#[tauri::command]
 pub fn cancel_drag_preparation(token: String) {
     if let Some(p) = active(&token) {
         p.cancel();
     }
 }
-#[tauri::command]
-pub async fn discard_drag(token: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || remove(&token))
-        .await
-        .map_err(|e| e.to_string())
+pub fn discard_drag(token: String) -> Result<(), String> {
+    remove(&token);
+    Ok(())
 }
 fn native_drag(p: &Preparation) -> Result<bool, String> {
-    if !button_held() || p.phase.load(Ordering::Acquire) != PREPARING {
+    transfer(p, button_held, |data, source, allowed, effect| unsafe {
+        DoDragDrop(data, source, allowed, effect)
+    })
+}
+
+// Keep the pin, OLE apartment and completion tracking around the whole
+// gesture. The production caller always supplies the Windows drag loop.
+fn transfer(
+    p: &Preparation,
+    held: impl Fn() -> bool,
+    dispatch: impl FnOnce(&IDataObject, &IDropSource, DROPEFFECT, &mut DROPEFFECT) -> HRESULT,
+) -> Result<bool, String> {
+    if !held() || p.phase.load(Ordering::Acquire) != PREPARING {
         return Ok(false);
     }
     let _pin = p.directory.pin_for_read()?;
-    let paths = crate::desktop::checked_paths(p.paths.clone())?;
-    unsafe {
-        OleInitialize(None).map_err(|e| e.to_string())?;
-        let _ole = Ole;
-        let data = data_object(paths)?;
-        let source: IDropSource = Source.into();
-        let mut effect = DROPEFFECT(0);
-        if !p.handoff(button_held())? {
-            return Ok(false);
-        }
-        let capability = completion::enable(&data);
-        let hr = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
-        p.complete_handoff(hr);
-        if hr == DRAGDROP_S_DROP {
-            completion::after_copy(&p.directory, &data, capability.as_ref());
-        }
-        hr.ok().map_err(|e| e.to_string())?;
-        Ok(hr == DRAGDROP_S_DROP && effect.0 & DROPEFFECT_COPY.0 != 0)
+    let paths = crate::desktop::checked_export_paths(p.directory.path(), p.paths.clone())?;
+    unsafe { OleInitialize(None) }.map_err(|e| e.to_string())?;
+    let _ole = Ole;
+    let data = data_object(paths)?;
+    let source: IDropSource = Source.into();
+    let mut effect = DROPEFFECT(0);
+    if !p.handoff(held())? {
+        return Ok(false);
     }
+    let capability = completion::enable(&data);
+    let hr = dispatch(&data, &source, DROPEFFECT_COPY, &mut effect);
+    let result = p.complete_handoff(hr, effect);
+    // Even a failed Drop can have a reader which already called StartOperation.
+    completion::after_drag(
+        &p.directory,
+        &data,
+        capability.as_ref(),
+        matches!(result, Ok(true)),
+    );
+    result
 }
-#[tauri::command]
-pub async fn finish_drag(app: tauri::AppHandle, token: String) -> Result<bool, String> {
+/// Invoke on the window's STA after a successful preparation. The Windows
+/// drag loop pumps messages until the user releases the button or cancels.
+pub fn finish_drag(token: String) -> Result<bool, String> {
     let Some(p) = active(&token) else {
         return Ok(false);
     };
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(native_drag(&p));
-    })
-    .map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?)
-        .await
-        .map_err(|e| e.to_string())?
+    native_drag(&p)
 }
 
 #[cfg(test)]
@@ -339,7 +356,7 @@ mod tests {
         assert_eq!(wait_job(second)["status"], "complete");
         let handed = PathBuf::from(&p.paths[0]);
         assert!(p.handoff(true).unwrap());
-        p.complete_handoff(DRAGDROP_S_DROP);
+        assert!(p.complete_handoff(DRAGDROP_S_DROP, DROPEFFECT_COPY).unwrap());
         cancel_drag_preparation(token.into());
         assert!(!p.control.cancelled.load(Ordering::Acquire));
         remove(token);
@@ -354,7 +371,7 @@ mod tests {
         assert_eq!(wait_job(shell_cancel)["status"], "complete");
         let cancelled_directory = p.directory.path().to_owned();
         assert!(p.handoff(true).unwrap());
-        p.complete_handoff(DRAGDROP_S_CANCEL);
+        assert!(!p.complete_handoff(DRAGDROP_S_CANCEL, DROPEFFECT(0)).unwrap());
         remove(token);
         drop(p);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);

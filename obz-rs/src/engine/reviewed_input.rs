@@ -8,7 +8,7 @@ use std::{
 };
 
 pub struct ReviewedInput {
-    _anchor: PinnedSource,
+    anchor: PinnedSource,
     parts: Vec<(PathBuf, File)>,
     revision: String,
 }
@@ -107,11 +107,23 @@ fn family(
 }
 
 impl ReviewedInput {
+    /// An explicit refresh is needed. Replaying a draft against the same
+    /// expired revision cannot approve a replacement at the original path.
+    pub const STALE: &'static str = STALE_ARCHIVE;
+
     pub fn capture(path: &Path, ctl: &JobControl) -> Result<Self, String> {
         ctl.check()?;
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
         let mut anchor = engine_stream::pin(&path)?;
         let parts = family(&path, &mut anchor, ctl)?;
+        Self::from_pins(anchor, parts, ctl)
+    }
+
+    fn from_pins(
+        anchor: PinnedSource,
+        parts: Vec<(PathBuf, File)>,
+        ctl: &JobControl,
+    ) -> Result<Self, String> {
         let revision = if parts.len() <= 1 {
             listing_revision(&anchor, ctl)?
         } else {
@@ -131,11 +143,56 @@ impl ReviewedInput {
             digest.finalize().to_hex().to_string()
         };
         Ok(Self {
-            _anchor: anchor,
+            anchor,
             parts,
             revision,
         })
     }
+    /// A creation proof supplies all parts, including the head of a split
+    /// set. Never rediscover siblings after the publisher sealed that set.
+    pub(crate) fn test_created(
+        path: &Path,
+        check: &super::created_output::CreatedCheck,
+        opts: &super::EngineOptions,
+        verify: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<(String, Option<u64>), String> {
+        use super::created_output::{CreatedInput, UNCONFIRMED};
+        let ctl = super::control(opts);
+        let CreatedInput {
+            anchor,
+            parts,
+            split,
+            digests,
+        } = check.pin(path, &ctl)?;
+        if split == parts.is_empty() || digests.len() != parts.len().max(1) {
+            return Err(UNCONFIRMED.into());
+        }
+        let mut reviewed = Self::from_pins(anchor, parts, &ctl).or_else(|_| {
+            ctl.check()?;
+            Err(UNCONFIRMED.to_owned())
+        })?;
+        // Query handles while they are locked. Never follow the paths again
+        // to paint a size, and never count the anchor twice for a split set.
+        let bytes = if reviewed.parts.is_empty() {
+            reviewed.anchor.metadata().ok().map(|m| m.len())
+        } else {
+            reviewed.parts.iter().try_fold(0u64, |total, (_, file)| {
+                total.checked_add(file.metadata().ok()?.len())
+            })
+        };
+        zip_volume_view::with_created(
+            path,
+            &mut reviewed.anchor,
+            &mut reviewed.parts,
+            &digests,
+            opts,
+            verify,
+        )?;
+        ctl.check()?;
+        check.confirm(reviewed.revision())?;
+        Ok((reviewed.revision, bytes))
+    }
+
     pub fn revision(&self) -> &str {
         &self.revision
     }
@@ -159,6 +216,6 @@ impl ReviewedInput {
             }
         }
         ctl.check()?;
-        Err(STALE_ARCHIVE.into())
+        Err(Self::STALE.into())
     }
 }

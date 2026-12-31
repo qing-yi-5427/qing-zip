@@ -11,23 +11,37 @@ use windows::{core::PCWSTR, Win32::{
     UI::{Shell::{ShellExecuteW, SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST}, WindowsAndMessaging::SW_SHOWNORMAL},
 }};
 
-mod registration_lock;
-pub(crate) use registration_lock::registration_lock;
+pub(crate) use obz_core::services::registration_lock;
 
 const PROGID: &str = "OpenArchive.Archive";
 const APP_NAME: &str = "qing-zip";
 const FOLDER_MENU: &str = r"Software\Classes\Directory\shell\qing-zip-compress";
-pub(crate) mod file_menu;
+pub mod file_menu;
 pub(crate) mod folder_menu;
 pub(crate) mod open_with;
-pub(crate) mod quick_menu;
+pub mod quick_menu;
+pub mod settings;
+pub(crate) mod setup;
+mod registration;
+mod format_icons;
+mod format_handlers;
+pub use format_icons::{Family as ArchiveIcon, register_icon_hashes};
+mod dispatch;
+use registration::registration_edits;
+#[cfg(test)]
+mod simulated;
 pub(crate) use file_menu::file_compression_menu_enabled;
 
 pub(crate) fn enable_compression_menus()->Result<(),String>{
-    if !file_compression_menu_enabled()? {
-        file_menu::set_file_compression_menu(true)?;
-    }
-    folder_menu::configure(true,false)
+    let _lock=registration_lock()?;
+    let reg=Registry::user();
+    let exe=executable_path()?;
+    folder_menu::install_both(&reg,&exe,|| {
+        if file_menu::enabled_for(&reg,&exe)? { Ok(()) }
+        else { file_menu::update(&reg,&exe,true) }
+    })?;
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,None,None); }
+    Ok(())
 }
 
 fn executable_path() -> Result<String, String> {
@@ -35,11 +49,9 @@ fn executable_path() -> Result<String, String> {
         .into_os_string().into_string().map_err(|_| "程序路径不是有效Unicode".into())
 }
 
-#[tauri::command]
 pub fn folder_menu_enabled() -> Result<bool,String> {
     folder_menu::enabled()
 }
-#[tauri::command]
 pub fn set_folder_menu(enabled: bool) -> Result<bool,String> {
     folder_menu::configure(enabled, false)?;
     folder_menu_enabled()
@@ -49,19 +61,30 @@ const OWNER_KEY: &str = r"Software\OpenArchive\Associations";
 const OWNER: &str = "OpenArchive.Associations.v1";
 const EXTENSIONS: &[&str] = &[".zip", ".7z", ".rar", ".zipx", ".tar", ".gz", ".gzip", ".bz2", ".bzip2", ".xz", ".tgz", ".tbz", ".tbz2", ".txz", ".tzst", ".tlz", ".iso", ".cab", ".wim", ".lzh", ".lha", ".ace", ".egg", ".alz", ".zst", ".asar", ".br", ".lz4", ".lz5", ".liz", ".lizard", ".brotli", ".zstd", ".aes", ".lz", ".uu", ".uue", ".xxe", ".pma", ".zpaq", ".daa", ".isz", ".wasm", ".romfs", ".ufs", ".ufs2", ".zealfs"];
 
-pub(crate) fn file_dialog_extensions() -> Vec<&'static str> {
+pub(crate) fn archive_extensions() -> impl Iterator<Item = &'static str> {
     EXTENSIONS.iter().map(|ext| &ext[1..])
         .chain(["exe", "001", "z01", "img", "udf", "dmg", "arj", "deb", "rpm", "vhd", "vhdx", "msi"])
-        .collect()
+}
+
+pub fn file_dialog_extensions() -> Vec<&'static str> {
+    archive_extensions().collect()
+}
+
+/// A hint for automatic opening only. Explicit archive commands can still
+/// inspect files without a recognized extension.
+pub fn has_archive_suffix(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        archive_extensions().any(|suffix| suffix.eq_ignore_ascii_case(ext))
+    })
 }
 
 #[derive(Debug, Serialize)]
 pub struct AssociationStatus {
-    extension: String,
-    common: bool,
-    registered: bool,
-    is_default: bool,
-    current_progid: Option<String>,
+    pub extension: String,
+    pub common: bool,
+    pub registered: bool,
+    pub is_default: bool,
+    pub current_progid: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RawValue { kind: REG_VALUE_TYPE, data: Vec<u8> }
@@ -118,20 +141,34 @@ impl Registry {
     fn path(&self,key:&str)->String{if self.prefix.is_empty(){key.into()}else{format!("{}\\{key}",self.prefix)}}
     fn read(&self,key:&str,name:&str)->Result<Option<RawValue>,String>{read_value(HKEY_CURRENT_USER,&self.path(key),name)}
     fn write(&self,key:&str,name:&str,value:Option<&RawValue>)->Result<(),String>{write_value(&self.path(key),name,value)}
-    fn default_progid(&self,ext:&str)->Result<Option<String>,String>{
-        let choice=format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\{ext}\UserChoice");
-        if let Some(value)=string_data(self.read(&choice,"ProgId")?){return Ok(Some(value));}
-        if let Some(value)=string_data(self.read(&format!(r"Software\Classes\{ext}"),"")?){return Ok(Some(value));}
+}
+
+impl RegistryStore for Registry {
+    fn read(&self,key:&str,name:&str)->Result<Option<RawValue>,String>{Registry::read(self,key,name)}
+    fn write(&self,key:&str,name:&str,value:Option<&RawValue>)->Result<(),String>{Registry::write(self,key,name,value)}
+    fn remove_empty(&self,path:&str)->Result<(),String>{quick_menu::remove_empty(self,path)}
+    fn classes_default(&self,ext:&str)->Result<Option<String>,String>{
         if self.prefix.is_empty(){Ok(string_data(read_value(HKEY_CLASSES_ROOT,ext,"")?))}
         else{Ok(string_data(self.read(&format!(r"MachineClasses\{ext}"),"")?))}
     }
+}
+
+/// The portable registration planner never opens a Win32 key itself. Tests
+/// use an in-memory store without a fallback to a machine or user hive.
+trait RegistryStore {
+    fn read(&self,key:&str,name:&str)->Result<Option<RawValue>,String>;
+    fn write(&self,key:&str,name:&str,value:Option<&RawValue>)->Result<(),String>;
+    fn classes_default(&self,ext:&str)->Result<Option<String>,String>;
+    fn remove_empty(&self,path:&str)->Result<(),String>;
+    #[cfg(test)]
+    fn default_progid(&self,ext:&str)->Result<Option<String>,String>{
+        Ok(format_handlers::Defaults::read(self)?.current(ext))
+    }
     fn advertised(&self) -> Result<bool, String> {
-        Ok(string_data(self.read(r"Software\RegisteredApplications", APP_NAME)?)
-            .as_deref() == Some(CAPABILITIES))
+        Ok(self.read(r"Software\RegisteredApplications", APP_NAME)? == Some(string_value(CAPABILITIES)))
     }
     fn owns_folder_menu(&self, command: &str) -> Result<bool, String> {
-        Ok(string_data(self.read(&format!(r"{FOLDER_MENU}\command"), "")?)
-            .as_deref() == Some(command))
+        Ok(self.read(&format!(r"{FOLDER_MENU}\command"), "")? == Some(string_value(command)))
     }
     fn default_apps_uri(&self) -> Result<String, String> {
         let page = "ms-settings:defaultapps";
@@ -142,12 +179,21 @@ impl Registry {
         }
     }
     fn statuses(&self)->Result<Vec<AssociationStatus>,String>{
-        let handler=string_data(self.read(&format!(r"Software\Classes\{PROGID}\shell\open\command"),"")?).is_some();
+        self.statuses_at(&format_handlers::Defaults::read(self)?)
+    }
+    fn statuses_at(&self, defaults:&format_handlers::Defaults)->Result<Vec<AssociationStatus>,String>{
+        let handler = if self.read(OWNER_KEY, "ManagedBy")? == Some(string_value(OWNER)) {
+            registration::handler(self)?
+        } else {
+            None
+        };
         let advertised=self.advertised()?;
         EXTENSIONS.iter().map(|ext|{
-            let current=self.default_progid(ext)?;
-            let registered=handler && advertised && self.read(&format!(r"Software\Classes\{ext}\OpenWithProgids"),PROGID)?.is_some()
-                && string_data(self.read(&format!(r"{CAPABILITIES}\FileAssociations"),ext)?).as_deref()==Some(PROGID);
+            let current=defaults.current(ext);
+            let registered = match handler.as_deref() {
+                Some(exe) if advertised => format_handlers::registered(self, ext, exe)?,
+                _ => false,
+            };
             Ok(AssociationStatus{extension:(*ext).into(),common:open_with::COMMON.contains(ext),registered,
                 is_default:current.as_deref().is_some_and(open_with::is_handler),current_progid:current})
         }).collect()
@@ -196,71 +242,33 @@ fn capability_values(exe: &str) -> [Edit; 4] {
         edit(r"Software\RegisteredApplications",APP_NAME,Some(string_value(CAPABILITIES))),
     ]
 }
-fn registration_edits(reg:&Registry,selected:&BTreeSet<String>,exe:&str)->Result<Vec<Edit>,String>{
-    let command=open_command(exe)?;
-    let progid=format!(r"Software\Classes\{PROGID}");
-    let owns=string_data(reg.read(OWNER_KEY,"ManagedBy")?).as_deref()==Some(OWNER);
-    if !owns {
-        if selected.is_empty(){return Ok(Vec::new());}
-        for (key,name) in [
-            (progid.clone(),""), (format!(r"{progid}\DefaultIcon"),""),
-            (format!(r"{progid}\shell\open\command"),""),
-            (CAPABILITIES.into(),"ApplicationName"),(CAPABILITIES.into(),"ApplicationDescription"),
-            (CAPABILITIES.into(),"ApplicationIcon"),(OWNER_KEY.into(),"ManagedBy"),
-            (r"Software\RegisteredApplications".into(),APP_NAME),
-        ] {
-            if reg.read(&key,name)?.is_some(){return Err("发现同名但未标记归属的注册，已保留原设置，未覆盖".into());}
-        }
-        for ext in EXTENSIONS {
-            if reg.read(&format!(r"Software\Classes\{ext}\OpenWithProgids"),PROGID)?.is_some()
-                || reg.read(&format!(r"{CAPABILITIES}\FileAssociations"),ext)?.is_some() {
-                return Err("发现同名但未标记归属的文件类型注册，已保留原设置".into());
-            }
-        }
-    }
-    let mut edits=Vec::new();
-    for ext in EXTENSIONS {
-        let want=selected.contains(*ext);
-        let openwith=format!(r"Software\Classes\{ext}\OpenWithProgids");
-        let caps=format!(r"{CAPABILITIES}\FileAssociations");
-        if want || owns {
-            edits.push(edit(openwith,PROGID,want.then(||RawValue{kind:REG_NONE,data:vec![]})));
-            // A foreign value stored under our capability key is never removed.
-            if want || string_data(reg.read(&caps,ext)?).as_deref()==Some(PROGID) {
-                edits.push(edit(caps,*ext,want.then(||string_value(PROGID))));
-            }
-        }
-    }
-    let keep_handler=!selected.is_empty() || reg.statuses()?.iter().any(|s|s.is_default);
-    edits.extend(open_with::application_edits(reg, selected, exe, keep_handler)?);
-    if keep_handler {
-        edits.extend(handler_values(&progid, exe, &command));
-    }else if owns {
-        edits.extend([edit(&progid,"",None),edit(format!(r"{progid}\DefaultIcon"),"",None),edit(format!(r"{progid}\shell\open\command"),"",None)]);
-    }
-    if !selected.is_empty() {
-        edits.extend(capability_values(exe));
-    }else if owns {
-        edits.extend([edit(CAPABILITIES,"ApplicationName",None),edit(CAPABILITIES,"ApplicationDescription",None),edit(CAPABILITIES,"ApplicationIcon",None)]);
-        if string_data(reg.read(r"Software\RegisteredApplications",APP_NAME)?).as_deref()==Some(CAPABILITIES) {
-            edits.push(edit(r"Software\RegisteredApplications",APP_NAME,None));
-        }
-    }
-    Ok(edits)
+fn apply_edits(reg:&dyn RegistryStore,edits:Vec<Edit>,fail_after:Option<usize>)->Result<(),String>{
+    apply_then(reg,edits,fail_after,||Ok(()))
 }
-fn apply_edits(reg:&Registry,edits:Vec<Edit>,fail_after:Option<usize>)->Result<(),String>{
-    let mut applied:Vec<(Edit,Option<RawValue>)>=Vec::new();
+fn apply_then(reg:&dyn RegistryStore,edits:Vec<Edit>,fail_after:Option<usize>,after:impl FnOnce()->Result<(),String>)->Result<(),String>{
+    apply_borrowed(reg,&edits,fail_after,after)
+}
+fn apply_borrowed(reg:&dyn RegistryStore,edits:&[Edit],fail_after:Option<usize>,after:impl FnOnce()->Result<(),String>)->Result<(),String>{
+    let mut applied:Vec<(&Edit,Option<RawValue>)>=Vec::new();
     let result=(||{
-        for (index,entry) in edits.into_iter().enumerate() {
+        for (index,entry) in edits.iter().enumerate() {
             if fail_after==Some(index){return Err("injected registration failure".to_string());}
             let before=reg.read(&entry.key,&entry.name)?;
             if entry.expected.as_ref().is_some_and(|expected| expected != &before) {
                 return Err("注册值已被其他程序修改".into());
             }
+            if before==entry.value {continue;}
             reg.write(&entry.key,&entry.name,entry.value.as_ref())?;
             applied.push((entry,before));
         }
-        Ok(())
+        // A later write can race the fields already checked above. Never
+        // publish the next menu or report success on a partially changed set.
+        for entry in edits {
+            if reg.read(&entry.key, &entry.name)? != entry.value {
+                return Err("注册信息在保存期间已变化，请刷新后核对。".into());
+            }
+        }
+        after()
     })();
     if let Err(error)=result {
         let mut rollback_failed=false;
@@ -277,19 +285,7 @@ fn apply_edits(reg:&Registry,edits:Vec<Edit>,fail_after:Option<usize>)->Result<(
 fn owned_values(progid: &str, exe: &str, command: &str) -> Vec<Edit> {
     let mut values = Vec::new();
     for ext in EXTENSIONS {
-        values.push(edit(
-            format!(r"Software\Classes\{ext}\OpenWithProgids"),
-            PROGID,
-            Some(RawValue {
-                kind: REG_NONE,
-                data: vec![],
-            }),
-        ));
-        values.push(edit(
-            format!(r"{CAPABILITIES}\FileAssociations"),
-            *ext,
-            Some(string_value(PROGID)),
-        ));
+        values.extend(registration::candidates(ext));
     }
     values.extend(capability_values(exe));
     values.extend(handler_values(progid, exe, command));
@@ -372,46 +368,39 @@ fn retire_without_transaction(
 ) -> Result<bool, String> {
     let progid = format!(r"Software\Classes\{PROGID}");
     let handler = format!(r"{progid}\shell\open\command");
-    let command = open_command(exe)?;
-    let owner_value = Some(string_value(OWNER));
-    let open_value = Some(string_value(&command));
-    let still_owned = |removed_handler: bool| -> Result<bool, String> {
-        let live = reg.read(&handler, "")?;
-        Ok(reg.read(OWNER_KEY, "ManagedBy")? == owner_value
-            && if removed_handler {
-                live.is_none()
-            } else {
-                live == open_value
-            })
-    };
-    if !still_owned(false)? {
+    let read = |key:&str, name:&str| reg.read(key, name);
+    let still_owned = |removed_handler| format_handlers::anchor(exe, removed_handler, read);
+    let Some(removals) = format_handlers::retire(exe, read)? else {
         return Ok(false);
-    }
+    };
     let mut removed = Vec::new();
     let mut removed_handler = false;
     let result = (|| {
-        for entry in owned_values(&progid, exe, &command) {
+        for removal in removals {
+            let entry = &removal.entry;
             if reg.read(&entry.key, &entry.name)? != entry.value {
                 continue;
             }
             before_delete(removed.len())?;
-            if !still_owned(removed_handler)? {
+            if !still_owned(removed_handler)? || !removal.current(reg, exe, false)? {
                 return Err("文件关联已被接管".to_owned());
             }
-            let Some(backup) = remove_exact(reg, &entry)? else {
+            let Some(backup) = remove_exact(reg, entry)? else {
                 continue;
             };
             if entry.key == handler {
                 removed_handler = true;
             }
-            removed.push((entry.key == handler, backup));
+            removed.push((entry.key == handler, backup, removal));
         }
         Ok(())
     })();
     if let Err(error) = result {
         let mut restored = true;
-        for (is_handler, (key, name, before)) in removed.iter().rev() {
-            if !still_owned(removed_handler).unwrap_or(false) {
+        for (is_handler, (key, name, before), removal) in removed.iter().rev() {
+            if !still_owned(removed_handler).unwrap_or(false)
+                || !removal.current(reg, exe, true).unwrap_or(false)
+            {
                 restored = false;
                 break;
             }
@@ -463,8 +452,6 @@ fn retire_transactionally(reg: &Registry, exe: &str) -> Result<bool, RetireError
         Storage::FileSystem::{CommitTransaction, CreateTransaction},
     };
 
-    let command = open_command(exe)?;
-    let progid = format!(r"Software\Classes\{PROGID}");
     let tx = unsafe {
         CreateTransaction(
             std::ptr::null_mut(),
@@ -497,22 +484,15 @@ fn retire_transactionally(reg: &Registry, exe: &str) -> Result<bool, RetireError
         status.ok()?;
         Ok(Some(Key(key)))
     };
-    let handler = format!(r"{progid}\shell\open\command");
-    for (path, name, expected) in [
-        (OWNER_KEY, "ManagedBy", OWNER),
-        (handler.as_str(), "", command.as_str()),
-    ] {
-        let Some(key) = open(path, KEY_QUERY_VALUE)? else {
-            return Ok(false);
-        };
-        if query_value(&key, &wide(name)?)? != Some(string_value(expected)) {
-            return Ok(false);
-        }
-    }
-
     // An extension default or Explorer UserChoice is never among the owned values.
-    let values = owned_values(&progid, exe, &command);
-    for value in values {
+    let Some(values) = format_handlers::retire::<RetireError>(exe, |path, name| {
+        let Some(key) = open(path, KEY_QUERY_VALUE)? else { return Ok(None); };
+        Ok(query_value(&key, &wide(name)?)?)
+    })? else {
+        return Ok(false);
+    };
+    for item in values {
+        let value = item.entry;
         let Some(key) = open(&value.key, KEY_QUERY_VALUE)? else {
             continue;
         };
@@ -530,6 +510,7 @@ pub(crate) fn unregister_for_uninstall() -> Result<(), String> {
     let _lock = registration_lock()?;
     let reg=Registry::user();
     let exe=executable_path()?;
+    settings::retire_open(&exe)?;
     if uninstall_associations(&reg, &exe)? {
         open_with::retire(&reg, &exe)?;
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); }
@@ -537,21 +518,18 @@ pub(crate) fn unregister_for_uninstall() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub fn association_status()->Result<Vec<AssociationStatus>,String>{Registry::user().statuses()}
-#[tauri::command]
 pub fn set_file_associations(extensions:Vec<String>)->Result<Vec<AssociationStatus>,String>{
     let _lock=registration_lock()?;
     let selected=selections(extensions)?;
     let exe=executable_path()?;
     let reg=Registry::user();
     let mut edits=registration_edits(&reg,&selected,&exe)?;
-    edits.push(open_with::choice_marker(&selected));
+    edits.push(open_with::choice_marker(&reg,&selected)?);
     apply_edits(&reg,edits,None)?;
     unsafe{SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,None,None);}
     reg.statuses()
 }
-#[tauri::command]
 pub fn open_default_apps()->Result<(),String>{
     let uri=wide(&Registry::user().default_apps_uri()?)?;
     let verb=wide("open")?;
@@ -568,6 +546,20 @@ mod tests {
         pub(super) fn new()->Self{static NEXT:AtomicU64=AtomicU64::new(0);Self(Registry{prefix:format!(r"Software\OpenArchiveTests\Associations-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed))})}
     }
     impl Drop for TestRegistry{fn drop(&mut self){let key=wide(&self.0.prefix).unwrap();unsafe{let _=RegDeleteTreeW(HKEY_CURRENT_USER,PCWSTR(key.as_ptr()));}}}
+    #[test]
+    fn automatic_open_requires_a_dotted_archive_suffix() {
+        for ext in file_dialog_extensions() {
+            assert!(!has_archive_suffix(ext), "{ext}");
+            assert!(has_archive_suffix(&format!("资料.旧/样本.{}", ext.to_ascii_uppercase())));
+        }
+        for name in ["", "ZIP", "docs/zip", "v.1/tar", "notes.7z.txt", "book.zip.", r"old.rar\001"] {
+            assert!(!has_archive_suffix(name), "{name}");
+        }
+        // The 0.18 member matcher accepts a leading dot and split suffixes.
+        for name in [".zip", "资料/包.tar.gz", r"doc\file.7z.001", "pack.Z01"] {
+            assert!(has_archive_suffix(name), "{name}");
+        }
+    }
     #[test]fn invalid_extensions_and_unquoted_paths_are_rejected(){
         assert!(selections(vec![".zip\\shell".into()]).is_err());
         assert!(selections(vec![".exe".into()]).is_err());

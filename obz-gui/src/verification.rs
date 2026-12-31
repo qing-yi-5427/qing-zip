@@ -7,26 +7,50 @@ struct Registry { generation: u128, proofs: Vec<Arc<VerifiedArchive>> }
 static REGISTRY: OnceLock<Mutex<Registry>>=OnceLock::new();
 fn registry()->&'static Mutex<Registry>{REGISTRY.get_or_init(Default::default)}
 pub(crate) struct Pending { generation:u128, capture:Capture, previous:Option<Arc<VerifiedArchive>> }
-pub(crate) fn prepare(request:&mut Request,recycle:bool)->Option<Pending>{
-    // A mutation still revokes every outstanding reader. Listings and
-    // independent extractions can coexist with another tab's active reader.
-    if !matches!(request.operation.as_str(), "list" | "extract" | "deep-extract") {
-        revoke();
+// Request admission is independent of the source name. A second read
+// cannot modify even the same archive or publish into the first job's
+// destination. It neither earns proof nor authorizes an existing reader;
+// the engine still owns the pins, family checks and publication fence.
+fn admission(request: &Request, recycle: bool) -> Option<Revocation<'static>> {
+    match request.operation.as_str() {
+        "list" | "extract"
+            if !recycle
+                && request.options.password.is_none()
+                && request.options.codepage.is_none()
+                && request.password_id.is_none()
+                && request.options.threads.is_none() => None,
+        "list" | "extract" | "deep-extract" => Some(Revocation::Idle),
+        // Only the read paths in operations::execute_json. In particular,
+        // archive-export and salvage-zip also review their sources, but
+        // publish files and must not be included in this list.
+        "test" | "archive-properties" | "preview" | "comment-get" | "capabilities"
+        | "checksum" | "checksum-files" | "checksum-manifest" | "checksum-algorithms"
+            if !recycle => Some(Revocation::Idle),
+        _ => Some(Revocation::All),
+    }
+}
+
+pub(crate) fn prepare(request: &mut Request, recycle: bool) -> Option<Pending> {
+    if let Some(scope) = admission(request, recycle) {
+        registry().lock().unwrap_or_else(|e| e.into_inner()).revoke(scope);
         return None;
     }
-    if recycle || request.operation=="deep-extract" || request.options.password.is_some()
-        || request.options.codepage.is_some() || request.password_id.is_some() || request.options.threads.is_some() {
-        revoke_idle();
+    if request.operation == "list" || request.options.selected.is_empty() {
         return None;
     }
-    if request.operation=="list" {return None;}
-    if request.options.selected.is_empty(){return None;}
     let capture=Capture::default();
     request.options.verification_capture=Some(capture.clone());
-    let state=registry().lock().unwrap_or_else(|e|e.into_inner());
-    let path=std::fs::canonicalize(&request.path).ok();
-    request.options.verification_reuse=state.proofs.iter().find(|p|Some(p.path())==path.as_deref()).cloned();
-    let generation=state.generation;
+    // A filesystem lookup can stall on a disconnected drive. Tab closure
+    // and cancellation must still be able to take the registry lock. A
+    // concurrent revocation fences both reuse and later installation.
+    let generation = registry().lock().unwrap_or_else(|e| e.into_inner()).generation;
+    request.options.verification_reuse = std::fs::canonicalize(&request.path).ok().and_then(|path| {
+        let state = registry().lock().unwrap_or_else(|e| e.into_inner());
+        if state.generation != generation {
+            return None;
+        }
+        state.proofs.iter().find(|proof| proof.path() == path).cloned()
+    });
     Some(Pending{generation,capture,previous:request.options.verification_reuse.clone()})
 }
 impl Pending {
@@ -52,26 +76,135 @@ impl Pending {
         state.proofs.push(proof);
     }
 }
-pub(crate) fn revoke_idle(){
-    let mut state=registry().lock().unwrap_or_else(|e|e.into_inner());
-    state.generation=state.generation.checked_add(1).expect("verification generation exhausted");
-    state.proofs.retain(|proof|!proof.revoke_if_idle());
+#[derive(Clone, Copy)]
+enum Revocation<'a> {
+    All,
+    Idle,
+    ClosedTab(&'a str),
 }
-pub(crate) fn revoke(){
-    let mut state=registry().lock().unwrap_or_else(|e|e.into_inner());
-    state.generation=state.generation.checked_add(1).expect("verification generation exhausted");
-    for proof in &state.proofs {proof.revoke();}
-    state.proofs.clear();
+
+impl Revocation<'_> {
+    fn cancels_reader(self, source: &std::path::Path) -> bool {
+        let tab = match self {
+            Self::All => return true,
+            Self::Idle => return false,
+            Self::ClosedTab(tab) => tab,
+        };
+        // The desktop already resolved the tab before opening it. The engine
+        // stores the same canonical path with Windows' extended prefix. Do
+        // not open the file again or block the UI resolving it at close.
+        let Some(source) = source.to_str() else { return true };
+        if tab.is_empty() || source.is_empty() || crate::instance::same_resolved_path(tab, source) {
+            return true;
+        }
+        // canonical_spelling also maps extended UNC to an ordinary UNC name.
+        source.strip_prefix(r"\\?\UNC\").is_some_and(|tail| {
+            crate::instance::same_resolved_path(tab, &format!(r"\\{tail}"))
+        })
+    }
 }
-/// Revocation only; JavaScript cannot create or authorize reuse of a proof.
-#[tauri::command]
+
+impl Registry {
+    fn revoke(&mut self, scope: Revocation<'_>) {
+        self.generation = self.generation.checked_add(1).expect("verification generation exhausted");
+        self.proofs.retain(|proof| {
+            if scope.cancels_reader(proof.path()) {
+                proof.revoke();
+                false
+            } else {
+                // This test and invalidation share the engine's begin_reuse
+                // lock. A reader starting later must fall back to full decode.
+                !proof.revoke_if_idle()
+            }
+        });
+    }
+}
+
+pub(crate) fn revoke_idle() {
+    registry().lock().unwrap_or_else(|e| e.into_inner()).revoke(Revocation::Idle);
+}
+pub(crate) fn revoke() {
+    registry().lock().unwrap_or_else(|e| e.into_inner()).revoke(Revocation::All);
+}
+/// Ordinary close only. Invalidate every idle proof and every pending
+/// installation, but do not cancel another tab's active extraction.
+pub fn revoke_closed_tab(path: &str) {
+    registry().lock().unwrap_or_else(|e| e.into_inner()).revoke(Revocation::ClosedTab(path));
+}
+/// Revocation only; the view cannot create or authorize reuse of a proof.
 pub fn revoke_archive_verification(){revoke();}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use obz_core::{engine::{self,EngineOptions},operations};
-    use std::{fs,path::PathBuf,time::Duration};
+    use std::{fs, path::{Path, PathBuf}, time::Duration};
+
+    #[test]
+    fn additional_reads_preserve_active_readers_without_granting_reuse() {
+        let mut request = Request { path: r"G:\work\A.zip".into(), ..Default::default() };
+        for op in [
+            "test", "archive-properties", "comment-get", "preview", "capabilities",
+            "checksum", "checksum-manifest", "checksum-files", "checksum-algorithms",
+        ] {
+            request.operation = op.into();
+            let scope = admission(&request, false).expect("no capture for ancillary reads");
+            assert!(matches!(scope, Revocation::Idle), "{op}");
+            assert!(!scope.cancels_reader(Path::new(&request.path)), "{op}");
+            assert!(!scope.cancels_reader(Path::new(r"G:\work\B.zip")), "{op}");
+            assert!(matches!(admission(&request, true), Some(Revocation::All)), "{op}");
+        }
+    }
+
+    #[test]
+    fn publishing_and_unknown_operations_still_revoke_every_reader() {
+        let mut request = Request::default();
+        for op in [
+            "add", "archive-add", "archive-copy", "archive-move", "archive-export",
+            "comment-set", "create", "delete", "rename", "repair", "repair-rar",
+            "salvage-zip", "external-edit", "external-save", "nested-open", "nested-save",
+            "file-split", "file-combine", "checksum-write", "future-operation", "",
+        ] {
+            request.operation = op.into();
+            assert!(matches!(admission(&request, false), Some(Revocation::All)), "{op}");
+        }
+        for op in ["list", "extract"] {
+            request.operation = op.into();
+            assert!(admission(&request, false).is_none(), "{op}");
+            assert!(matches!(admission(&request, true), Some(Revocation::Idle)), "{op}");
+            request.options.threads = Some(1);
+            assert!(matches!(admission(&request, false), Some(Revocation::Idle)), "{op}");
+            request.options.threads = None;
+        }
+        request.operation = "deep-extract".into();
+        assert!(matches!(admission(&request, false), Some(Revocation::Idle)));
+    }
+
+    #[test]
+    fn closing_another_tab_spares_only_unrelated_readers() {
+        let a = Path::new(r"\\?\G:\work\A.zip");
+        let b = Path::new(r"\\?\G:\work\B.zip");
+        let close_b = Revocation::ClosedTab("g:/work/B.zip");
+        assert!(!close_b.cancels_reader(a));
+        assert!(close_b.cancels_reader(b));
+        assert!(Revocation::ClosedTab(r"\\host\share\A.zip")
+            .cancels_reader(Path::new(r"\\?\UNC\host\share\A.zip")));
+        assert!(Revocation::ClosedTab("").cancels_reader(a));
+        assert!(Revocation::All.cancels_reader(a));
+        assert!(!Revocation::Idle.cancels_reader(a));
+    }
+
+    #[test]
+    fn closing_a_tab_invalidates_late_captures_even_without_installed_proofs() {
+        // Independent local registry. No jobs, archive handles or live state.
+        let mut registry = Registry::default();
+        for scope in [Revocation::ClosedTab("B.zip"), Revocation::Idle, Revocation::All] {
+            let admitted = registry.generation;
+            registry.revoke(scope);
+            assert_ne!(registry.generation, admitted);
+        }
+    }
+
     fn fixture()->(tempfile::TempDir,PathBuf){
         let t=tempfile::tempdir().unwrap();let input=t.path().join("payload.bin");
         fs::write(&input,(0..16384).map(|i|(i%251)as u8).collect::<Vec<_>>()).unwrap();

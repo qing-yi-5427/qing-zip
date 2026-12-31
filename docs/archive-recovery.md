@@ -13,7 +13,7 @@
 | ZIP 同名或仅大小写不同 | 点「同名文件」核对原名和编号，选取所需文件，或点「编号并全部保留」 | 每个可区分的成员单独保存，已有的编号也会避开 |
 | 旧 ZIP 文件名乱码 | 点「切换文件名编码」，查看候选名称，选对后点「应用」 | 只影响当前标签，切回「自动检测」即可还原 |
 | 只取一个文件却报整包校验失败 | 任务上有「取回选中文件」时，可在新文件夹单独取回 | 检查每个选中项，任务明确标记整包未通过校验 |
-| 深度解压被中断 | 打开「任务 → 恢复文件」 | 同次运行可继续有效会话，重启后可直接取回已保留的文件 |
+| 深度解压被中断 | 从工具箱打开「恢复目录」 | 同次运行可继续有效会话，重启后可直接取回已保留的文件 |
 | 只读归档需要增删内容 | 选择「解压后重新打包」，核对解出的目录，选格式和保存位置 | 原包保留，新包需要单独确认创建 |
 
 ## ZIP 的处理范围
@@ -37,12 +37,12 @@
 以下示例在便携版目录的 PowerShell 中运行。按实际输出名称选择文件，示例目标均为新目录。
 
 ```powershell
-.\obz.exe list .\input.zip
-.\obz.exe extract .\input.zip .\all --overwrite rename
-.\obz.exe extract .\input.zip .\one --include "说明 (2).txt"
-.\obz.exe list .\legacy.zip --codepage 866
-.\obz.exe salvage-zip .\damaged.zip .\selected --include "说明.txt"
-.\obz.exe repair-rar .\album.part1.rev .\recovered
+.\qzip.exe list .\input.zip
+.\qzip.exe extract .\input.zip .\all --overwrite rename
+.\qzip.exe extract .\input.zip .\one --include "说明 (2).txt"
+.\qzip.exe list .\legacy.zip --codepage 866
+.\qzip.exe salvage-zip .\damaged.zip .\selected --include "说明.txt"
+.\qzip.exe repair-rar .\album.part1.rev .\recovered
 ```
 
 `salvage-zip` 返回实际校验的选区计数 `verified_selection` 和 `archive_verified: false`。`repair-rar` 成功时返回恢复方法 `RR` 或 `REV`、重建文件列表和经验证的新入口路径。密码可用 `--password-stdin` 从标准输入读取。

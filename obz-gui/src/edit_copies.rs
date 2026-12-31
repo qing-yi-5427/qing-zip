@@ -89,27 +89,11 @@ pub fn forget_many(paths: &[&str]) -> Result<(), String> {
     }
     Ok(())
 }
-#[tauri::command]
-pub async fn retained_edits() -> Result<Vec<RetainedView>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        retained_copy_records()?.into_iter().map(|record| {
-            // Windows file IDs and timestamps cannot round-trip as JS numbers.
-            let selection = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-            let label = match &record.nested {
-                Some(copy) => std::iter::once(copy.outer.as_str()).chain(copy.members.iter().map(String::as_str)).collect::<Vec<_>>().join(" › "),
-                None => format!("{} — {}", record.member, record.path),
-            };
-            Ok(RetainedView { path: record.path, label, nested: record.nested.is_some(), selection })
-        }).collect()
-    }).await.map_err(|e| e.to_string())?
-}
-#[derive(Serialize)]
-pub struct RetainedView {
-    path: String,
-    label: String,
-    nested: bool,
-    selection: String,
-}
+
+mod retained;
+pub use retained::{retained_edits, RetainedView};
+#[cfg(test)]
+pub(crate) use retained::retained_copy_records;
 
 fn external_path(path: &Path, root: &Path) -> bool {
     path.is_file() && no_links(path).is_ok()
@@ -123,33 +107,34 @@ fn indexed() -> Result<(PathBuf, Vec<CopyRecord>), String> {
     Ok((root, records))
 }
 
-pub(crate) fn retained_copy_records() -> Result<Vec<CopyRecord>, String> {
-    let active = crate::nested::active_copy_paths();
-    let (root, records) = indexed()?;
-    Ok(records.into_iter().filter(|record| {
-        let path = Path::new(&record.path);
-        match &record.nested {
-            Some(copy) => !active.contains(&record.path)
-                && copy.proof.pin_changed(path, &record.member, false).is_ok_and(|file| file.is_some()),
-            None => external_path(path, &root),
-        }
-    }).collect())
-}
-
-#[tauri::command]
-pub async fn save_retained_edit(selection: String, dest: String) -> Result<RetainedSave, String> {
-    tauri::async_runtime::spawn_blocking(move || save_copy(&selection, &dest))
-        .await.map_err(|e| e.to_string())?
+pub fn save_retained_edit(selection: String, dest: String) -> Result<RetainedSave, String> {
+    save_copy(&selection, &dest)
 }
 
 #[derive(Serialize)]
 pub struct RetainedSave {
-    path: String,
-    cleanup_warning: bool,
+    pub path: String,
+    pub cleanup_warning: bool,
+}
+
+/// The form displays a specific filename. Never reinterpret an occupied
+/// name as a folder and publish an unreviewed child there.
+pub fn save_retained_file(selection: String, dest: String) -> Result<RetainedSave, String> {
+    save_copy_to(&selection, &dest, crate::desktop::copy_inner_file)
 }
 
 pub(crate) fn save_copy(selection: &str, dest: &str) -> Result<RetainedSave, String> {
-    let record: CopyRecord = serde_json::from_str(selection).map_err(|_| "编辑副本选择无效")?;
+    save_copy_to(selection, dest, crate::desktop::copy_inner)
+}
+
+fn save_copy_to(
+    selection: &str,
+    dest: &str,
+    publish: impl FnOnce(&str, &str) -> Result<String, String>,
+) -> Result<RetainedSave, String> {
+    let item: serde_json::Value = serde_json::from_str(selection).map_err(|_| "编辑副本选择无效")?;
+    let expected = item["selected_revision"].as_str().map(str::to_owned);
+    let record: CopyRecord = serde_json::from_value(item).map_err(|_| "编辑副本选择无效")?;
     let (root, records) = indexed()?;
     if !records.contains(&record) {
         return Err("编辑副本登记已变化，请重新打开恢复列表".into());
@@ -161,10 +146,15 @@ pub(crate) fn save_copy(selection: &str, dest: &str) -> Result<RetainedSave, Str
         }
         let _source = copy.proof.pin_changed(path, &record.member, true)?
             .ok_or("临时工作副本已清理或发生变化，未复制任何文件")?;
-        let path = crate::desktop::copy_inner(&record.path, dest)?;
+        let path = publish(&record.path, dest)?;
         Ok(RetainedSave { path, cleanup_warning: forget(&record.path).is_err() })
     } else if external_path(path, &root) {
-        let path = crate::desktop::copy_inner(&record.path, dest)?;
+        let expected = expected.ok_or("未能核对编辑副本。请关闭正在写入的编辑器，重新打开恢复列表。")?;
+        let pin = obz_core::engine::pin_archive_for_listing(path)?;
+        if obz_core::engine::listing_revision(&pin, &Default::default())? != expected {
+            return Err("编辑副本已变化，未另存。请重新打开恢复列表并核对内容。".into());
+        }
+        let path = publish(&record.path, dest)?;
         Ok(RetainedSave { path, cleanup_warning: false })
     } else {
         Err("编辑副本不再可用".into())
@@ -192,10 +182,21 @@ mod tests {
         remember(record.clone()).unwrap();
         assert!(retained_copy_records().unwrap().contains(&record));
         let dest = fixture.path().join("exported.txt");
-        assert!(!save_copy(&original_record.to_string(), dest.to_str().unwrap()).unwrap().cleanup_warning);
+        let choose = || retained_edits().unwrap().into_iter().find(|v| v.path==record.path).unwrap();
+        let row = choose();
+        assert!(row.label.contains("outer.zip") && row.label.contains("old-working.txt"));
+        assert!(save_copy(&original_record.to_string(), dest.to_str().unwrap()).is_err());
+        assert!(!save_copy(&row.selection, dest.to_str().unwrap()).unwrap().cleanup_warning);
         assert_eq!(fs::read(dest).unwrap(), bytes);
-        assert_eq!(fs::read(copy).unwrap(), bytes);
+        assert_eq!(fs::read(&copy).unwrap(), bytes);
         assert!(retained_copy_records().unwrap().contains(&record));
+        let stale = choose();
+        let second = fixture.path().join("stale.txt");
+        fs::write(&copy, b"replacement").unwrap();
+        assert!(save_retained_edit(stale.selection, second.display().to_string()).is_err());
+        assert!(!second.exists());
+        assert!(save_retained_edit(choose().selection, second.display().to_string()).is_ok());
+        assert_eq!(fs::read(&second).unwrap(),b"replacement");
         forget(&record.path).unwrap();
     }
 }

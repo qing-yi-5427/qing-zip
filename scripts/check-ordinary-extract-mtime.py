@@ -125,9 +125,9 @@ def extract(root, env, executable, archive, selected, reference=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cli", type=Path, required=True, help="Path to installed obz.exe")
+    parser.add_argument("--cli", type=Path, required=True, help="Path to installed qzip.exe")
     parser.add_argument("--sevenzip", type=Path, required=True, help="Path to 7z.exe for the ZIP control")
-    parser.add_argument("--source", required=True, help="Source revision of installed obz.exe")
+    parser.add_argument("--source", required=True, help="Source revision of installed qzip.exe")
     parser.add_argument("--out", type=Path, required=True, help="Path to a new JSON receipt")
     args = parser.parse_args()
     cli = args.cli.resolve(strict=True)

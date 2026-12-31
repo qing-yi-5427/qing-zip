@@ -59,7 +59,7 @@ mod tests {
     #[link(name="kernel32")]
     extern "system" {fn CreatePipe(read:*mut Handle,write:*mut Handle,security:*mut c_void,size:u32)->i32;}
     fn pipe()->(File,File){let(mut read,mut write)=(std::ptr::null_mut(),std::ptr::null_mut());assert_ne!(unsafe{CreatePipe(&mut read,&mut write,std::ptr::null_mut(),4096)},0);unsafe{(File::from_raw_handle(read),File::from_raw_handle(write))}}
-    fn session()->Session{let exe=std::env::current_exe().unwrap().with_file_name("obz-worker.exe");let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("obz-worker.exe")};Session::start_mode(&exe,3).unwrap()}
+    fn session()->Session{let exe=std::env::current_exe().unwrap().with_file_name("qzip-worker.exe");let exe=if exe.is_file(){exe}else{exe.parent().unwrap().parent().unwrap().join("qzip-worker.exe")};Session::start_mode(&exe,3).unwrap()}
     #[test]
     fn persistent_ack_writer_serves_16384_chunks_on_one_thread() {
         let mut session=session();let(mut read,write)=pipe();let _original=session.input.replace(write);let mut writer=AckWriter::new(&session).unwrap();

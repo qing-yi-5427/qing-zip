@@ -195,6 +195,15 @@ pub fn copy(
     folder: &str,
     opts: &EngineOptions,
 ) -> Result<(), String> {
+    copy_with_report(source, target, folder, opts).map(|_| ())
+}
+
+pub(crate) fn copy_with_report(
+    source: &Source,
+    target: &str,
+    folder: &str,
+    opts: &EngineOptions,
+) -> Result<WorkspaceUpdate, String> {
     if opts.update_mode != UpdateMode::Add {
         return Err("压缩包复制仅支持保留其他成员的添加模式".into());
     }

@@ -106,6 +106,45 @@ fn id(handle: &File) -> Result<FileId, String> {
 }
 
 fn id_checked(handle: &File, control: Option<&super::JobControl>) -> Result<FileId, String> {
+    file_identity(handle, control, true)
+}
+
+/// A metadata-only handle keeps the original identity live across publication
+/// without retaining write or delete access. Require an object ID here. The
+/// edit path's content fallback cannot distinguish an equal replacement.
+pub(super) struct PublishedObject {
+    _reference: File,
+    identity: PublishedIdentity,
+}
+
+/// Retain only the ID for a later copy. Unlike the publication reference
+/// this does not prevent ID reuse, so the caller also checks every byte.
+pub(super) struct PublishedIdentity(FileId);
+
+impl PublishedIdentity {
+    pub(super) fn matches(&self, file: &File) -> Result<bool, String> {
+        Ok(self.0 == file_identity(file, None, false)?)
+    }
+}
+
+impl PublishedObject {
+    pub(super) fn capture(file: &File) -> Result<Self, String> {
+        Ok(Self {
+            _reference: reopen(file, 0, 7)?,
+            identity: PublishedIdentity(file_identity(file, None, false)?),
+        })
+    }
+
+    pub(super) fn matches(&self, file: &File) -> Result<bool, String> {
+        self.identity.matches(file)
+    }
+
+    pub(super) fn into_identity(self) -> PublishedIdentity {
+        self.identity
+    }
+}
+
+fn file_identity(handle: &File, control: Option<&super::JobControl>, allow_digest: bool) -> Result<FileId, String> {
     if let Some(control) = control {
         control.check()?;
     }
@@ -124,6 +163,9 @@ fn id_checked(handle: &File, control: Option<&super::JobControl>) -> Result<File
     };
     let fs = String::from_utf16_lossy(&fs[..fs.iter().position(|x| *x == 0).unwrap_or(fs.len())]);
     if volume_ok == 0 || !(fs.eq_ignore_ascii_case("NTFS") || fs.eq_ignore_ascii_case("ReFS")) {
+        if !allow_digest {
+            return Err("The filesystem did not provide a stable archive identity".into());
+        }
         if handle.metadata().map_err(|e| e.to_string())?.is_dir() {
             return actual_name(handle).map(FileId::DirectoryName);
         }

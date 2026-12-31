@@ -1,18 +1,26 @@
-// One application image for the x64 distribution. Both launchers keep their
-// own subsystem, argv, inherited handles and lifetime, including CLI workers.
-#![cfg(feature = "shared-app")]
+//! Native Windows shell, archive services and task ownership for qing-zip.
+//! Call blocking services on a worker. See ../MIGRATION.md for the contract.
 
-include!("app.rs");
+mod app;
+mod dialogs;
+pub use app::*;
+pub use dialogs::*;
 
-#[export_name = concat!("qing_zip_dispatch_v1_", env!("CARGO_PKG_VERSION"))]
-pub extern "system" fn qing_zip_dispatch_v1(mode: u32) -> u32 {
-    use std::io::Write;
-    let code = std::panic::catch_unwind(|| match mode {
-        0 => obz_core::cli::run_cli(),
-        1 => { main(); 0 }
-        _ => 1,
-    }).unwrap_or(101);
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().flush();
-    code.into()
-}
+pub mod appearance;
+pub mod associations;
+pub mod batch_resume;
+pub mod deep_extract;
+pub mod desktop;
+pub mod drag;
+pub mod edit_copies;
+pub mod editor_process;
+pub mod home_intake;
+pub mod instance;
+pub mod jobs;
+pub mod nested;
+pub mod password_book;
+pub mod preview;
+mod shell_compress;
+pub mod startup_listing;
+pub mod updates;
+pub mod verification;

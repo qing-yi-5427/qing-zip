@@ -163,7 +163,7 @@ fn selected_outputs_only_are_expanded_and_budgeted() {
     assert!(report.accounted_bytes < 4096);
 }
 #[test]
-fn visible_header_encryption_reuses_session_password_and_resume_keeps_done_work() {
+fn visible_header_encryption_scopes_known_password_and_resume_keeps_done_work() {
     let t = tempfile::tempdir().unwrap();
     let input = t.path().join("secret.txt");
     fs::write(&input, b"secret").unwrap();
@@ -221,10 +221,13 @@ fn visible_header_encryption_reuses_session_password_and_resume_keeps_done_work(
             ..Default::default()
         },
     );
+    let pending = reused.drive(&JobControl::new()).unwrap();
+    assert_eq!(pending.pending.len(), 1);
+    reused.resume(pending.pending[0].node, false, Some("fixture-pass".into()), None).unwrap();
     assert!(reused.drive(&JobControl::new()).unwrap().finished);
 }
 #[test]
-fn saved_passwords_unlock_different_layers_without_publishing_or_remembering_intermediates() {
+fn manual_credentials_unlock_different_layers_without_publishing_or_remembering_intermediates() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let input = root.join("最终文件.txt");
@@ -248,17 +251,23 @@ fn saved_passwords_unlock_different_layers_without_publishing_or_remembering_int
         extraction_password_use: Some(Default::default()),
         ..Default::default()
     });
-    let done = session.drive_with_password_book(&JobControl::new(), || {
-        vec!["wrong fixture".into(), "outer fixture".into(), " inner fixture ".into()]
-    }).unwrap();
+    let first = session.drive(&JobControl::new()).unwrap();
+    assert_eq!(first.pending.len(), 1);
+    session.resume_with_password_choice(first.pending[0].node, false, Some("outer fixture".into()), None, false).unwrap();
+    let second = session.drive(&JobControl::new()).unwrap();
+    assert_eq!(second.pending.len(), 1);
+    assert_ne!(first.pending[0].node, second.pending[0].node);
+    assert!(!root.join("output/资料").exists());
+    session.resume_with_password_choice(second.pending[0].node, false, Some(" inner fixture ".into()), None, false).unwrap();
+    let done = session.drive(&JobControl::new()).unwrap();
     assert!(done.finished && !done.partial, "{}", serde_json::to_string(&done).unwrap());
     assert_eq!(done.archives, 2);
     assert_eq!(session.used_passwords().count(), 0);
     assert!(!serde_json::to_string(&done).unwrap().contains("fixture"));
     let mut checked = false;
-    session.for_each_recyclable_root(|path, passwords| {
+    session.for_each_recyclable_root(|path, password| {
         assert_eq!(path, outer);
-        assert_eq!(passwords, ["outer fixture"]);
+        assert_eq!(password, Some("outer fixture"));
         checked = true;
         Ok(())
     }).unwrap();
@@ -270,25 +279,25 @@ fn saved_passwords_unlock_different_layers_without_publishing_or_remembering_int
 }
 
 #[test]
-fn password_book_is_lazy_and_a_miss_preserves_a_resumable_original() {
+fn no_implicit_book_access_and_missing_credentials_preserve_a_resumable_original() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let plain = root.join("plain.zip");
     fs::write(&plain, zip(&[("readme.txt", b"plain")])).unwrap();
     let mut session = start(root, &[&plain], Default::default());
-    assert!(session.drive_with_password_book(&JobControl::new(), || panic!("unnecessary book access")).unwrap().finished);
+    assert!(session.drive(&JobControl::new()).unwrap().finished);
     let outer = root.join("locked.zip");
     engine::create(outer.to_str().unwrap(), &[plain.display().to_string()], "zip",
         &EngineOptions { password: Some("manual".into()), encryption: Some("AES256".into()), ..Default::default() }).unwrap();
     let original = fs::read(&outer).unwrap();
     let mut session = start(root, &[&outer], Default::default());
-    let pending = session.drive_with_password_book(&JobControl::new(), || vec!["unmatched".into()]).unwrap();
+    let pending = session.drive(&JobControl::new()).unwrap();
     assert!(!pending.finished && pending.pending.len() == 1);
     assert!(session.for_each_recyclable_root(|_, _| panic!("unverified root")).is_err());
     assert!(!root.join("output/locked").exists());
     assert_eq!(fs::read(&outer).unwrap(), original);
     session.resume(pending.pending[0].node, false, Some("manual".into()), None).unwrap();
-    let result = session.drive_with_password_book(&JobControl::new(), || panic!("manual password was sufficient")).unwrap();
+    let result = session.drive(&JobControl::new()).unwrap();
     assert!(result.finished && !result.partial, "{}", result.summary);
     assert_eq!(fs::read(root.join("output/locked/readme.txt")).unwrap(), b"plain");
 }
@@ -462,7 +471,7 @@ fn complete_split_sevenz_selection_resolves_to_one_archive() {
     );
 }
 #[test]
-fn resumed_password_is_reused_for_two_paused_sibling_archives() {
+fn one_manual_resume_does_not_touch_a_paused_sibling_archive() {
     let t = tempfile::tempdir().unwrap();
     let input = t.path().join("secret.txt");
     fs::write(&input, b"secret").unwrap();
@@ -495,6 +504,11 @@ fn resumed_password_is_reused_for_two_paused_sibling_archives() {
         None,
     )
     .unwrap();
+    let remaining = s.drive(&JobControl::new()).unwrap();
+    assert_eq!(remaining.pending.len(), 1);
+    assert_eq!(remaining.pending[0].node, paused.pending[1].node);
+    assert_eq!(remaining.accounted_bytes, paused.accounted_bytes + 6);
+    s.resume(remaining.pending[0].node, false, Some("fixture-pass".into()), None).unwrap();
     let done = s.drive(&JobControl::new()).unwrap();
     assert!(done.finished, "{}", serde_json::to_string(&done).unwrap());
     assert_eq!(done.accounted_bytes, paused.accounted_bytes + 12);
@@ -594,6 +608,9 @@ fn confirmed_encrypted_numbered_7z_is_cleaned_only_inside_the_recovery_tree() {
             password: Some("fixture-pass".into()),
             ..Default::default()
         });
+        let paused = session.drive(&JobControl::new()).unwrap();
+        assert_eq!(paused.pending.len(), 1);
+        session.resume(paused.pending[0].node, false, Some("fixture-pass".into()), None).unwrap();
         let report = session.drive(&JobControl::new()).unwrap();
         assert!(report.finished && !report.partial, "{}", report.summary);
         if with_extra {

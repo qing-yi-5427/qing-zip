@@ -26,7 +26,7 @@ fn archive(path: &Path) {
 }
 
 fn extract(source: &Path, destination: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_obz"))
+    Command::new(env!("CARGO_BIN_EXE_qzip"))
         .env("OPEN_ARCHIVE_PROFILE", "1")
         .arg("extract")
         .arg(source)
@@ -69,7 +69,7 @@ fn stage_cancellation_helpers(root: &Path) {
         for index in 0..portable.len() {
             let mut file = portable.by_index(index).unwrap();
             let name = file.name().expect("Invalid portable member name");
-            let required = matches!(name.as_ref(), "obz.exe" | "obz-worker.exe" | "qing_zip_app.dll")
+            let required = matches!(name.as_ref(), "qzip.exe" | "qzip-worker.exe" | "qing_zip_app.dll")
                 || name.starts_with("runtime/nanazip/");
             if file.is_dir() || !required {
                 continue;
@@ -79,11 +79,11 @@ fn stage_cancellation_helpers(root: &Path) {
             std::io::copy(&mut file, &mut fs::File::create_new(output).unwrap()).unwrap();
         }
     } else {
-        fs::copy(env!("CARGO_BIN_EXE_obz"), root.join("obz.exe")).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_obz-worker"), root.join("obz-worker.exe")).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_qzip"), root.join("qzip.exe")).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_qzip-worker"), root.join("qzip-worker.exe")).unwrap();
         #[cfg(feature = "shared-app")]
         fs::copy(
-            Path::new(env!("CARGO_BIN_EXE_obz")).with_file_name("qing_zip_app.dll"),
+            Path::new(env!("CARGO_BIN_EXE_qzip")).with_file_name("qing_zip_app.dll"),
             root.join("qing_zip_app.dll"),
         ).unwrap();
         let runtime = root.join("runtime/nanazip");
@@ -120,7 +120,7 @@ fn cancel_selected_zip_verification_rolls_back_the_selected_output() {
         // Cancellation follows the 25,001st member. The same worker without
         // the buffer issues tens of thousands of small reads by that point.
         assert!((1..3_000).contains(&reads), "ZIP read-ahead not witnessed: {reads} reads");
-        let worker = fs::read(package.path().join("obz-worker.exe")).unwrap();
+        let worker = fs::read(package.path().join("qzip-worker.exe")).unwrap();
         let hash: String = Sha256::digest(worker).iter().map(|byte| format!("{byte:02x}")).collect();
         println!("QING_SELECTED_ZIP_CANCEL_PASS worker={hash} reads={reads}");
         return;

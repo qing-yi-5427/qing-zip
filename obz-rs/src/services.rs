@@ -41,6 +41,8 @@ pub struct VaultLabel {
     pub label: String,
 }
 
+mod vault_profile;
+
 pub struct Vault {
     path: PathBuf,
 }
@@ -52,10 +54,9 @@ impl Vault {
     }
 
     pub fn default_path() -> Result<PathBuf, String> {
-        Ok(
-            PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA unavailable")?)
-                .join("OpenBandiZip/passwords.dpapi"),
-        )
+        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA unavailable")?);
+        vault_profile::check(&root)?;
+        Ok(root.join("OpenBandiZip/passwords.dpapi"))
     }
     fn write_lock(&self) -> Result<fs::File, String> {
         let parent = self
@@ -147,18 +148,6 @@ impl Vault {
         let mut entries = self.list_entries(None)?;
         entries.reverse();
         Ok(entries)
-    }
-
-    /// One local decryption per operation. Keep the picker order, including
-    /// legacy and automatically saved records. Never serialize this snapshot.
-    pub fn saved_archive_passwords(&self) -> Result<Vec<(String, String)>, String> {
-        let data = self.load()?;
-        let mut seen = std::collections::HashSet::new();
-        Ok(data.entries.iter().rev()
-            .filter(|entry| crate::engine_password::validate(&entry.password).is_ok()
-                && seen.insert(entry.password.as_str()))
-            .map(|entry| (entry.id.clone(), entry.password.clone()))
-            .collect())
     }
 
     fn list_entries(&self, automatic: Option<bool>) -> Result<Vec<VaultLabel>, String> {
@@ -471,6 +460,11 @@ fn protect(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
     Err("password vault requires Windows DPAPI".into())
 }
 
+mod repair_control;
+// Retain the existing public spelling for callers built against ZIP repair.
+pub use crate::engine::REPAIR_PUBLISHING as ZIP_REPAIR_PUBLISHING;
+use repair_control::Work as RepairWork;
+
 #[derive(Serialize, Deserialize)]
 pub struct RepairReport {
     pub recovered: Vec<String>,
@@ -506,17 +500,9 @@ fn repair_crc(state: u32, bytes: &[u8]) -> u32 {
         TABLE[((c ^ *b as u32) & 255) as usize] ^ (c >> 8)
     })
 }
-fn repair_charge(work: &mut u64, count: u64) -> Result<(), String> {
-    if count > *work {
-        *work = 0;
-        return Err("repair verification work limit exceeded".into());
-    }
-    *work -= count;
-    Ok(())
-}
 /// Return exact compressed bytes consumed, uncompressed length, and CRC without
 /// allocating the uncompressed file. StreamEnd is required, never merely EOF.
-fn repair_inflate(data: &[u8], limit: u64, work: &mut u64) -> Result<(usize, u64, u32), String> {
+fn repair_inflate(data: &[u8], limit: u64, work: &mut RepairWork<'_>) -> Result<(usize, u64, u32), String> {
     use miniz_oxide::{
         inflate::stream::{inflate, InflateState},
         DataFormat, MZFlush, MZStatus,
@@ -527,6 +513,7 @@ fn repair_inflate(data: &[u8], limit: u64, work: &mut u64) -> Result<(usize, u64
     let mut crc = u32::MAX;
     let mut chunk = [0u8; 65536];
     loop {
+        work.control.check()?;
         let available = usize::try_from(limit.saturating_sub(output).saturating_add(1))
             .unwrap_or(usize::MAX)
             .min(chunk.len());
@@ -536,7 +523,7 @@ fn repair_inflate(data: &[u8], limit: u64, work: &mut u64) -> Result<(usize, u64
             &mut chunk[..available],
             MZFlush::None,
         );
-        repair_charge(work, (result.bytes_consumed + result.bytes_written) as u64)?;
+        work.charge((result.bytes_consumed + result.bytes_written) as u64)?;
         input += result.bytes_consumed;
         output = output
             .checked_add(result.bytes_written as u64)
@@ -601,11 +588,12 @@ fn repair_stored_descriptor(
     packed_prefix: u64,
     zip64: bool,
     limit: u64,
-    work: &mut u64,
+    work: &mut RepairWork<'_>,
 ) -> Result<(usize, u64, u32, usize), String> {
     let mut crc = u32::MAX;
     for length in 0..=data.len().min(usize::try_from(limit).unwrap_or(usize::MAX)) {
-        repair_charge(work, 1)?;
+        repair_control::check_scan(work.control, length)?;
+        work.charge(1)?;
         if let Some(n) = repair_descriptor(
             &original[length..],
             zip64,
@@ -751,9 +739,10 @@ fn repair_verify_aes(
     size: u64,
     crc: u32,
     version: u16,
-    work: &mut u64,
+    work: &mut RepairWork<'_>,
 ) -> Result<(), String> {
-    repair_charge(work, candidate.len() as u64)?;
+    work.control.check()?;
+    work.charge(candidate.len() as u64)?;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(candidate))
         .map_err(|e| format!("AES candidate rejected: {e}"))?;
     let mut member = archive
@@ -763,6 +752,7 @@ fn repair_verify_aes(
     let mut actual = 0u64;
     let mut actual_crc = u32::MAX;
     loop {
+        work.control.check()?;
         let available = usize::try_from(size.saturating_sub(actual).saturating_add(1))
             .unwrap_or(usize::MAX)
             .min(buffer.0.len());
@@ -772,7 +762,7 @@ fn repair_verify_aes(
         if n == 0 {
             break;
         }
-        repair_charge(work, n as u64)?;
+        work.charge(n as u64)?;
         actual = actual
             .checked_add(n as u64)
             .filter(|n| *n <= size)
@@ -799,7 +789,7 @@ fn repair_aes(
     crc: u32,
     limit: u64,
     password: &str,
-    work: &mut u64,
+    work: &mut RepairWork<'_>,
 ) -> Result<(usize, u64, u32, usize), String> {
     let mut extras = crate::util::Reader::new(extra);
     let mut version = None;
@@ -825,8 +815,9 @@ fn repair_aes(
     }
     let version = version.ok_or("missing AES metadata")?;
     if descriptor {
-        repair_charge(work, payload.len() as u64)?;
+        work.charge(payload.len() as u64)?;
     }
+    let control = work.control;
     let mut verify =
         |length: usize, size: u64, crc: u32, descriptor_len: usize| -> Result<(), String> {
             if size > limit {
@@ -838,6 +829,7 @@ fn repair_aes(
             let data = payload
                 .get(..length + descriptor_len)
                 .ok_or("truncated AES payload")?;
+            control.check()?;
             let candidate = repair_single_zip(local_prefix, data, h, name, extra, length as u64, size, crc)?;
             repair_verify_aes(candidate, password, size, crc, version, work)
         };
@@ -851,6 +843,7 @@ fn repair_aes(
     // descriptors whose packed length matches their exact position, then require
     // full password+MAC+size verification before accepting a candidate.
     for length in 20..payload.len() {
+        repair_control::check_scan(control, length)?;
         for prefix in [4, 0] {
             if prefix == 4 && !payload[length..].starts_with(b"PK\x07\x08") {
                 continue;
@@ -881,7 +874,9 @@ fn repair_aes(
             if trials > 64 {
                 return Err("AES descriptor candidate limit exceeded".into());
             }
-            if verify(length, s, candidate_crc, prefix + width).is_ok() {
+            let valid = verify(length, s, candidate_crc, prefix + width).is_ok();
+            control.check()?;
+            if valid {
                 return Ok((length, s, candidate_crc, prefix + width));
             }
         }
@@ -900,12 +895,13 @@ fn repair_zipcrypto(
     data: &[u8],
     password: &str,
     check_byte: u8,
-    work: &mut u64,
+    work: &mut RepairWork<'_>,
 ) -> Result<RepairSecret, String> {
     if data.len() < 12 {
         return Err("truncated ZipCrypto header".into());
     }
-    repair_charge(work, data.len() as u64)?;
+    work.control.check()?;
+    work.charge(data.len() as u64)?;
     let mut keys = [0x12345678u32, 0x23456789, 0x34567890];
     fn update(keys: &mut [u32; 3], byte: u8) {
         keys[0] = repair_crc(keys[0], &[byte]);
@@ -920,6 +916,10 @@ fn repair_zipcrypto(
     }
     let mut output = RepairSecret(Vec::with_capacity(data.len()));
     for (i, &encrypted) in data.iter().enumerate() {
+        if let Err(error) = repair_control::check_scan(work.control, i) {
+            keys.fill(0);
+            return Err(error);
+        }
         let t = (keys[2] | 2) & 0xffff;
         let byte = encrypted ^ ((t.wrapping_mul(t ^ 1) >> 8) as u8);
         update(&mut keys, byte);
@@ -957,7 +957,33 @@ pub fn repair_zip_with_options(
     password: Option<&str>,
     codepage: Option<u32>,
 ) -> Result<RepairReport, String> {
+    repair_zip_controlled(input, output, max_bytes, password, codepage, &crate::engine::JobControl::new())
+}
+
+pub(crate) fn repair_zip_controlled(
+    input: &str,
+    output: &str,
+    max_bytes: u64,
+    password: Option<&str>,
+    codepage: Option<u32>,
+    control: &crate::engine::JobControl,
+) -> Result<RepairReport, String> {
     let _policy = crate::machine_policy::native("independent archive service")?;
+    let (temp, report) = stage_repair(input, output, max_bytes, password, codepage, control)?;
+    repair_control::publish(control, temp, output)?;
+    Ok(report)
+}
+
+fn stage_repair(
+    input: &str,
+    output: &str,
+    max_bytes: u64,
+    password: Option<&str>,
+    codepage: Option<u32>,
+    control: &crate::engine::JobControl,
+) -> Result<(tempfile::NamedTempFile, RepairReport), String> {
+    control.check()?;
+    control.set("recovering", None, "正在读取 ZIP，原包保持不变。");
     if max_bytes == 0 {
         return Err("repair byte limit must be positive".into());
     }
@@ -975,10 +1001,7 @@ pub fn repair_zip_with_options(
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(usize::try_from(source_size).map_err(|_| "repair input too large")?)
         .map_err(|e| e.to_string())?;
-    source
-        .take(max_bytes.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+    repair_control::read(control, source.take(max_bytes.saturating_add(1)), &mut bytes)?;
     if bytes.len() as u64 > max_bytes {
         return Err("repair input exceeds byte limit".into());
     }
@@ -997,13 +1020,17 @@ pub fn repair_zip_with_options(
     let mut names = std::collections::HashSet::new();
     let mut files = std::collections::HashSet::new();
     let mut parents = std::collections::HashSet::new();
-    let mut work = max_bytes.saturating_mul(4);
+    control.check()?;
+    control.set("recovering", None, "正在逐项校验 ZIP 记录，原包保持不变。");
+    let mut work = RepairWork { control, remaining: max_bytes.saturating_mul(4) };
     let mut candidates = 0;
     while pos + 4 <= bytes.len() {
+        repair_control::check_scan(control, pos)?;
         if &bytes[pos..pos + 4] != b"PK\x03\x04" {
             pos += 1;
             continue;
         }
+        control.check()?;
         candidates += 1;
         if candidates > 100000 {
             return Err("repair local record candidate limit exceeded".into());
@@ -1168,8 +1195,8 @@ pub fn repair_zip_with_options(
                 let (consumed, actual, crc) = if method == 8 {
                     repair_inflate(comp, size, &mut work)?
                 } else {
-                    repair_charge(&mut work, packed)?;
-                    (length, length as u64, crate::util::crc32(comp))
+                    work.charge(packed)?;
+                    (length, length as u64, work.stored_crc(comp)?)
                 };
                 if consumed != length || actual != size || crc != expected_crc {
                     return Err("size or CRC mismatch".into());
@@ -1239,28 +1266,24 @@ pub fn repair_zip_with_options(
             };
             Ok((end, header, name, retained_extra, payload))
         })();
-        match attempt {
-            Ok((end, header, name, extra, payload)) => {
+        match repair_control::checked_record(control, record, attempt, &mut skipped)? {
+            Some((end, header, name, extra, payload)) => {
                 // A write failure aborts the entire unpublished output. It cannot be
                 // skipped like an invalid input record because its destination may be partial.
                 for part in [header.as_slice(), name.as_bytes(), &extra, payload] {
-                    writer.write_all(part).map_err(|e| e.to_string())?;
+                    repair_control::write(control, &mut writer, part)?;
                     local_size += part.len();
                 }
                 recovered.push(name);
                 pos = end;
             }
-            Err(why) => {
-                if skipped.len() < 1000 {
-                    skipped.push(format!("offset {record}: {why}"));
-                }
-                pos += 4;
-            }
+            None => pos += 4,
         }
-        if work == 0 {
+        if work.remaining == 0 {
             return Err("repair verification work limit exceeded".into());
         }
     }
+    control.check()?;
     if recovered.is_empty() {
         return Err(format!(
             "no CRC-valid recoverable local records ({} candidates rejected)",
@@ -1277,19 +1300,15 @@ pub fn repair_zip_with_options(
     central.extend_from_slice(&cd_size.to_le_bytes());
     central.extend_from_slice(&cd_offset.to_le_bytes());
     central.extend_from_slice(&[0; 2]);
-    writer.write_all(&central).map_err(|e| e.to_string())?;
+    repair_control::write(control, &mut writer, &central)?;
     writer.flush().map_err(|e| e.to_string())?;
     drop(writer);
-    temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    safe_ancestors(Path::new(output))?;
-    temp.persist_noclobber(output)
-        .map_err(|e| e.error.to_string())?;
-    Ok(RepairReport {
+    Ok((temp, RepairReport {
         recovered,
         skipped,
         output: output.into(),
         complete: false,
-    })
+    }))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1427,6 +1446,44 @@ pub fn create_iso_with_cancel(
     output: &str,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
+    create_iso_inner(inputs, output, cancel, None)
+}
+
+pub(crate) fn create_iso_with_control(
+    inputs: &[String],
+    output: &str,
+    ctl: &crate::engine::JobControl,
+) -> Result<String, String> {
+    #[cfg(windows)]
+    let capture = ctl.creation_capture.as_ref().map(|_| ctl);
+    #[cfg(not(windows))]
+    let capture = None;
+    create_iso_inner(inputs, output, &ctl.cancelled, capture)
+}
+
+/// The optional stream writer owns stdout exclusively. Its separate receipt
+/// attests to the exact number of IMAPI bytes and their digest. Even a single
+/// stray PowerShell line, a diagnostic suffix or a short write rejects the
+/// private image before publication.
+#[cfg(any(windows, test))]
+fn iso_receipt(receipt: &[u8], size: u64) -> Result<[u8; 32], String> {
+    if size == 0 || !size.is_multiple_of(2048)
+        || receipt.len() != 48 || &receipt[..8] != b"QZISO1OK"
+        || receipt[8..16] != size.to_le_bytes()
+    {
+        return Err("ISO image stream or completion receipt is incomplete".into());
+    }
+    let mut digest = [0; 32];
+    digest.copy_from_slice(&receipt[16..]);
+    Ok(digest)
+}
+
+fn create_iso_inner(
+    inputs: &[String],
+    output: &str,
+    cancel: &AtomicBool,
+    capture: Option<&crate::engine::JobControl>,
+) -> Result<String, String> {
     let _policy = crate::machine_policy::native("independent archive service")?;
     if !cfg!(windows) {
         return Err("ISO creation requires Windows IMAPI2FS".into());
@@ -1500,10 +1557,13 @@ pub fn create_iso_with_cancel(
     }
     let script = temp.path().join("create-image.ps1");
     fs::write(&script, include_str!("services_iso.ps1")).map_err(|e| e.to_string())?;
-    let image = tempfile::NamedTempFile::new_in(parent)
+    let (file, image) = tempfile::NamedTempFile::new_in(parent)
         .map_err(|e| e.to_string())?
-        .into_temp_path();
-    let stdout = tempfile::tempfile().map_err(|e| e.to_string())?;
+        .into_parts();
+    // In regular mode the helper needs exclusive access by path. In verified
+    // mode inherit a clone of this exact file and never reopen it by name.
+    let writer = capture.is_some().then_some(file);
+    let mut diagnostics = tempfile::tempfile().map_err(|e| e.to_string())?;
     let powershell = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot unavailable")?)
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let mut cmd = Command::new(powershell);
@@ -1517,13 +1577,19 @@ pub fn create_iso_with_cancel(
         ])
         .arg(&script)
         .arg("-Source")
-        .arg(fs::canonicalize(&staging).map_err(|e| e.to_string())?)
-        .arg("-Output")
-        .arg(fs::canonicalize(&image).map_err(|e| e.to_string())?)
-        .stdout(Stdio::from(stdout.try_clone().map_err(|e| e.to_string())?))
-        .stderr(Stdio::from(stdout.try_clone().map_err(|e| e.to_string())?));
+        .arg(fs::canonicalize(&staging).map_err(|e| e.to_string())?);
+    if let Some(file) = &writer {
+        cmd.arg("-StreamImage")
+            .stdout(Stdio::from(file.try_clone().map_err(|e| e.to_string())?));
+    } else {
+        cmd.arg("-Output")
+            .arg(fs::canonicalize(&image).map_err(|e| e.to_string())?)
+            .stdout(Stdio::from(diagnostics.try_clone().map_err(|e| e.to_string())?));
+    }
+    cmd.stderr(Stdio::from(diagnostics.try_clone().map_err(|e| e.to_string())?));
     let mut child = crate::engine::spawn_archive_process(&mut cmd)
         .map_err(|e| e.to_string())?;
+    drop(cmd);
     let started = Instant::now();
     let status = loop {
         if cancel.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(3600) {
@@ -1536,12 +1602,11 @@ pub fn create_iso_with_cancel(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+    use std::io::Seek;
     if !status.success() {
-        use std::io::{Seek, SeekFrom};
-        let mut stdout = stdout;
-        stdout.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        diagnostics.rewind().map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
-        stdout
+        diagnostics
             .take(8192)
             .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
@@ -1550,10 +1615,29 @@ pub fn create_iso_with_cancel(
             String::from_utf8_lossy(&bytes)
         ));
     }
+    #[cfg(windows)]
+    let evidence = if let (Some(file), Some(ctl)) = (&writer, capture) {
+        ctl.check()?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        let size = file.metadata().map_err(|e| e.to_string())?.len();
+        diagnostics.rewind().map_err(|e| e.to_string())?;
+        let mut receipt = Vec::with_capacity(49);
+        diagnostics.take(49).read_to_end(&mut receipt).map_err(|e| e.to_string())?;
+        Some((ctl, file, iso_receipt(&receipt, size)?))
+    } else {
+        None
+    };
     safe_ancestors(output)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err("operation cancelled".into());
+    }
     image
         .persist_noclobber(output)
         .map_err(|e| e.error.to_string())?;
+    #[cfg(windows)]
+    if let Some((ctl, file, digest)) = evidence {
+        crate::engine::created_output::record_digest(output, file, digest, ctl);
+    }
     Ok(output.to_string_lossy().into_owned())
 }
 
@@ -1577,94 +1661,56 @@ fn explorer_executable_path(raw: &str) -> Result<String, String> {
     Ok(path)
 }
 
-/// Generates the exact owned Explorer registration; useful to review or test
-/// without modifying the registry. No default-association keys are touched.
+mod open_menu;
+#[cfg(windows)]
+mod registration_lock;
+#[cfg(windows)]
+pub use registration_lock::{registration_lock, RegistrationLock};
+
+/// Review-only command representation for existing callers.
 pub fn shell_menu_plan(exe: &str) -> Result<Vec<Vec<String>>, String> {
-    let path = fs::canonicalize(exe).map_err(|e| e.to_string())?;
-    if !path.is_file() { return Err("请选择可执行程序文件".into()); }
-    let raw = path.to_str().ok_or("executable path is not Unicode")?;
-    let exe = explorer_executable_path(raw)?;
-    let key = r"HKCU\Software\Classes\*\shell\qing-zip";
-    Ok(vec![
-        vec![
-            "add".into(),
-            key.into(),
-            "/ve".into(),
-            "/t".into(),
-            "REG_SZ".into(),
-            "/d".into(),
-            "使用 qing-zip 打开".into(),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            key.into(),
-            "/v".into(),
-            "Icon".into(),
-            "/t".into(),
-            "REG_SZ".into(),
-            "/d".into(),
-            format!("\"{exe}\",0"),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            format!("{key}\\command"),
-            "/ve".into(),
-            "/t".into(),
-            "REG_SZ".into(),
-            "/d".into(),
-            format!("\"{exe}\" \"%1\""),
-            "/f".into(),
-        ],
-    ])
+    open_menu::plan(exe)
+}
+
+#[cfg(windows)]
+pub fn shell_menu_enabled(exe: &str) -> Result<bool, String> {
+    open_menu::status(exe)
 }
 
 pub fn shell_menu(enable: bool, exe: &str) -> Result<(), String> {
-    if !cfg!(windows) {
-        return Err("Explorer menu integration requires Windows".into());
+    #[cfg(windows)]
+    {open_menu::set(exe,enable)}
+    #[cfg(not(windows))]
+    {
+        let _=(enable,exe);
+        Err("Explorer menu integration requires Windows".into())
     }
-    let operations = if enable {
-        shell_menu_plan(exe)?
-    } else {
-        vec![vec![
-            "delete".into(),
-            r"HKCU\Software\Classes\*\shell\qing-zip".into(),
-            "/f".into(),
-        ]]
-    };
-    let reg = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot unavailable")?)
-        .join("System32/reg.exe");
-    // Retire the previous product-owned key without touching other shell handlers.
-    for legacy in [r"HKCU\Software\Classes\*\shell\OpenBandiZip", r"HKCU\Software\Classes\*\shell\OpenArchive"] {
-    let mut query = Command::new(&reg); hidden(&mut query);
-    if query.args(["query", legacy]).output().map_err(|e| e.to_string())?.status.success() {
-        let mut remove = Command::new(&reg); hidden(&mut remove);
-        if !remove.args(["delete", legacy, "/f"]).output().map_err(|e| e.to_string())?.status.success() {
-            return Err("无法移除旧版右键入口".into());
-        }
-    }
-    }
-    if !enable {
-        let mut query = Command::new(&reg); hidden(&mut query);
-        if !query.args(["query", r"HKCU\Software\Classes\*\shell\qing-zip"]).output().map_err(|e|e.to_string())?.status.success() {return Ok(());}
-    }
-    for args in operations {
-        let mut cmd = Command::new(&reg);
-        hidden(&mut cmd);
-        let result = cmd.args(args).output().map_err(|e| e.to_string())?;
-        if !result.status.success() {
-            return Err(
-                "Explorer menu registration failed; no default associations were changed".into(),
-            );
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn iso_stream_requires_one_exact_receipt_and_the_full_image() {
+        let bytes = 4_294_967_296_u64 + 2048;
+        let digest = [0xa7; 32];
+        let mut receipt = b"QZISO1OK".to_vec();
+        receipt.extend_from_slice(&bytes.to_le_bytes());
+        receipt.extend_from_slice(&digest);
+        assert_eq!(iso_receipt(&receipt, bytes).unwrap(), digest);
+        for length in [0, 8, 16, 47] {
+            assert!(iso_receipt(&receipt[..length], bytes).is_err());
+        }
+        for size in [0, 2048, bytes - 2048, bytes - 1, bytes + 1, bytes + 2048] {
+            assert!(iso_receipt(&receipt, size).is_err());
+        }
+        receipt.push(0);
+        assert!(iso_receipt(&receipt, bytes).is_err());
+        receipt.pop();
+        receipt[0] = b'!';
+        assert!(iso_receipt(&receipt, bytes).is_err());
+    }
+
     #[cfg(windows)]
     #[test]
     fn vault_roundtrip_never_persists_plaintext() {

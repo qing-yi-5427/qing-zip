@@ -299,10 +299,18 @@ pub fn create_lzh(
             writer.write_all(&[0]).map_err(|e| e.to_string())?;
         }
         temp.as_file().sync_all().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let pending = opts.creation_capture.as_ref().map(|_| {
+            engine::created_output::prepare(output, temp.as_file(), &engine::control(opts))
+        });
         check(opts)?;
         engine::no_links(output)?;
         temp.persist_noclobber(output)
             .map_err(|e| e.error.to_string())?;
+        #[cfg(windows)]
+        if let Some(pending) = pending {
+            pending.commit();
+        }
         Ok(vec![out.into()])
     })
 }

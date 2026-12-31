@@ -9,7 +9,7 @@ Unicode 17.0.0 Unihan and CLDR 48 | Unicode-3.0
   Notices: unicode/UNICODE-LICENSE.txt
   Derived common-character flags for ZIP filename detection. Rebuild using scripts/generate-unihan.py.
 
-Rust dependencies: locked Windows x64 and ARM64 GUI graphs, including CLI core and build dependencies.
+Rust dependencies: union of legacy Windows x64/ARM64 and native x64 graphs, including CLI and build dependencies.
 The inventory is conservative; it is not a binary link map.
 Crate source archives and upstream repositories are listed below.
 7-Zip 26.06 notices are in 7zip-26.06/License.txt. Corresponding source:
@@ -26,6 +26,30 @@ Vendored unarc-rs includes its original license and LICENSE-ACEFILE.md BSD notic
 
 Packages
 --------
+accesskit 0.21.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/accesskit/accesskit-0.21.1.crate
+  Crate SHA-256: cf203f9d3bd8f29f98833d1fbef628df18f759248a547e7e01cfbf63cda36a99
+  Repository: https://github.com/AccessKit/accesskit
+  Supplemental source (LICENSE-MIT): https://github.com/AccessKit/accesskit/blob/0b6901a8c8e6fb1cb5a2dc7c19dc7bee1cc5ad09/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/AccessKit/accesskit/blob/0b6901a8c8e6fb1cb5a2dc7c19dc7bee1cc5ad09/LICENSE-APACHE
+  Notices: rust/accesskit-0.21.1/Cargo.toml.orig, rust/accesskit-0.21.1/LICENSE-APACHE, rust/accesskit-0.21.1/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+accesskit_consumer 0.31.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/accesskit_consumer/accesskit_consumer-0.31.0.crate
+  Crate SHA-256: db81010a6895d8707f9072e6ce98070579b43b717193d2614014abd5cb17dd43
+  Repository: https://github.com/AccessKit/accesskit
+  Supplemental source (LICENSE-MIT): https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-APACHE
+  Notices: rust/accesskit_consumer-0.31.0/Cargo.toml.orig, rust/accesskit_consumer-0.31.0/LICENSE-APACHE, rust/accesskit_consumer-0.31.0/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+accesskit_windows 0.29.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/accesskit_windows/accesskit_windows-0.29.2.crate
+  Crate SHA-256: d2d63dd5041e49c363d83f5419a896ecb074d309c414036f616dc0b04faca971
+  Repository: https://github.com/AccessKit/accesskit
+  Supplemental source (LICENSE-MIT): https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/AccessKit/accesskit/blob/5801c4a49ff9b2c9ec3f77b3c31272d0da4c5cd3/LICENSE-APACHE
+  Notices: rust/accesskit_windows-0.29.2/Cargo.toml.orig, rust/accesskit_windows-0.29.2/LICENSE-APACHE, rust/accesskit_windows-0.29.2/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
 adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0
   https://static.crates.io/crates/adler2/adler2-2.0.1.crate
   Repository: https://github.com/oyvindln/adler2
@@ -51,6 +75,12 @@ aho-corasick 1.1.5 | Unlicense OR MIT
   Repository: https://github.com/BurntSushi/aho-corasick
   Notices: rust/aho-corasick-1.1.5/COPYING, rust/aho-corasick-1.1.5/LICENSE-MIT
   Status: preserved
+aligned-vec 0.6.4 | MIT
+  https://static.crates.io/crates/aligned-vec/aligned-vec-0.6.4.crate
+  Crate SHA-256: dc890384c8602f339876ded803c97ad529f3842aba97f6392b3dba0dd171769b
+  Repository: https://github.com/sarah-ek/aligned-vec/
+  Notices: rust/aligned-vec-0.6.4/LICENSE
+  Status: Preserved from the locked crate.
 alloc-no-stdlib 3.0.0 | BSD-3-Clause
   https://static.crates.io/crates/alloc-no-stdlib/alloc-no-stdlib-3.0.0.crate
   Repository: https://github.com/dropbox/rust-alloc-no-stdlib
@@ -66,11 +96,136 @@ anyhow 1.0.104 | MIT OR Apache-2.0
   Repository: https://github.com/dtolnay/anyhow
   Notices: rust/anyhow-1.0.104/LICENSE-APACHE, rust/anyhow-1.0.104/LICENSE-MIT
   Status: preserved
+ar_archive_writer 0.5.5 | Apache-2.0 WITH LLVM-exception
+  https://static.crates.io/crates/ar_archive_writer/ar_archive_writer-0.5.5.crate
+  Crate SHA-256: 523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec
+  Repository: https://github.com/rust-lang/ar_archive_writer
+  Notices: rust/ar_archive_writer-0.5.5/LICENSE.txt
+  Status: Preserved from the locked crate.
+arg_enum_proc_macro 0.3.4 | MIT
+  https://static.crates.io/crates/arg_enum_proc_macro/arg_enum_proc_macro-0.3.4.crate
+  Crate SHA-256: 0ae92a5119aa49cdbcf6b9f893fe4e1d98b04ccbf82ee0584ad948a44a734dea
+  Repository: https://github.com/lu-zero/arg_enum_proc_macro
+  Notices: rust/arg_enum_proc_macro-0.3.4/LICENSE
+  Status: Preserved from the locked crate.
+arrayref 0.3.9 | BSD-2-Clause
+  https://static.crates.io/crates/arrayref/arrayref-0.3.9.crate
+  Crate SHA-256: 76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb
+  Repository: https://github.com/droundy/arrayref
+  Notices: rust/arrayref-0.3.9/LICENSE
+  Status: Preserved from the locked crate.
+arrayvec 0.7.8 | MIT OR Apache-2.0
+  https://static.crates.io/crates/arrayvec/arrayvec-0.7.8.crate
+  Repository: https://github.com/bluss/arrayvec
+  Notices: rust/arrayvec-0.7.8/LICENSE-APACHE, rust/arrayvec-0.7.8/LICENSE-MIT
+  Status: preserved
+async-channel 1.9.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-channel/async-channel-1.9.0.crate
+  Crate SHA-256: 81953c529336010edd6d8e358f886d9581267795c61b19475b71314bffa46d35
+  Repository: https://github.com/smol-rs/async-channel
+  Notices: rust/async-channel-1.9.0/LICENSE-APACHE, rust/async-channel-1.9.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-channel 2.5.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-channel/async-channel-2.5.0.crate
+  Crate SHA-256: 924ed96dd52d1b75e9c1a3e6275715fd320f5f9439fb5a4a11fa51f4221158d2
+  Repository: https://github.com/smol-rs/async-channel
+  Notices: rust/async-channel-2.5.0/LICENSE-APACHE, rust/async-channel-2.5.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-compression 0.4.52 | MIT OR Apache-2.0
+  https://static.crates.io/crates/async-compression/async-compression-0.4.52.crate
+  Crate SHA-256: 6ad47a740fb906fffdd891e8b6d5fde2511600f7bfaebd68939fa08a14999459
+  Repository: https://github.com/Nullus157/async-compression
+  Notices: rust/async-compression-0.4.52/LICENSE-APACHE, rust/async-compression-0.4.52/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-executor 1.14.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-executor/async-executor-1.14.1.crate
+  Crate SHA-256: f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37
+  Repository: https://github.com/smol-rs/async-executor
+  Notices: rust/async-executor-1.14.1/LICENSE-APACHE, rust/async-executor-1.14.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-fs 2.2.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-fs/async-fs-2.2.0.crate
+  Crate SHA-256: 8034a681df4aed8b8edbd7fbe472401ecf009251c8b40556b304567052e294c5
+  Repository: https://github.com/smol-rs/async-fs
+  Notices: rust/async-fs-2.2.0/LICENSE-APACHE, rust/async-fs-2.2.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-global-executor 2.4.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-global-executor/async-global-executor-2.4.1.crate
+  Crate SHA-256: 05b1b633a2115cd122d73b955eadd9916c18c8f510ec9cd1686404c60ad1c29c
+  Repository: https://github.com/Keruspe/async-global-executor
+  Notices: rust/async-global-executor-2.4.1/LICENSE-APACHE, rust/async-global-executor-2.4.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-io 2.6.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-io/async-io-2.6.0.crate
+  Crate SHA-256: 456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc
+  Repository: https://github.com/smol-rs/async-io
+  Notices: rust/async-io-2.6.0/LICENSE-APACHE, rust/async-io-2.6.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-lock 3.5.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-lock/async-lock-3.5.0.crate
+  Crate SHA-256: 0876700b0d007ad25d5508865a4259c3af9af6d296bf663a0d586d0bc3369f6f
+  Repository: https://github.com/smol-rs/async-lock
+  Notices: rust/async-lock-3.5.0/LICENSE-APACHE, rust/async-lock-3.5.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-net 2.0.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-net/async-net-2.0.0.crate
+  Crate SHA-256: b948000fad4873c1c9339d60f2623323a0cfd3816e5181033c6a5cb68b2accf7
+  Repository: https://github.com/smol-rs/async-net
+  Notices: rust/async-net-2.0.0/LICENSE-APACHE, rust/async-net-2.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-process 2.5.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-process/async-process-2.5.0.crate
+  Crate SHA-256: fc50921ec0055cdd8a16de48773bfeec5c972598674347252c0399676be7da75
+  Repository: https://github.com/smol-rs/async-process
+  Notices: rust/async-process-2.5.0/LICENSE-APACHE, rust/async-process-2.5.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-std 1.13.2 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-std/async-std-1.13.2.crate
+  Crate SHA-256: 2c8e079a4ab67ae52b7403632e4618815d6db36d2a010cfe41b02c1b1578f93b
+  Repository: https://github.com/async-rs/async-std
+  Notices: rust/async-std-1.13.2/LICENSE-APACHE, rust/async-std-1.13.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async-task 4.7.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/async-task/async-task-4.7.1.crate
+  Crate SHA-256: 8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de
+  Repository: https://github.com/smol-rs/async-task
+  Notices: rust/async-task-4.7.1/LICENSE-APACHE, rust/async-task-4.7.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+async_zip 0.0.17 | MIT
+  https://static.crates.io/crates/async_zip/async_zip-0.0.17.crate
+  Crate SHA-256: 00b9f7252833d5ed4b00aa9604b563529dd5e11de9c23615de2dcdf91eb87b52
+  Repository: https://github.com/Majored/rs-async-zip
+  Notices: rust/async_zip-0.0.17/LICENSE
+  Status: Preserved from the locked crate.
+atomic 0.5.3 | Apache-2.0/MIT
+  https://static.crates.io/crates/atomic/atomic-0.5.3.crate
+  Crate SHA-256: c59bdb34bc650a32731b31bd8f0829cc15d24a708ee31559e0bb34f2bc320cba
+  Repository: https://github.com/Amanieu/atomic-rs
+  Notices: rust/atomic-0.5.3/LICENSE-APACHE, rust/atomic-0.5.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
+atomic-waker 1.1.2 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/atomic-waker/atomic-waker-1.1.2.crate
+  Crate SHA-256: 1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0
+  Repository: https://github.com/smol-rs/atomic-waker
+  Notices: rust/atomic-waker-1.1.2/LICENSE-APACHE, rust/atomic-waker-1.1.2/LICENSE-MIT, rust/atomic-waker-1.1.2/LICENSE-THIRD-PARTY
+  Status: Preserved from the locked crate.
 autocfg 1.5.1 | Apache-2.0 OR MIT
   https://static.crates.io/crates/autocfg/autocfg-1.5.1.crate
   Repository: https://github.com/cuviper/autocfg
   Notices: rust/autocfg-1.5.1/LICENSE-APACHE, rust/autocfg-1.5.1/LICENSE-MIT
   Status: preserved
+av1-grain 0.2.5 | BSD-2-Clause
+  https://static.crates.io/crates/av1-grain/av1-grain-0.2.5.crate
+  Crate SHA-256: 8cfddb07216410377231960af4fcab838eaa12e013417781b78bd95ee22077f8
+  Repository: https://github.com/rust-av/av1-grain
+  Notices: rust/av1-grain-0.2.5/LICENSE
+  Status: Preserved from the locked crate.
+avif-serialize 0.8.9 | BSD-3-Clause
+  https://static.crates.io/crates/avif-serialize/avif-serialize-0.8.9.crate
+  Crate SHA-256: e7178fe5f7d460b13895ebb9dcb28a3a6216d2df2574a0806cb51b555d297f38
+  Repository: https://github.com/kornelski/avif-serialize
+  Notices: rust/avif-serialize-0.8.9/LICENSE
+  Status: Preserved from the locked crate.
 base16ct 1.0.0 | Apache-2.0 OR MIT
   https://static.crates.io/crates/base16ct/base16ct-1.0.0.crate
   Repository: https://github.com/RustCrypto/formats
@@ -81,11 +236,12 @@ base32ct 0.3.1 | Apache-2.0 OR MIT
   Repository: https://github.com/RustCrypto/formats
   Notices: rust/base32ct-0.3.1/LICENSE-APACHE, rust/base32ct-0.3.1/LICENSE-MIT
   Status: preserved
-arrayvec 0.7.8 | MIT OR Apache-2.0
-  https://static.crates.io/crates/arrayvec/arrayvec-0.7.8.crate
-  Repository: https://github.com/bluss/arrayvec
-  Notices: rust/arrayvec-0.7.8/LICENSE-APACHE, rust/arrayvec-0.7.8/LICENSE-MIT
-  Status: preserved
+base64 0.22.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/base64/base64-0.22.1.crate
+  Crate SHA-256: 72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6
+  Repository: https://github.com/marshallpierce/rust-base64
+  Notices: rust/base64-0.22.1/LICENSE-APACHE, rust/base64-0.22.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 base64 0.23.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/base64/base64-0.23.1.crate
   Repository: https://github.com/marshallpierce/rust-base64
@@ -111,6 +267,12 @@ bit-vec 0.8.0 | Apache-2.0 OR MIT
   Repository: https://github.com/contain-rs/bit-vec
   Notices: rust/bit-vec-0.8.0/LICENSE-APACHE, rust/bit-vec-0.8.0/LICENSE-MIT
   Status: preserved
+bit_field 0.10.4 | MIT OR Apache-2.0
+  https://static.crates.io/crates/bit_field/bit_field-0.10.4.crate
+  Crate SHA-256: cb2907cc03d08cdb1c6724ad0670ce67c4a71e1c45a6d7635224011714cfc4b1
+  Repository: https://github.com/phil-opp/rust-bit-field
+  Notices: rust/bit_field-0.10.4/LICENSE-APACHE, rust/bit_field-0.10.4/LICENSE-MIT
+  Status: Preserved from the locked crate.
 bitflags 1.3.2 | MIT/Apache-2.0
   https://static.crates.io/crates/bitflags/bitflags-1.3.2.crate
   Repository: https://github.com/bitflags/bitflags
@@ -121,6 +283,12 @@ bitflags 2.13.2 | MIT OR Apache-2.0
   Repository: https://github.com/bitflags/bitflags
   Notices: rust/bitflags-2.13.2/LICENSE-APACHE, rust/bitflags-2.13.2/LICENSE-MIT
   Status: preserved
+bitstream-io 2.6.0 | MIT/Apache-2.0
+  https://static.crates.io/crates/bitstream-io/bitstream-io-2.6.0.crate
+  Crate SHA-256: 6099cdc01846bc367c4e7dd630dc5966dccf36b652fae7a74e17b640411a91b2
+  Repository: https://github.com/tuffy/bitstream-io
+  Notices: rust/bitstream-io-2.6.0/LICENSE-APACHE, rust/bitstream-io-2.6.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 bitstream-io 4.10.0 | MIT/Apache-2.0
   https://static.crates.io/crates/bitstream-io/bitstream-io-4.10.0.crate
   Repository: https://github.com/tuffy/bitstream-io
@@ -146,6 +314,12 @@ block-padding 0.4.2 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/utils
   Notices: rust/block-padding-0.4.2/LICENSE-APACHE, rust/block-padding-0.4.2/LICENSE-MIT
   Status: preserved
+blocking 1.7.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/blocking/blocking-1.7.0.crate
+  Crate SHA-256: a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa
+  Repository: https://github.com/smol-rs/blocking
+  Notices: rust/blocking-1.7.0/LICENSE-APACHE, rust/blocking-1.7.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 blowfish 0.10.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/blowfish/blowfish-0.10.0.crate
   Repository: https://github.com/RustCrypto/block-ciphers
@@ -166,6 +340,18 @@ bs58 0.5.1 | MIT/Apache-2.0
   Repository: https://github.com/Nullus157/bs58-rs
   Notices: rust/bs58-0.5.1/LICENSE-APACHE, rust/bs58-0.5.1/LICENSE-MIT
   Status: preserved
+bstr 1.14.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/bstr/bstr-1.14.0.crate
+  Crate SHA-256: a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214
+  Repository: https://github.com/BurntSushi/bstr
+  Notices: rust/bstr-1.14.0/COPYING, rust/bstr-1.14.0/LICENSE-APACHE, rust/bstr-1.14.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+built 0.7.7 | MIT
+  https://static.crates.io/crates/built/built-0.7.7.crate
+  Crate SHA-256: 56ed6191a7e78c36abdb16ab65341eefd73d64d303fffccdbb00d51e4205967b
+  Repository: https://github.com/lukaslueg/built
+  Notices: rust/built-0.7.7/LICENSE
+  Status: Preserved from the locked crate.
 bumpalo 3.20.3 | MIT OR Apache-2.0
   https://static.crates.io/crates/bumpalo/bumpalo-3.20.3.crate
   Repository: https://github.com/fitzgen/bumpalo
@@ -196,6 +382,12 @@ bytes 1.12.1 | MIT
   Repository: https://github.com/tokio-rs/bytes
   Notices: rust/bytes-1.12.1/LICENSE
   Status: preserved
+bytes 1.12.2 | MIT
+  https://static.crates.io/crates/bytes/bytes-1.12.2.crate
+  Crate SHA-256: 776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c
+  Repository: https://github.com/tokio-rs/bytes
+  Notices: rust/bytes-1.12.2/LICENSE
+  Status: Preserved from the locked crate.
 bzip2 0.6.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/bzip2/bzip2-0.6.1.crate
   Repository: https://github.com/trifectatechfoundation/bzip2-rs
@@ -266,6 +458,24 @@ color_quant 1.1.0 | MIT
   Repository: https://github.com/image-rs/color_quant.git
   Notices: rust/color_quant-1.1.0/LICENSE
   Status: preserved
+compression-codecs 0.4.47 | MIT OR Apache-2.0
+  https://static.crates.io/crates/compression-codecs/compression-codecs-0.4.47.crate
+  Crate SHA-256: 84f840cff84d10085260e460023934d0af699e71212b09b2a41452e8bd9cda43
+  Repository: https://github.com/Nullus157/async-compression
+  Notices: rust/compression-codecs-0.4.47/LICENSE-APACHE, rust/compression-codecs-0.4.47/LICENSE-MIT
+  Status: Preserved from the locked crate.
+compression-core 0.4.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/compression-core/compression-core-0.4.34.crate
+  Crate SHA-256: 2ebdda89edc534bf8d5dd2857562633b6495557e5846552ade994b99ed13c36a
+  Repository: https://github.com/Nullus157/async-compression
+  Notices: rust/compression-core-0.4.34/LICENSE-APACHE, rust/compression-core-0.4.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+concurrent-queue 2.5.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/concurrent-queue/concurrent-queue-2.5.0.crate
+  Crate SHA-256: 4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973
+  Repository: https://github.com/smol-rs/concurrent-queue
+  Notices: rust/concurrent-queue-2.5.0/LICENSE-APACHE, rust/concurrent-queue-2.5.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 const-oid 0.10.2 | Apache-2.0 OR MIT
   https://static.crates.io/crates/const-oid/const-oid-0.10.2.crate
   Repository: https://github.com/RustCrypto/formats
@@ -281,11 +491,30 @@ constant_time_eq 0.6.1 | CC0-1.0 OR MIT-0 OR Apache-2.0
   Repository: https://codeberg.org/cesarb/constant_time_eq
   Notices: rust/constant_time_eq-0.6.1/LICENSE-APACHE, rust/constant_time_eq-0.6.1/LICENSE-CC0, rust/constant_time_eq-0.6.1/LICENSE-MIT0
   Status: preserved
+convert_case 0.4.0 | MIT
+  https://static.crates.io/crates/convert_case/convert_case-0.4.0.crate
+  Crate SHA-256: 6245d59a3e82a7fc217c5828a6692dbc6dfb63a0c8c90495621f7b9d79704a0e
+  Repository: https://github.com/rutrum/convert-case
+  Supplemental source (LICENSE): https://github.com/rutrum/convert-case/blob/f72ca63c9d579fbab22e361c76e39d31d1e86a2e/LICENSE
+  Notices: rust/convert_case-0.4.0/Cargo.toml.orig, rust/convert_case-0.4.0/LICENSE
+  Status: The crate declares MIT. Its VCS revision does not include a standalone license. The accompanying upstream MIT text is from a different revision and needs separate review.
 cookie 0.18.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/cookie/cookie-0.18.2.crate
   Repository: https://github.com/SergioBenitez/cookie-rs
   Notices: rust/cookie-0.18.2/LICENSE-APACHE, rust/cookie-0.18.2/LICENSE-MIT
   Status: preserved
+core_detect 1.0.0 | MIT/Apache-2.0
+  https://static.crates.io/crates/core_detect/core_detect-1.0.0.crate
+  Crate SHA-256: 7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48
+  Repository: https://github.com/thomcc/core_detect
+  Notices: rust/core_detect-1.0.0/LICENSE-APACHE, rust/core_detect-1.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+core_maths 0.1.1 | MIT
+  https://static.crates.io/crates/core_maths/core_maths-0.1.1.crate
+  Crate SHA-256: 77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30
+  Repository: https://github.com/robertbastian/core_maths
+  Notices: rust/core_maths-0.1.1/LICENSE
+  Status: Preserved from the locked crate.
 cpubits 0.1.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/cpubits/cpubits-0.1.1.crate
   Repository: https://github.com/RustCrypto/utils
@@ -316,6 +545,12 @@ crc16 0.4.0 | MIT
   Repository: https://github.com/blackbeam/rust-crc16
   Notices: rust/crc16-0.4.0/LICENSE-APACHE, rust/crc16-0.4.0/LICENSE-MIT
   Status: preserved
+crc32c 0.6.9 | MIT OR Apache-2.0
+  https://static.crates.io/crates/crc32c/crc32c-0.6.9.crate
+  Crate SHA-256: 7f132a176423ee852e8f0a35d43088d1850966b50745be818a88b76f64b1c6cb
+  Repository: https://github.com/zowens/crc32c
+  Notices: rust/crc32c-0.6.9/LICENSE-APACHE, rust/crc32c-0.6.9/LICENSE-MIT
+  Status: Preserved from the locked crate.
 crc32fast 1.5.3 | MIT OR Apache-2.0
   https://static.crates.io/crates/crc32fast/crc32fast-1.5.3.crate
   Repository: https://github.com/srijs/rust-crc32fast
@@ -336,6 +571,12 @@ crossbeam-epoch 0.9.21 | MIT OR Apache-2.0
   Repository: https://github.com/crossbeam-rs/crossbeam
   Notices: rust/crossbeam-epoch-0.9.21/LICENSE-APACHE, rust/crossbeam-epoch-0.9.21/LICENSE-MIT
   Status: preserved
+crossbeam-queue 0.3.14 | MIT OR Apache-2.0
+  https://static.crates.io/crates/crossbeam-queue/crossbeam-queue-0.3.14.crate
+  Crate SHA-256: 03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae
+  Repository: https://github.com/crossbeam-rs/crossbeam
+  Notices: rust/crossbeam-queue-0.3.14/LICENSE-APACHE, rust/crossbeam-queue-0.3.14/LICENSE-MIT
+  Status: Preserved from the locked crate.
 crossbeam-utils 0.8.23 | MIT OR Apache-2.0
   https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.23.crate
   Repository: https://github.com/crossbeam-rs/crossbeam
@@ -361,11 +602,23 @@ cssparser-macros 0.7.1 | MPL-2.0
   Repository: https://github.com/servo/rust-cssparser
   Notices: rust/cssparser-macros-0.7.1/LICENSE
   Status: preserved
+ctor 0.4.3 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/ctor/ctor-0.4.3.crate
+  Crate SHA-256: ec09e802f5081de6157da9a75701d6c713d8dc3ba52571fd4bd25f412644e8a6
+  Repository: https://github.com/mmastrac/rust-ctor
+  Notices: rust/ctor-0.4.3/LICENSE-APACHE, rust/ctor-0.4.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
 ctor 1.0.13 | Apache-2.0 OR MIT
   https://static.crates.io/crates/ctor/ctor-1.0.13.crate
   Repository: https://github.com/mmastrac/linktime
   Notices: rust/ctor-1.0.13/LICENSE-APACHE, rust/ctor-1.0.13/LICENSE-MIT
   Status: preserved
+ctor-proc-macro 0.0.6 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/ctor-proc-macro/ctor-proc-macro-0.0.6.crate
+  Crate SHA-256: e2931af7e13dc045d8e9d26afccc6fa115d64e115c9c84b1166288b46f6782c2
+  Repository: https://github.com/mmastrac/rust-ctor
+  Notices: rust/ctor-proc-macro-0.0.6/LICENSE-APACHE, rust/ctor-proc-macro-0.0.6/LICENSE-MIT
+  Status: Preserved from the locked crate.
 ctutils 0.4.5 | Apache-2.0 OR MIT
   https://static.crates.io/crates/ctutils/ctutils-0.4.5.crate
   Repository: https://github.com/RustCrypto/utils
@@ -386,6 +639,12 @@ darling_macro 0.24.1 | MIT
   Repository: https://github.com/TedDriggs/darling
   Notices: rust/darling_macro-0.24.1/LICENSE
   Status: preserved
+data-url 0.3.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/data-url/data-url-0.3.2.crate
+  Crate SHA-256: be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376
+  Repository: https://github.com/servo/rust-url
+  Notices: rust/data-url-0.3.2/LICENSE-APACHE, rust/data-url-0.3.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
 deflate64 0.1.12 | MIT
   https://static.crates.io/crates/deflate64/deflate64-0.1.12.crate
   Repository: https://github.com/anatawa12/deflate64-rs
@@ -416,6 +675,12 @@ deranged 0.5.9 | MIT OR Apache-2.0
   Repository: https://github.com/jhpratt/deranged
   Notices: rust/deranged-0.5.9/LICENSE-Apache, rust/deranged-0.5.9/LICENSE-MIT
   Status: preserved
+derive_more 0.99.20 | MIT
+  https://static.crates.io/crates/derive_more/derive_more-0.99.20.crate
+  Crate SHA-256: 6edb4b64a43d977b8e99788fe3a04d483834fba1215a7e02caa415b626497f7f
+  Repository: https://github.com/JelteF/derive_more
+  Notices: rust/derive_more-0.99.20/LICENSE
+  Status: Preserved from the locked crate.
 derive_more 2.1.1 | MIT
   https://static.crates.io/crates/derive_more/derive_more-2.1.1.crate
   Repository: https://github.com/JelteF/derive_more
@@ -436,11 +701,23 @@ digest 0.11.3 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/traits
   Notices: rust/digest-0.11.3/LICENSE-APACHE, rust/digest-0.11.3/LICENSE-MIT
   Status: preserved
+dirs 4.0.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/dirs/dirs-4.0.0.crate
+  Crate SHA-256: ca3aa72a6f96ea37bbc5aa912f6788242832f75369bdfdadcb0e38423f100059
+  Repository: https://github.com/soc/dirs-rs
+  Notices: rust/dirs-4.0.0/LICENSE-APACHE, rust/dirs-4.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 dirs 7.0.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/dirs/dirs-7.0.0.crate
   Repository: https://codeberg.org/dirs/dirs-rs
   Notices: rust/dirs-7.0.0/LICENSE-APACHE, rust/dirs-7.0.0/LICENSE-MIT
   Status: preserved
+dirs-sys 0.3.7 | MIT OR Apache-2.0
+  https://static.crates.io/crates/dirs-sys/dirs-sys-0.3.7.crate
+  Crate SHA-256: 1b1d1d91c932ef41c0f2663aa8b0ca0342d444d842c06914aa0a7e352d0bada6
+  Repository: https://github.com/dirs-dev/dirs-sys-rs
+  Notices: rust/dirs-sys-0.3.7/LICENSE-APACHE, rust/dirs-sys-0.3.7/LICENSE-MIT
+  Status: Preserved from the locked crate.
 dirs-sys 0.5.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/dirs-sys/dirs-sys-0.5.0.crate
   Repository: https://github.com/dirs-dev/dirs-sys-rs
@@ -471,6 +748,22 @@ dtoa-short 0.3.5 | MPL-2.0
   Repository: https://github.com/upsuper/dtoa-short
   Notices: rust/dtoa-short-0.3.5/LICENSE
   Status: preserved
+dtor 0.0.6 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/dtor/dtor-0.0.6.crate
+  Crate SHA-256: 97cbdf2ad6846025e8e25df05171abfb30e3ababa12ee0a0e44b9bbe570633a8
+  Repository: https://github.com/mmastrac/rust-ctor
+  Supplemental source (LICENSE-MIT): https://github.com/mmastrac/linktime/blob/e8c8b4a82de72311a5257db0502ced728081e745/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/mmastrac/linktime/blob/e8c8b4a82de72311a5257db0502ced728081e745/LICENSE-APACHE
+  Notices: rust/dtor-0.0.6/Cargo.toml.orig, rust/dtor-0.0.6/LICENSE-APACHE, rust/dtor-0.0.6/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+dtor-proc-macro 0.0.5 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/dtor-proc-macro/dtor-proc-macro-0.0.5.crate
+  Crate SHA-256: 7454e41ff9012c00d53cf7f475c5e3afa3b91b7c90568495495e8d9bf47a1055
+  Repository: https://github.com/mmastrac/rust-ctor
+  Supplemental source (LICENSE-MIT): https://github.com/mmastrac/linktime/blob/b05136ac964049a1ee29de763d0b119c42258567/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/mmastrac/linktime/blob/b05136ac964049a1ee29de763d0b119c42258567/LICENSE-APACHE
+  Notices: rust/dtor-proc-macro-0.0.5/Cargo.toml.orig, rust/dtor-proc-macro-0.0.5/LICENSE-APACHE, rust/dtor-proc-macro-0.0.5/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
 dunce 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0
   https://static.crates.io/crates/dunce/dunce-1.0.5.crate
   Repository: https://gitlab.com/kornelski/dunce
@@ -496,6 +789,24 @@ encoding_rs 0.8.35 | (Apache-2.0 OR MIT) AND BSD-3-Clause
   Repository: https://github.com/hsivonen/encoding_rs
   Notices: rust/encoding_rs-0.8.35/COPYRIGHT, rust/encoding_rs-0.8.35/LICENSE-APACHE, rust/encoding_rs-0.8.35/LICENSE-MIT, rust/encoding_rs-0.8.35/LICENSE-WHATWG
   Status: preserved
+encoding_rs 0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause
+  https://static.crates.io/crates/encoding_rs/encoding_rs-0.8.42.crate
+  Crate SHA-256: 8e985e0451871ad22fb8d2b6b076e2028a502a0d3950998c2c5c0a4f9b5d9679
+  Repository: https://github.com/hsivonen/encoding_rs
+  Notices: rust/encoding_rs-0.8.42/COPYRIGHT, rust/encoding_rs-0.8.42/LICENSE-APACHE, rust/encoding_rs-0.8.42/LICENSE-MIT, rust/encoding_rs-0.8.42/LICENSE-WHATWG
+  Status: Preserved from the locked crate.
+equator 0.4.2 | MIT
+  https://static.crates.io/crates/equator/equator-0.4.2.crate
+  Crate SHA-256: 4711b213838dfee0117e3be6ac926007d7f433d7bbe33595975d4190cb07e6fc
+  Repository: https://github.com/sarah-ek/equator/
+  Notices: rust/equator-0.4.2/LICENSE
+  Status: Preserved from the locked crate.
+equator-macro 0.4.2 | MIT
+  https://static.crates.io/crates/equator-macro/equator-macro-0.4.2.crate
+  Crate SHA-256: 44f23cf4b44bfce11a86ace86f8a73ffdec849c9fd00a386a53d278bd9e81fb3
+  Repository: https://github.com/sarah-ek/equator/
+  Notices: rust/equator-macro-0.4.2/LICENSE
+  Status: Preserved from the locked crate.
 equivalent 1.0.3 | Apache-2.0 OR MIT
   https://static.crates.io/crates/equivalent/equivalent-1.0.3.crate
   Repository: https://github.com/indexmap-rs/equivalent
@@ -506,6 +817,60 @@ erased-serde 0.4.10 | MIT OR Apache-2.0
   Repository: https://github.com/dtolnay/erased-serde
   Notices: rust/erased-serde-0.4.10/LICENSE-APACHE, rust/erased-serde-0.4.10/LICENSE-MIT
   Status: preserved
+erased-serde 0.4.11 | MIT OR Apache-2.0
+  https://static.crates.io/crates/erased-serde/erased-serde-0.4.11.crate
+  Crate SHA-256: 1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66
+  Repository: https://github.com/dtolnay/erased-serde
+  Notices: rust/erased-serde-0.4.11/LICENSE-APACHE, rust/erased-serde-0.4.11/LICENSE-MIT
+  Status: Preserved from the locked crate.
+errno 0.3.14 | MIT OR Apache-2.0
+  https://static.crates.io/crates/errno/errno-0.3.14.crate
+  Crate SHA-256: 39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb
+  Repository: https://github.com/lambda-fairy/rust-errno
+  Notices: rust/errno-0.3.14/LICENSE-APACHE, rust/errno-0.3.14/LICENSE-MIT
+  Status: Preserved from the locked crate.
+etagere 0.2.15 | MIT/Apache-2.0
+  https://static.crates.io/crates/etagere/etagere-0.2.15.crate
+  Crate SHA-256: fc89bf99e5dc15954a60f707c1e09d7540e5cd9af85fa75caa0b510bc08c5342
+  Repository: https://github.com/nical/etagere
+  Notices: rust/etagere-0.2.15/LICENSE-APACHE, rust/etagere-0.2.15/LICENSE-MIT
+  Status: Preserved from the locked crate.
+euclid 0.22.14 | MIT OR Apache-2.0
+  https://static.crates.io/crates/euclid/euclid-0.22.14.crate
+  Crate SHA-256: f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06
+  Repository: https://github.com/servo/euclid
+  Notices: rust/euclid-0.22.14/COPYRIGHT, rust/euclid-0.22.14/LICENSE-APACHE, rust/euclid-0.22.14/LICENSE-MIT
+  Status: Preserved from the locked crate.
+event-listener 2.5.3 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/event-listener/event-listener-2.5.3.crate
+  Crate SHA-256: 0206175f82b8d6bf6652ff7d71a1e27fd2e4efde587fd368662814d6ec1d9ce0
+  Repository: https://github.com/smol-rs/event-listener
+  Notices: rust/event-listener-2.5.3/LICENSE-APACHE, rust/event-listener-2.5.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
+event-listener 5.4.2 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/event-listener/event-listener-5.4.2.crate
+  Crate SHA-256: 5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2
+  Repository: https://github.com/smol-rs/event-listener
+  Notices: rust/event-listener-5.4.2/LICENSE-APACHE, rust/event-listener-5.4.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
+event-listener-strategy 0.5.4 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/event-listener-strategy/event-listener-strategy-0.5.4.crate
+  Crate SHA-256: 8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93
+  Repository: https://github.com/smol-rs/event-listener-strategy
+  Notices: rust/event-listener-strategy-0.5.4/LICENSE-APACHE, rust/event-listener-strategy-0.5.4/LICENSE-MIT
+  Status: Preserved from the locked crate.
+exr 1.74.3 | BSD-3-Clause
+  https://static.crates.io/crates/exr/exr-1.74.3.crate
+  Crate SHA-256: cb29d0be702adf92c645d9b2f93472906ba83d400e59f98adb3770ce5c18c2f6
+  Repository: https://github.com/johannesvollmer/exrs
+  Notices: rust/exr-1.74.3/LICENSE.md
+  Status: Preserved from the locked crate.
+fastrand 1.9.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/fastrand/fastrand-1.9.0.crate
+  Crate SHA-256: e51093e27b0797c359783294ca4f0a911c270184cb10f85783b118614a1501be
+  Repository: https://github.com/smol-rs/fastrand
+  Notices: rust/fastrand-1.9.0/LICENSE-APACHE, rust/fastrand-1.9.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 fastrand 2.5.0 | Apache-2.0 OR MIT
   https://static.crates.io/crates/fastrand/fastrand-2.5.0.crate
   Repository: https://github.com/smol-rs/fastrand
@@ -536,26 +901,134 @@ flate2 1.1.10 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/flate2-rs
   Notices: rust/flate2-1.1.10/LICENSE-APACHE, rust/flate2-1.1.10/LICENSE-MIT
   Status: preserved
+float-cmp 0.9.0 | MIT
+  https://static.crates.io/crates/float-cmp/float-cmp-0.9.0.crate
+  Crate SHA-256: 98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4
+  Repository: https://github.com/mikedilger/float-cmp
+  Notices: rust/float-cmp-0.9.0/LICENSE
+  Status: Preserved from the locked crate.
+float_next_after 1.0.0 | MIT
+  https://static.crates.io/crates/float_next_after/float_next_after-1.0.0.crate
+  Crate SHA-256: 8bf7cc16383c4b8d58b9905a8509f02926ce3058053c056376248d958c9df1e8
+  Repository: https://gitlab.com/bronsonbdevost/next_afterf
+  Notices: rust/float_next_after-1.0.0/LICENSE
+  Status: Preserved from the locked crate.
+flume 0.11.1 | Apache-2.0/MIT
+  https://static.crates.io/crates/flume/flume-0.11.1.crate
+  Crate SHA-256: da0e4dd2a88388a1f4ccc7c9ce104604dab68d9f408dc34cd45823d5a9069095
+  Repository: https://github.com/zesterer/flume
+  Notices: rust/flume-0.11.1/LICENSE-APACHE, rust/flume-0.11.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 fnv 1.0.7 | Apache-2.0 / MIT
   https://static.crates.io/crates/fnv/fnv-1.0.7.crate
   Repository: https://github.com/servo/rust-fnv
   Notices: rust/fnv-1.0.7/LICENSE-APACHE, rust/fnv-1.0.7/LICENSE-MIT
   Status: preserved
+foldhash 0.1.5 | Zlib
+  https://static.crates.io/crates/foldhash/foldhash-0.1.5.crate
+  Crate SHA-256: d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2
+  Repository: https://github.com/orlp/foldhash
+  Notices: rust/foldhash-0.1.5/LICENSE
+  Status: Preserved from the locked crate.
 foldhash 0.2.0 | Zlib
   https://static.crates.io/crates/foldhash/foldhash-0.2.0.crate
   Repository: https://github.com/orlp/foldhash
   Notices: rust/foldhash-0.2.0/LICENSE
   Status: preserved
+fontdb 0.23.0 | MIT
+  https://static.crates.io/crates/fontdb/fontdb-0.23.0.crate
+  Crate SHA-256: 457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905
+  Repository: https://github.com/RazrFalcon/fontdb
+  Notices: rust/fontdb-0.23.0/LICENSE
+  Status: Preserved from the locked crate.
 form_urlencoded 1.2.3 | MIT OR Apache-2.0
   https://static.crates.io/crates/form_urlencoded/form_urlencoded-1.2.3.crate
   Repository: https://github.com/servo/rust-url
   Notices: rust/form_urlencoded-1.2.3/LICENSE-APACHE, rust/form_urlencoded-1.2.3/LICENSE-MIT
   Status: preserved
+futf 0.1.5 | MIT / Apache-2.0
+  https://static.crates.io/crates/futf/futf-0.1.5.crate
+  Crate SHA-256: df420e2e84819663797d1ec6544b13c5be84629e7bb00dc960d6917db2987843
+  Repository: https://github.com/servo/futf
+  Notices: rust/futf-0.1.5/LICENSE-APACHE, rust/futf-0.1.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures/futures-0.3.34.crate
+  Crate SHA-256: 9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-0.3.34/LICENSE-APACHE, rust/futures-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-channel 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-channel/futures-channel-0.3.34.crate
+  Crate SHA-256: b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-channel-0.3.34/LICENSE-APACHE, rust/futures-channel-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-core 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-core/futures-core-0.3.34.crate
+  Crate SHA-256: 92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-core-0.3.34/LICENSE-APACHE, rust/futures-core-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-executor 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-executor/futures-executor-0.3.34.crate
+  Crate SHA-256: 031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-executor-0.3.34/LICENSE-APACHE, rust/futures-executor-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-io 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-io/futures-io-0.3.34.crate
+  Crate SHA-256: 53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-io-0.3.34/LICENSE-APACHE, rust/futures-io-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-lite 1.13.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/futures-lite/futures-lite-1.13.0.crate
+  Crate SHA-256: 49a9d51ce47660b1e808d3c990b4709f2f415d928835a17dfd16991515c46bce
+  Repository: https://github.com/smol-rs/futures-lite
+  Notices: rust/futures-lite-1.13.0/LICENSE-APACHE, rust/futures-lite-1.13.0/LICENSE-MIT, rust/futures-lite-1.13.0/LICENSE-THIRD-PARTY
+  Status: Preserved from the locked crate.
+futures-lite 2.6.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/futures-lite/futures-lite-2.6.1.crate
+  Crate SHA-256: f78e10609fe0e0b3f4157ffab1876319b5b0db102a2c60dc4626306dc46b44ad
+  Repository: https://github.com/smol-rs/futures-lite
+  Notices: rust/futures-lite-2.6.1/LICENSE-APACHE, rust/futures-lite-2.6.1/LICENSE-MIT, rust/futures-lite-2.6.1/LICENSE-THIRD-PARTY
+  Status: Preserved from the locked crate.
+futures-macro 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-macro/futures-macro-0.3.34.crate
+  Crate SHA-256: 9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-macro-0.3.34/LICENSE-APACHE, rust/futures-macro-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-sink 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-sink/futures-sink-0.3.34.crate
+  Crate SHA-256: 1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-sink-0.3.34/LICENSE-APACHE, rust/futures-sink-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-task 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-task/futures-task-0.3.34.crate
+  Crate SHA-256: cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-task-0.3.34/LICENSE-APACHE, rust/futures-task-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
+futures-util 0.3.34 | MIT OR Apache-2.0
+  https://static.crates.io/crates/futures-util/futures-util-0.3.34.crate
+  Crate SHA-256: 0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc
+  Repository: https://github.com/rust-lang/futures-rs
+  Notices: rust/futures-util-0.3.34/LICENSE-APACHE, rust/futures-util-0.3.34/LICENSE-MIT
+  Status: Preserved from the locked crate.
 generic-array 0.14.7 | MIT
   https://static.crates.io/crates/generic-array/generic-array-0.14.7.crate
   Repository: https://github.com/fizyk20/generic-array.git
   Notices: rust/generic-array-0.14.7/LICENSE
   Status: preserved
+getrandom 0.2.17 | MIT OR Apache-2.0
+  https://static.crates.io/crates/getrandom/getrandom-0.2.17.crate
+  Crate SHA-256: ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0
+  Repository: https://github.com/rust-random/getrandom
+  Notices: rust/getrandom-0.2.17/LICENSE-APACHE, rust/getrandom-0.2.17/LICENSE-MIT
+  Status: Preserved from the locked crate.
 getrandom 0.3.4 | MIT OR Apache-2.0
   https://static.crates.io/crates/getrandom/getrandom-0.3.4.crate
   Repository: https://github.com/rust-random/getrandom
@@ -576,6 +1049,80 @@ glob 0.3.4 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/glob
   Notices: rust/glob-0.3.4/LICENSE-APACHE, rust/glob-0.3.4/LICENSE-MIT
   Status: preserved
+globset 0.4.22 | Unlicense OR MIT
+  https://static.crates.io/crates/globset/globset-0.4.22.crate
+  Crate SHA-256: 71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0
+  Repository: https://github.com/BurntSushi/ripgrep/tree/master/crates/globset
+  Notices: rust/globset-0.4.22/COPYING, rust/globset-0.4.22/LICENSE-MIT, rust/globset-0.4.22/UNLICENSE
+  Status: Preserved from the locked crate.
+gpui 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui/gpui-0.2.2.crate
+  Crate SHA-256: 979b45cfa6ec723b6f42330915a1b3769b930d02b2d505f9697f8ca602bee707
+  Repository: https://github.com/zed-industries/zed
+  Notices: rust/gpui-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui-macros 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui-macros/gpui-macros-0.2.2.crate
+  Crate SHA-256: bcb02dd63a2859714ac7b6b476937617c3c744157af1b49f7c904023a79039be
+  Notices: rust/gpui-macros-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_collections 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_collections/gpui_collections-0.2.2.crate
+  Crate SHA-256: ae39dc6d3d201be97e4bc08d96dbef2bc5b5c3d5734e05786e8cc3043342351c
+  Notices: rust/gpui_collections-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_derive_refineable 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_derive_refineable/gpui_derive_refineable-0.2.2.crate
+  Crate SHA-256: 644de174341a87b3478bd65b66bca38af868bcf2b2e865700523734f83cfc664
+  Notices: rust/gpui_derive_refineable-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_http_client 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_http_client/gpui_http_client-0.2.2.crate
+  Crate SHA-256: 23822b0a6d2c5e6a42507980a0ab3848610ea908942c8ef98187f646f690335e
+  Notices: rust/gpui_http_client-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_perf 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_perf/gpui_perf-0.2.2.crate
+  Crate SHA-256: f40a0961dcf598955130e867f4b731150a20546427b41b1a63767c1037a86d77
+  Notices: rust/gpui_perf-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_refineable 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_refineable/gpui_refineable-0.2.2.crate
+  Crate SHA-256: 258cb099254e9468181aee5614410fba61db4ae115fc1d51b4a0b985f60d6641
+  Notices: rust/gpui_refineable-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_semantic_version 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_semantic_version/gpui_semantic_version-0.2.2.crate
+  Crate SHA-256: 201e45eff7b695528fb3af6560a534943fbc2db5323d755b9d198bd743948e35
+  Notices: rust/gpui_semantic_version-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_sum_tree 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_sum_tree/gpui_sum_tree-0.2.2.crate
+  Crate SHA-256: e4f3bedd573fafafa13d1200b356c588cf094fb2786e3684bb3f5ea59b549fa9
+  Notices: rust/gpui_sum_tree-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_util 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_util/gpui_util-0.2.2.crate
+  Crate SHA-256: 68faea25903ae524de9af83990b9aa51bcbc8dd085929ac0aea7fd41905e05c3
+  Notices: rust/gpui_util-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+gpui_util_macros 0.2.2 | Apache-2.0
+  https://static.crates.io/crates/gpui_util_macros/gpui_util_macros-0.2.2.crate
+  Crate SHA-256: 2c28f65ef47fb97e21e82fd4dd75ccc2506eda010c846dc8054015ea234f1a22
+  Notices: rust/gpui_util_macros-0.2.2/LICENSE-APACHE
+  Status: Preserved from the locked crate.
+grid 0.18.0 | MIT
+  https://static.crates.io/crates/grid/grid-0.18.0.crate
+  Crate SHA-256: 12101ecc8225ea6d675bc70263074eab6169079621c2186fe0c66590b2df9681
+  Repository: https://github.com/becheran/grid
+  Notices: rust/grid-0.18.0/LICENSE
+  Status: Preserved from the locked crate.
+h2 0.4.20 | MIT
+  https://static.crates.io/crates/h2/h2-0.4.20.crate
+  Crate SHA-256: 7d29020232d6aa3fb1daca64c1127cf662cf97f254ae16c18c05b8ab635fc118
+  Repository: https://github.com/hyperium/h2
+  Notices: rust/h2-0.4.20/LICENSE
+  Status: Preserved from the locked crate.
 half 2.7.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/half/half-2.7.1.crate
   Repository: https://github.com/VoidStarKat/half-rs
@@ -586,6 +1133,12 @@ hashbrown 0.12.3 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/hashbrown
   Notices: rust/hashbrown-0.12.3/LICENSE-APACHE, rust/hashbrown-0.12.3/LICENSE-MIT
   Status: preserved
+hashbrown 0.15.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/hashbrown/hashbrown-0.15.5.crate
+  Crate SHA-256: 9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1
+  Repository: https://github.com/rust-lang/hashbrown
+  Notices: rust/hashbrown-0.15.5/LICENSE-APACHE, rust/hashbrown-0.15.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
 hashbrown 0.17.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/hashbrown/hashbrown-0.17.1.crate
   Repository: https://github.com/rust-lang/hashbrown
@@ -611,6 +1164,12 @@ hmac 0.13.0 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/MACs
   Notices: rust/hmac-0.13.0/LICENSE-APACHE, rust/hmac-0.13.0/LICENSE-MIT
   Status: preserved
+home 0.5.12 | MIT OR Apache-2.0
+  https://static.crates.io/crates/home/home-0.5.12.crate
+  Crate SHA-256: cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d
+  Repository: https://github.com/rust-lang/cargo
+  Notices: rust/home-0.5.12/LICENSE-APACHE, rust/home-0.5.12/LICENSE-MIT
+  Status: Preserved from the locked crate.
 html5ever 0.39.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/html5ever/html5ever-0.39.0.crate
   Repository: https://github.com/servo/html5ever
@@ -621,11 +1180,53 @@ http 1.5.0 | MIT OR Apache-2.0
   Repository: https://github.com/hyperium/http
   Notices: rust/http-1.5.0/LICENSE-APACHE, rust/http-1.5.0/LICENSE-MIT
   Status: preserved
+http 1.6.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/http/http-1.6.0.crate
+  Crate SHA-256: a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05
+  Repository: https://github.com/hyperium/http
+  Notices: rust/http-1.6.0/LICENSE-APACHE, rust/http-1.6.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+http-body 1.1.0 | MIT
+  https://static.crates.io/crates/http-body/http-body-1.1.0.crate
+  Crate SHA-256: ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c
+  Repository: https://github.com/hyperium/http-body
+  Notices: rust/http-body-1.1.0/LICENSE
+  Status: Preserved from the locked crate.
+http-body-util 0.1.5 | MIT
+  https://static.crates.io/crates/http-body-util/http-body-util-0.1.5.crate
+  Crate SHA-256: 23169fe34a5fbcdd3f3862e78fb9b6fccd5f02a6dc6f732547005d45631ce71c
+  Repository: https://github.com/hyperium/http-body
+  Notices: rust/http-body-util-0.1.5/LICENSE
+  Status: Preserved from the locked crate.
+httparse 1.10.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/httparse/httparse-1.10.1.crate
+  Crate SHA-256: 6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87
+  Repository: https://github.com/seanmonstar/httparse
+  Notices: rust/httparse-1.10.1/LICENSE-APACHE, rust/httparse-1.10.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 hybrid-array 0.4.15 | MIT OR Apache-2.0
   https://static.crates.io/crates/hybrid-array/hybrid-array-0.4.15.crate
   Repository: https://github.com/RustCrypto/hybrid-array
   Notices: rust/hybrid-array-0.4.15/LICENSE-APACHE, rust/hybrid-array-0.4.15/LICENSE-MIT
   Status: preserved
+hyper 1.13.1 | MIT
+  https://static.crates.io/crates/hyper/hyper-1.13.1.crate
+  Crate SHA-256: 0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c
+  Repository: https://github.com/hyperium/hyper
+  Notices: rust/hyper-1.13.1/LICENSE
+  Status: Preserved from the locked crate.
+hyper-rustls 0.27.10 | Apache-2.0 OR ISC OR MIT
+  https://static.crates.io/crates/hyper-rustls/hyper-rustls-0.27.10.crate
+  Crate SHA-256: dfa8e654703247911e29c23fbeaa261834bd9bb74efba2f9acddc37bfb127f53
+  Repository: https://github.com/rustls/hyper-rustls
+  Notices: rust/hyper-rustls-0.27.10/LICENSE-APACHE, rust/hyper-rustls-0.27.10/LICENSE-ISC, rust/hyper-rustls-0.27.10/LICENSE-MIT
+  Status: Preserved from the locked crate.
+hyper-util 0.1.22 | MIT
+  https://static.crates.io/crates/hyper-util/hyper-util-0.1.22.crate
+  Crate SHA-256: 94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a
+  Repository: https://github.com/hyperium/hyper-util
+  Notices: rust/hyper-util-0.1.22/LICENSE
+  Status: Preserved from the locked crate.
 ico 0.6.0 | MIT
   https://static.crates.io/crates/ico/ico-0.6.0.crate
   Repository: https://github.com/mdsteele/rust-ico
@@ -691,6 +1292,18 @@ image-webp 0.2.4 | MIT OR Apache-2.0
   Repository: https://github.com/image-rs/image-webp
   Notices: rust/image-webp-0.2.4/LICENSE-APACHE, rust/image-webp-0.2.4/LICENSE-MIT
   Status: preserved
+imagesize 0.13.0 | MIT
+  https://static.crates.io/crates/imagesize/imagesize-0.13.0.crate
+  Crate SHA-256: edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285
+  Repository: https://github.com/Roughsketch/imagesize
+  Notices: rust/imagesize-0.13.0/LICENSE
+  Status: Preserved from the locked crate.
+imgref 1.12.3 | CC0-1.0 OR Apache-2.0
+  https://static.crates.io/crates/imgref/imgref-1.12.3.crate
+  Crate SHA-256: 6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f
+  Repository: https://github.com/kornelski/imgref
+  Notices: rust/imgref-1.12.3/LICENSE-APACHE, rust/imgref-1.12.3/LICENSE-CC0
+  Status: Preserved from the locked crate.
 indexmap 1.9.3 | Apache-2.0 OR MIT
   https://static.crates.io/crates/indexmap/indexmap-1.9.3.crate
   Repository: https://github.com/bluss/indexmap
@@ -716,6 +1329,36 @@ inout 0.2.5 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/utils
   Notices: rust/inout-0.2.5/LICENSE-APACHE, rust/inout-0.2.5/LICENSE-MIT
   Status: preserved
+integer-encoding 3.0.4 | MIT
+  https://static.crates.io/crates/integer-encoding/integer-encoding-3.0.4.crate
+  Crate SHA-256: 8bb03732005da905c88227371639bf1ad885cc712789c011c31c5fb3ab3ccf02
+  Repository: https://github.com/dermesser/integer-encoding-rs
+  Notices: rust/integer-encoding-3.0.4/LICENSE
+  Status: Preserved from the locked crate.
+inventory 0.3.25 | MIT OR Apache-2.0
+  https://static.crates.io/crates/inventory/inventory-0.3.25.crate
+  Crate SHA-256: 6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c
+  Repository: https://github.com/dtolnay/inventory
+  Notices: rust/inventory-0.3.25/LICENSE-APACHE, rust/inventory-0.3.25/LICENSE-MIT
+  Status: Preserved from the locked crate.
+ipnet 2.12.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/ipnet/ipnet-2.12.2.crate
+  Crate SHA-256: 791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0
+  Repository: https://github.com/krisprice/ipnet
+  Notices: rust/ipnet-2.12.2/LICENSE-APACHE, rust/ipnet-2.12.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
+itertools 0.12.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/itertools/itertools-0.12.1.crate
+  Crate SHA-256: ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569
+  Repository: https://github.com/rust-itertools/itertools
+  Notices: rust/itertools-0.12.1/LICENSE-APACHE, rust/itertools-0.12.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+itertools 0.14.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/itertools/itertools-0.14.0.crate
+  Crate SHA-256: 2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285
+  Repository: https://github.com/rust-itertools/itertools
+  Notices: rust/itertools-0.14.0/LICENSE-APACHE, rust/itertools-0.14.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 itoa 1.0.18 | MIT OR Apache-2.0
   https://static.crates.io/crates/itoa/itoa-1.0.18.crate
   Repository: https://github.com/dtolnay/itoa
@@ -756,6 +1399,24 @@ keyboard-types 0.8.3 | MIT OR Apache-2.0
   Repository: https://github.com/rust-windowing/keyboard-types
   Notices: rust/keyboard-types-0.8.3/LICENSE-APACHE, rust/keyboard-types-0.8.3/LICENSE-MIT
   Status: preserved
+kurbo 0.11.3 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/kurbo/kurbo-0.11.3.crate
+  Crate SHA-256: c62026ae44756f8a599ba21140f350303d4f08dcdcc71b5ad9c9bb8128c13c62
+  Repository: https://github.com/linebender/kurbo
+  Notices: rust/kurbo-0.11.3/LICENSE-APACHE, rust/kurbo-0.11.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
+kv-log-macro 1.0.7 | MIT OR Apache-2.0
+  https://static.crates.io/crates/kv-log-macro/kv-log-macro-1.0.7.crate
+  Crate SHA-256: 0de8b303297635ad57c9f5059fd9cee7a47f8e8daa09df0fcd07dd39fb22977f
+  Repository: https://github.com/yoshuawuyts/kv-log-macro
+  Notices: rust/kv-log-macro-1.0.7/LICENSE-APACHE, rust/kv-log-macro-1.0.7/LICENSE-MIT
+  Status: Preserved from the locked crate.
+lebe 0.5.3 | BSD-3-Clause
+  https://static.crates.io/crates/lebe/lebe-0.5.3.crate
+  Crate SHA-256: 7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8
+  Repository: https://github.com/johannesvollmer/lebe
+  Notices: rust/lebe-0.5.3/LICENSE-BSD-3-Clause
+  Status: Preserved from the locked crate.
 libazo 0.1.1 | MIT
   https://static.crates.io/crates/libazo/libazo-0.1.1.crate
   Repository: https://github.com/alkegi/libazo
@@ -771,6 +1432,12 @@ libc 0.2.191 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/libc
   Notices: rust/libc-0.2.191/LICENSE-APACHE, rust/libc-0.2.191/LICENSE-MIT
   Status: preserved
+libm 0.2.16 | MIT
+  https://static.crates.io/crates/libm/libm-0.2.16.crate
+  Crate SHA-256: b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981
+  Repository: https://github.com/rust-lang/compiler-builtins
+  Notices: rust/libm-0.2.16/LICENSE.txt
+  Status: Preserved from the locked crate.
 litemap 0.8.3 | Unicode-3.0
   https://static.crates.io/crates/litemap/litemap-0.8.3.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -786,6 +1453,52 @@ log 0.4.34 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/log
   Notices: rust/log-0.4.34/LICENSE-APACHE, rust/log-0.4.34/LICENSE-MIT
   Status: preserved
+loop9 0.1.5 | MIT
+  https://static.crates.io/crates/loop9/loop9-0.1.5.crate
+  Crate SHA-256: 0fae87c125b03c1d2c0150c90365d7d6bcc53fb73a9acaef207d2d065860f062
+  Repository: https://gitlab.com/kornelski/loop9.git
+  Notices: rust/loop9-0.1.5/LICENSE
+  Status: Preserved from the locked crate.
+lyon 1.0.19 | MIT OR Apache-2.0
+  https://static.crates.io/crates/lyon/lyon-1.0.19.crate
+  Crate SHA-256: bd0578bdecb7d6d88987b8b2b1e3a4e2f81df9d0ece1078623324a567904e7b7
+  Repository: https://github.com/nical/lyon
+  Supplemental source (LICENSE-MIT): https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE
+  Notices: rust/lyon-1.0.19/Cargo.toml.orig, rust/lyon-1.0.19/LICENSE-APACHE, rust/lyon-1.0.19/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+lyon_algorithms 1.0.22 | MIT OR Apache-2.0
+  https://static.crates.io/crates/lyon_algorithms/lyon_algorithms-1.0.22.crate
+  Crate SHA-256: f3a6b9d4e8b48acd531fbf1241ad9b270df6e60b6b92bdea1469f4f40899d805
+  Repository: https://github.com/nical/lyon
+  Supplemental source (LICENSE-MIT): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE
+  Notices: rust/lyon_algorithms-1.0.22/Cargo.toml.orig, rust/lyon_algorithms-1.0.22/LICENSE-APACHE, rust/lyon_algorithms-1.0.22/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+lyon_geom 1.0.20 | MIT OR Apache-2.0
+  https://static.crates.io/crates/lyon_geom/lyon_geom-1.0.20.crate
+  Crate SHA-256: d82dd26aa4dc0b5b70b9115de59824842bcb43cf4a28e1b1e6d0ad148c93f93e
+  Repository: https://github.com/nical/lyon
+  Supplemental source (LICENSE-MIT): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE
+  Notices: rust/lyon_geom-1.0.20/Cargo.toml.orig, rust/lyon_geom-1.0.20/LICENSE-APACHE, rust/lyon_geom-1.0.20/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+lyon_path 1.0.19 | MIT OR Apache-2.0
+  https://static.crates.io/crates/lyon_path/lyon_path-1.0.19.crate
+  Crate SHA-256: 5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e
+  Repository: https://github.com/nical/lyon
+  Supplemental source (LICENSE-MIT): https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/nical/lyon/blob/56219c95c658d4f39de7b190d98e57d5773ba241/LICENSE-APACHE
+  Notices: rust/lyon_path-1.0.19/Cargo.toml.orig, rust/lyon_path-1.0.19/LICENSE-APACHE, rust/lyon_path-1.0.19/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+lyon_tessellation 1.0.23 | MIT OR Apache-2.0
+  https://static.crates.io/crates/lyon_tessellation/lyon_tessellation-1.0.23.crate
+  Crate SHA-256: fd4872650e70dc907dd4f7ebc449d7d657a0d2658e423b2e724970870bbbf75b
+  Repository: https://github.com/nical/lyon
+  Supplemental source (LICENSE-MIT): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/nical/lyon/blob/db98d26a1a90076a7a894262dcb51117eef643c8/LICENSE-APACHE
+  Notices: rust/lyon_tessellation-1.0.23/Cargo.toml.orig, rust/lyon_tessellation-1.0.23/LICENSE-APACHE, rust/lyon_tessellation-1.0.23/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
 lz4_flex 0.14.0 | MIT
   https://static.crates.io/crates/lz4_flex/lz4_flex-0.14.0.crate
   Repository: https://github.com/pseitz/lz4_flex
@@ -811,11 +1524,24 @@ lzxd 0.2.7 | MIT OR Apache-2.0
   Repository: https://github.com/Lonami/lzxd
   Notices: rust/lzxd-0.2.7/LICENSE-APACHE, rust/lzxd-0.2.7/LICENSE-MIT
   Status: preserved
+mac 0.1.1 | MIT/Apache-2.0
+  https://static.crates.io/crates/mac/mac-0.1.1.crate
+  Crate SHA-256: c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4
+  Repository: https://github.com/reem/rust-mac.git
+  Supplemental source (DEBIAN-COPYRIGHT.txt): https://metadata.ftp-master.debian.org/changelogs/main/r/rust-mac/rust-mac_0.1.1-1_copyright
+  Notices: rust/mac-0.1.1/Cargo.toml, rust/mac-0.1.1/DEBIAN-COPYRIGHT.txt, rust/mac-0.1.1/README.md
+  Status: The crate supplies a license declaration. Debian's matching source package supplies a separate copyright file. An upstream standalone license file has not been confirmed.
 markup5ever 0.39.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/markup5ever/markup5ever-0.39.0.crate
   Repository: https://github.com/servo/html5ever
   Notices: rust/markup5ever-0.39.0/LICENSE-APACHE, rust/markup5ever-0.39.0/LICENSE-MIT
   Status: preserved
+maybe-rayon 0.1.1 | MIT
+  https://static.crates.io/crates/maybe-rayon/maybe-rayon-0.1.1.crate
+  Crate SHA-256: 8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519
+  Repository: https://github.com/shssoichiro/maybe-rayon
+  Notices: rust/maybe-rayon-0.1.1/LICENSE
+  Status: Preserved from the locked crate.
 md-5 0.11.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/md-5/md-5-0.11.0.crate
   Repository: https://github.com/RustCrypto/hashes
@@ -826,11 +1552,29 @@ memchr 2.8.3 | Unlicense OR MIT
   Repository: https://github.com/BurntSushi/memchr
   Notices: rust/memchr-2.8.3/COPYING, rust/memchr-2.8.3/LICENSE-MIT
   Status: preserved
+memmap2 0.9.12 | MIT OR Apache-2.0
+  https://static.crates.io/crates/memmap2/memmap2-0.9.12.crate
+  Crate SHA-256: 6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157
+  Repository: https://github.com/RazrFalcon/memmap2-rs
+  Notices: rust/memmap2-0.9.12/LICENSE-APACHE, rust/memmap2-0.9.12/LICENSE-MIT
+  Status: Preserved from the locked crate.
 mime 0.3.17 | MIT OR Apache-2.0
   https://static.crates.io/crates/mime/mime-0.3.17.crate
   Repository: https://github.com/hyperium/mime
   Notices: rust/mime-0.3.17/LICENSE-APACHE, rust/mime-0.3.17/LICENSE-MIT
   Status: preserved
+mime 0.3.18 | MIT OR Apache-2.0
+  https://static.crates.io/crates/mime/mime-0.3.18.crate
+  Crate SHA-256: d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1
+  Repository: https://github.com/hyperium/mime
+  Notices: rust/mime-0.3.18/LICENSE-APACHE, rust/mime-0.3.18/LICENSE-MIT
+  Status: Preserved from the locked crate.
+mime_guess 2.0.5 | MIT
+  https://static.crates.io/crates/mime_guess/mime_guess-2.0.5.crate
+  Crate SHA-256: f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e
+  Repository: https://github.com/abonander/mime_guess
+  Notices: rust/mime_guess-2.0.5/LICENSE
+  Status: Preserved from the locked crate.
 miniz_oxide 0.8.9 | MIT OR Zlib OR Apache-2.0
   https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.8.9.crate
   Repository: https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
@@ -846,6 +1590,12 @@ mio 1.2.4 | MIT
   Repository: https://github.com/tokio-rs/mio
   Notices: rust/mio-1.2.4/LICENSE
   Status: preserved
+mio 1.2.6 | MIT
+  https://static.crates.io/crates/mio/mio-1.2.6.crate
+  Crate SHA-256: 2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b
+  Repository: https://github.com/tokio-rs/mio
+  Notices: rust/mio-1.2.6/LICENSE
+  Status: Preserved from the locked crate.
 moxcms 0.7.11 | BSD-3-Clause OR Apache-2.0
   https://static.crates.io/crates/moxcms/moxcms-0.7.11.crate
   Repository: https://github.com/awxkee/moxcms.git
@@ -856,6 +1606,30 @@ muda 0.20.0 | Apache-2.0 OR MIT
   Repository: https://github.com/tauri-apps/muda
   Notices: rust/muda-0.20.0/LICENSE-APACHE, rust/muda-0.20.0/LICENSE-MIT, rust/muda-0.20.0/LICENSE.spdx
   Status: preserved
+multiversion 0.8.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/multiversion/multiversion-0.8.1.crate
+  Crate SHA-256: eb8a68be21d0755f83bfe47e79b896cc732687cf1903f0e50585e8d6ecc53076
+  Repository: https://github.com/calebzulawski/multiversion
+  Notices: rust/multiversion-0.8.1/LICENSE-APACHE, rust/multiversion-0.8.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+multiversion-macros 0.8.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/multiversion-macros/multiversion-macros-0.8.1.crate
+  Crate SHA-256: a05e0c3c3e4edaa21d87c645852ed0b0c3663752bcc6ec43353bd6189dce35e1
+  Repository: https://github.com/calebzulawski/multiversion
+  Notices: rust/multiversion-macros-0.8.1/LICENSE-APACHE, rust/multiversion-macros-0.8.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+multiversion_no_op 1.0.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/multiversion_no_op/multiversion_no_op-1.0.0.crate
+  Crate SHA-256: 743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d
+  Repository: https://github.com/hsivonen/multiversion_no_op
+  Notices: rust/multiversion_no_op-1.0.0/COPYRIGHT, rust/multiversion_no_op-1.0.0/LICENSE-APACHE, rust/multiversion_no_op-1.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+nanorand 0.7.0 | Zlib
+  https://static.crates.io/crates/nanorand/nanorand-0.7.0.crate
+  Crate SHA-256: 6a51313c5820b0b02bd422f4b44776fbf47961755c74ce64afc73bfad10226c3
+  Repository: https://github.com/Absolucy/nanorand-rs
+  Notices: rust/nanorand-0.7.0/LICENSE.md
+  Status: Preserved from the locked crate.
 new_debug_unreachable 1.0.6 | MIT
   https://static.crates.io/crates/new_debug_unreachable/new_debug_unreachable-1.0.6.crate
   Repository: https://github.com/mbrubeck/rust-debug-unreachable
@@ -866,16 +1640,64 @@ no_std_io2 0.9.4 | Apache-2.0 OR MIT
   Repository: https://github.com/wcampbell0x2a/no-std-io2
   Notices: rust/no_std_io2-0.9.4/LICENSE-APACHE, rust/no_std_io2-0.9.4/LICENSE-MIT
   Status: preserved
+nom 8.0.0 | MIT
+  https://static.crates.io/crates/nom/nom-8.0.0.crate
+  Crate SHA-256: df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405
+  Repository: https://github.com/rust-bakery/nom
+  Notices: rust/nom-8.0.0/LICENSE
+  Status: Preserved from the locked crate.
+noop_proc_macro 0.3.0 | MIT
+  https://static.crates.io/crates/noop_proc_macro/noop_proc_macro-0.3.0.crate
+  Crate SHA-256: 0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8
+  Repository: https://github.com/lu-zero/noop_proc_macro
+  Notices: rust/noop_proc_macro-0.3.0/LICENSE
+  Status: Preserved from the locked crate.
+num-bigint 0.4.8 | MIT OR Apache-2.0
+  https://static.crates.io/crates/num-bigint/num-bigint-0.4.8.crate
+  Crate SHA-256: c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367
+  Repository: https://github.com/rust-num/num-bigint
+  Notices: rust/num-bigint-0.4.8/LICENSE-APACHE, rust/num-bigint-0.4.8/LICENSE-MIT
+  Status: Preserved from the locked crate.
 num-conv 0.2.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/num-conv/num-conv-0.2.2.crate
   Repository: https://github.com/jhpratt/num-conv
   Notices: rust/num-conv-0.2.2/LICENSE-Apache, rust/num-conv-0.2.2/LICENSE-MIT
   Status: preserved
+num-derive 0.4.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/num-derive/num-derive-0.4.2.crate
+  Crate SHA-256: ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202
+  Repository: https://github.com/rust-num/num-derive
+  Notices: rust/num-derive-0.4.2/LICENSE-APACHE, rust/num-derive-0.4.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
+num-integer 0.1.47 | MIT OR Apache-2.0
+  https://static.crates.io/crates/num-integer/num-integer-0.1.47.crate
+  Crate SHA-256: 7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b
+  Repository: https://github.com/rust-num/num-integer
+  Notices: rust/num-integer-0.1.47/LICENSE-APACHE, rust/num-integer-0.1.47/LICENSE-MIT
+  Status: Preserved from the locked crate.
+num-rational 0.4.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/num-rational/num-rational-0.4.2.crate
+  Crate SHA-256: f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824
+  Repository: https://github.com/rust-num/num-rational
+  Notices: rust/num-rational-0.4.2/LICENSE-APACHE, rust/num-rational-0.4.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
 num-traits 0.2.19 | MIT OR Apache-2.0
   https://static.crates.io/crates/num-traits/num-traits-0.2.19.crate
   Repository: https://github.com/rust-num/num-traits
   Notices: rust/num-traits-0.2.19/LICENSE-APACHE, rust/num-traits-0.2.19/LICENSE-MIT
   Status: preserved
+num_cpus 1.17.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/num_cpus/num_cpus-1.17.0.crate
+  Crate SHA-256: 91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b
+  Repository: https://github.com/seanmonstar/num_cpus
+  Notices: rust/num_cpus-1.17.0/LICENSE-APACHE, rust/num_cpus-1.17.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+object 0.39.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/object/object-0.39.1.crate
+  Crate SHA-256: 2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b
+  Repository: https://github.com/gimli-rs/object
+  Notices: rust/object-0.39.1/LICENSE-APACHE, rust/object-0.39.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 once_cell 1.21.4 | MIT OR Apache-2.0
   https://static.crates.io/crates/once_cell/once_cell-1.21.4.crate
   Repository: https://github.com/matklad/once_cell
@@ -896,6 +1718,12 @@ oxiarc-lzhuf 0.4.2 | Apache-2.0
   Repository: https://github.com/cool-japan/oxiarc
   Notices: rust/oxiarc-lzhuf-0.4.2/LICENSE
   Status: preserved
+parking 2.2.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/parking/parking-2.2.1.crate
+  Crate SHA-256: f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba
+  Repository: https://github.com/smol-rs/parking
+  Notices: rust/parking-2.2.1/LICENSE-APACHE, rust/parking-2.2.1/LICENSE-MIT, rust/parking-2.2.1/LICENSE-THIRD-PARTY
+  Status: Preserved from the locked crate.
 parking_lot 0.12.5 | MIT OR Apache-2.0
   https://static.crates.io/crates/parking_lot/parking_lot-0.12.5.crate
   Repository: https://github.com/Amanieu/parking_lot
@@ -906,6 +1734,12 @@ parking_lot_core 0.9.12 | MIT OR Apache-2.0
   Repository: https://github.com/Amanieu/parking_lot
   Notices: rust/parking_lot_core-0.9.12/LICENSE-APACHE, rust/parking_lot_core-0.9.12/LICENSE-MIT
   Status: preserved
+paste 1.0.15 | MIT OR Apache-2.0
+  https://static.crates.io/crates/paste/paste-1.0.15.crate
+  Crate SHA-256: 57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a
+  Repository: https://github.com/dtolnay/paste
+  Notices: rust/paste-1.0.15/LICENSE-APACHE, rust/paste-1.0.15/LICENSE-MIT
+  Status: Preserved from the locked crate.
 pbkdf2 0.12.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/pbkdf2/pbkdf2-0.12.2.crate
   Repository: https://github.com/RustCrypto/password-hashes/tree/master/pbkdf2
@@ -946,21 +1780,75 @@ phf_shared 0.13.1 | MIT
   Repository: https://github.com/rust-phf/rust-phf
   Notices: rust/phf_shared-0.13.1/LICENSE
   Status: preserved
+pico-args 0.5.0 | MIT
+  https://static.crates.io/crates/pico-args/pico-args-0.5.0.crate
+  Crate SHA-256: 5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315
+  Repository: https://github.com/RazrFalcon/pico-args
+  Notices: rust/pico-args-0.5.0/LICENSE
+  Status: Preserved from the locked crate.
+pin-project 1.2.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/pin-project/pin-project-1.2.0.crate
+  Crate SHA-256: a6c2123f4708bbd422630a6dae7c03f678b1ce1f1c99e4c4b3beac69c8174cc9
+  Repository: https://github.com/taiki-e/pin-project
+  Notices: rust/pin-project-1.2.0/LICENSE-APACHE, rust/pin-project-1.2.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+pin-project-internal 1.2.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/pin-project-internal/pin-project-internal-1.2.0.crate
+  Crate SHA-256: 358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756
+  Repository: https://github.com/taiki-e/pin-project
+  Notices: rust/pin-project-internal-1.2.0/LICENSE-APACHE, rust/pin-project-internal-1.2.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 pin-project-lite 0.2.17 | Apache-2.0 OR MIT
   https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.17.crate
   Repository: https://github.com/taiki-e/pin-project-lite
   Notices: rust/pin-project-lite-0.2.17/LICENSE-APACHE, rust/pin-project-lite-0.2.17/LICENSE-MIT
   Status: preserved
+pin-utils 0.1.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/pin-utils/pin-utils-0.1.1.crate
+  Crate SHA-256: 13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113
+  Repository: https://github.com/rust-lang/pin-utils
+  Notices: rust/pin-utils-0.1.1/LICENSE-APACHE, rust/pin-utils-0.1.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+piper 0.2.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/piper/piper-0.2.5.crate
+  Crate SHA-256: c835479a4443ded371d6c535cbfd8d31ad92c5d23ae9770a61bc155e4992a3c1
+  Repository: https://github.com/smol-rs/piper
+  Notices: rust/piper-0.2.5/LICENSE-APACHE, rust/piper-0.2.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
 plist 1.10.3 | MIT
   https://static.crates.io/crates/plist/plist-1.10.3.crate
   Repository: https://github.com/ebarnard/rust-plist/
   Notices: rust/plist-1.10.3/LICENCE
   Status: preserved
+png 0.17.16 | MIT OR Apache-2.0
+  https://static.crates.io/crates/png/png-0.17.16.crate
+  Crate SHA-256: 82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526
+  Repository: https://github.com/image-rs/image-png
+  Notices: rust/png-0.17.16/LICENSE-APACHE, rust/png-0.17.16/LICENSE-MIT
+  Status: Preserved from the locked crate.
 png 0.18.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/png/png-0.18.1.crate
   Repository: https://github.com/image-rs/image-png
   Notices: rust/png-0.18.1/LICENSE-APACHE, rust/png-0.18.1/LICENSE-MIT
   Status: preserved
+polling 3.11.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/polling/polling-3.11.0.crate
+  Crate SHA-256: 5d0e4f59085d47d8241c88ead0f274e8a0cb551f3625263c05eb8dd897c34218
+  Repository: https://github.com/smol-rs/polling
+  Notices: rust/polling-3.11.0/LICENSE-APACHE, rust/polling-3.11.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+pollster 0.2.5 | Apache-2.0/MIT
+  https://static.crates.io/crates/pollster/pollster-0.2.5.crate
+  Crate SHA-256: 5da3b0203fd7ee5720aa0b5e790b591aa5d3f41c3ed2c34a3a393382198af2f7
+  Repository: https://github.com/zesterer/pollster
+  Notices: rust/pollster-0.2.5/LICENSE-APACHE, rust/pollster-0.2.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
+postage 0.5.0 | MIT
+  https://static.crates.io/crates/postage/postage-0.5.0.crate
+  Crate SHA-256: af3fb618632874fb76937c2361a7f22afd393c982a2165595407edc75b06d3c1
+  Repository: https://github.com/austinjones/postage-rs
+  Notices: rust/postage-0.5.0/LICENSE
+  Status: Preserved from the locked crate.
 potential_utf 0.1.6 | Unicode-3.0
   https://static.crates.io/crates/potential_utf/potential_utf-0.1.6.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -976,21 +1864,67 @@ ppmd-rust 1.5.2 | CC0-1.0 OR MIT-0
   Repository: https://github.com/hasenbanck/ppmd-rust
   Notices: rust/ppmd-rust-1.5.2/LICENSE-CC0.md, rust/ppmd-rust-1.5.2/LICENSE-MIT-0.md
   Status: preserved
+ppv-lite86 0.2.21 | MIT OR Apache-2.0
+  https://static.crates.io/crates/ppv-lite86/ppv-lite86-0.2.21.crate
+  Crate SHA-256: 85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9
+  Repository: https://github.com/cryptocorrosion/cryptocorrosion
+  Notices: rust/ppv-lite86-0.2.21/LICENSE-APACHE, rust/ppv-lite86-0.2.21/LICENSE-MIT
+  Status: Preserved from the locked crate.
 precomputed-hash 0.1.1 | MIT
   https://static.crates.io/crates/precomputed-hash/precomputed-hash-0.1.1.crate
   Repository: https://github.com/emilio/precomputed-hash
   Notices: rust/precomputed-hash-0.1.1/LICENSE
   Status: preserved
+proc-macro-error-attr2 2.0.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/proc-macro-error-attr2/proc-macro-error-attr2-2.0.0.crate
+  Crate SHA-256: 96de42df36bb9bba5542fe9f1a054b8cc87e172759a1868aa05c1f3acc89dfc5
+  Repository: https://github.com/GnomedDev/proc-macro-error-2
+  Notices: rust/proc-macro-error-attr2-2.0.0/LICENSE-APACHE, rust/proc-macro-error-attr2-2.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+proc-macro-error2 2.0.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/proc-macro-error2/proc-macro-error2-2.0.1.crate
+  Crate SHA-256: 11ec05c52be0a07b08061f7dd003e7d7092e0472bc731b4af7bb1ef876109802
+  Repository: https://github.com/GnomedDev/proc-macro-error-2
+  Notices: rust/proc-macro-error2-2.0.1/LICENSE-APACHE, rust/proc-macro-error2-2.0.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 proc-macro2 1.0.107 | MIT OR Apache-2.0
   https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate
   Repository: https://github.com/dtolnay/proc-macro2
   Notices: rust/proc-macro2-1.0.107/LICENSE-APACHE, rust/proc-macro2-1.0.107/LICENSE-MIT
   Status: preserved
+profiling 1.0.18 | MIT OR Apache-2.0
+  https://static.crates.io/crates/profiling/profiling-1.0.18.crate
+  Crate SHA-256: 3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5
+  Repository: https://github.com/aclysma/profiling
+  Supplemental source (LICENSE-MIT): https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE
+  Notices: rust/profiling-1.0.18/Cargo.toml.orig, rust/profiling-1.0.18/LICENSE-APACHE, rust/profiling-1.0.18/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+profiling-procmacros 1.0.18 | MIT OR Apache-2.0
+  https://static.crates.io/crates/profiling-procmacros/profiling-procmacros-1.0.18.crate
+  Crate SHA-256: 4488a4a36b9a4ba6b9334a32a39971f77c1436ec82c38707bce707699cc3bbcb
+  Repository: https://github.com/aclysma/profiling
+  Supplemental source (LICENSE-MIT): https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
+  Supplemental source (LICENSE-APACHE): https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE
+  Notices: rust/profiling-procmacros-1.0.18/Cargo.toml.orig, rust/profiling-procmacros-1.0.18/LICENSE-APACHE, rust/profiling-procmacros-1.0.18/LICENSE-MIT
+  Status: Upstream repository license at the exact Cargo VCS revision.
+psm 0.1.32 | MIT OR Apache-2.0
+  https://static.crates.io/crates/psm/psm-0.1.32.crate
+  Crate SHA-256: 4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622
+  Repository: https://github.com/rust-lang/stacker/
+  Notices: rust/psm-0.1.32/LICENSE-APACHE, rust/psm-0.1.32/LICENSE-MIT
+  Status: Preserved from the locked crate.
 pxfm 0.1.30 | BSD-3-Clause OR Apache-2.0
   https://static.crates.io/crates/pxfm/pxfm-0.1.30.crate
   Repository: https://github.com/awxkee/pxfm
   Notices: rust/pxfm-0.1.30/LICENSE-APACHE.md, rust/pxfm-0.1.30/LICENSE.md
   Status: preserved
+qoi 0.4.1 | MIT/Apache-2.0
+  https://static.crates.io/crates/qoi/qoi-0.4.1.crate
+  Crate SHA-256: 7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001
+  Repository: https://github.com/aldanor/qoi-rust
+  Notices: rust/qoi-0.4.1/LICENSE-APACHE, rust/qoi-0.4.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 quick-error 2.0.1 | MIT/Apache-2.0
   https://static.crates.io/crates/quick-error/quick-error-2.0.1.crate
   Repository: http://github.com/tailhook/quick-error
@@ -1011,16 +1945,65 @@ rand 0.10.3 | MIT OR Apache-2.0
   Repository: https://github.com/rust-random/rand
   Notices: rust/rand-0.10.3/COPYRIGHT, rust/rand-0.10.3/LICENSE-APACHE, rust/rand-0.10.3/LICENSE-MIT
   Status: preserved
+rand 0.8.8 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand/rand-0.8.8.crate
+  Crate SHA-256: e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand-0.8.8/COPYRIGHT, rust/rand-0.8.8/LICENSE-APACHE, rust/rand-0.8.8/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rand 0.9.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand/rand-0.9.5.crate
+  Crate SHA-256: b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand-0.9.5/COPYRIGHT, rust/rand-0.9.5/LICENSE-APACHE, rust/rand-0.9.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rand_chacha 0.3.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand_chacha/rand_chacha-0.3.1.crate
+  Crate SHA-256: e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand_chacha-0.3.1/COPYRIGHT, rust/rand_chacha-0.3.1/LICENSE-APACHE, rust/rand_chacha-0.3.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rand_chacha 0.9.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand_chacha/rand_chacha-0.9.0.crate
+  Crate SHA-256: d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand_chacha-0.9.0/COPYRIGHT, rust/rand_chacha-0.9.0/LICENSE-APACHE, rust/rand_chacha-0.9.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 rand_core 0.10.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/rand_core/rand_core-0.10.1.crate
   Repository: https://github.com/rust-random/rand_core
   Notices: rust/rand_core-0.10.1/COPYRIGHT, rust/rand_core-0.10.1/LICENSE-APACHE, rust/rand_core-0.10.1/LICENSE-MIT
   Status: preserved
+rand_core 0.6.4 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand_core/rand_core-0.6.4.crate
+  Crate SHA-256: ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand_core-0.6.4/COPYRIGHT, rust/rand_core-0.6.4/LICENSE-APACHE, rust/rand_core-0.6.4/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rand_core 0.9.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rand_core/rand_core-0.9.5.crate
+  Crate SHA-256: 76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c
+  Repository: https://github.com/rust-random/rand
+  Notices: rust/rand_core-0.9.5/COPYRIGHT, rust/rand_core-0.9.5/LICENSE-APACHE, rust/rand_core-0.9.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
 rars 0.11.0 | Apache-2.0
   https://static.crates.io/crates/rars/rars-0.11.0.crate
   Repository: https://github.com/bitplane/rars
   Notices: rust/rars-0.11.0/COPYING
   Status: preserved
+rav1e 0.7.1 | BSD-2-Clause
+  https://static.crates.io/crates/rav1e/rav1e-0.7.1.crate
+  Crate SHA-256: cd87ce80a7665b1cce111f8a16c1f3929f6547ce91ade6addf4ec86a8dda5ce9
+  Repository: https://github.com/xiph/rav1e/
+  Original bytes: rav1e-0.7.1/PATENTS (separate UTF-8 reading copy in Rust notices)
+  Notices: rust/rav1e-0.7.1/LICENSE, rust/rav1e-0.7.1/PATENTS.utf8.txt
+  Status: Preserved from the locked crate.
+ravif 0.11.20 | BSD-3-Clause
+  https://static.crates.io/crates/ravif/ravif-0.11.20.crate
+  Crate SHA-256: 5825c26fddd16ab9f515930d49028a630efec172e903483c94796cfe31893e6b
+  Repository: https://github.com/kornelski/cavif-rs
+  Notices: rust/ravif-0.11.20/LICENSE
+  Status: Preserved from the locked crate.
 raw-window-handle 0.6.2 | MIT OR Apache-2.0 OR Zlib
   https://static.crates.io/crates/raw-window-handle/raw-window-handle-0.6.2.crate
   Repository: https://github.com/rust-windowing/raw-window-handle
@@ -1051,21 +2034,63 @@ regex 1.13.1 | MIT OR Apache-2.0
   Repository: https://github.com/rust-lang/regex
   Notices: rust/regex-1.13.1/LICENSE-APACHE, rust/regex-1.13.1/LICENSE-MIT
   Status: preserved
+regex 1.13.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/regex/regex-1.13.2.crate
+  Crate SHA-256: 9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857
+  Repository: https://github.com/rust-lang/regex
+  Notices: rust/regex-1.13.2/LICENSE-APACHE, rust/regex-1.13.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
 regex-automata 0.4.18 | MIT OR Apache-2.0
   https://static.crates.io/crates/regex-automata/regex-automata-0.4.18.crate
   Repository: https://github.com/rust-lang/regex
   Notices: rust/regex-automata-0.4.18/LICENSE-APACHE, rust/regex-automata-0.4.18/LICENSE-MIT
   Status: preserved
+regex-automata 0.4.19 | MIT OR Apache-2.0
+  https://static.crates.io/crates/regex-automata/regex-automata-0.4.19.crate
+  Crate SHA-256: 41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158
+  Repository: https://github.com/rust-lang/regex
+  Notices: rust/regex-automata-0.4.19/LICENSE-APACHE, rust/regex-automata-0.4.19/LICENSE-MIT
+  Status: Preserved from the locked crate.
 regex-syntax 0.8.11 | MIT OR Apache-2.0
   https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.11.crate
   Repository: https://github.com/rust-lang/regex
   Notices: rust/regex-syntax-0.8.11/LICENSE-APACHE, rust/regex-syntax-0.8.11/LICENSE-MIT, rust/regex-syntax-0.8.11/src/unicode_tables/LICENSE-UNICODE
   Status: preserved
+regex-syntax 0.8.12 | MIT OR Apache-2.0
+  https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.12.crate
+  Crate SHA-256: d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6
+  Repository: https://github.com/rust-lang/regex
+  Notices: rust/regex-syntax-0.8.12/LICENSE-APACHE, rust/regex-syntax-0.8.12/LICENSE-MIT, rust/regex-syntax-0.8.12/src/unicode_tables/LICENSE-UNICODE
+  Status: Preserved from the locked crate.
+resvg 0.45.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/resvg/resvg-0.45.1.crate
+  Crate SHA-256: a8928798c0a55e03c9ca6c4c6846f76377427d2c1e1f7e6de3c06ae57942df43
+  Repository: https://github.com/linebender/resvg
+  Notices: rust/resvg-0.45.1/LICENSE-APACHE, rust/resvg-0.45.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 rfd 0.15.4 | MIT
   https://static.crates.io/crates/rfd/rfd-0.15.4.crate
   Repository: https://github.com/PolyMeilex/rfd
   Notices: rust/rfd-0.15.4/LICENSE
   Status: preserved
+rgb 0.8.53 | MIT
+  https://static.crates.io/crates/rgb/rgb-0.8.53.crate
+  Crate SHA-256: 47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4
+  Repository: https://github.com/kornelski/rust-rgb
+  Notices: rust/rgb-0.8.53/LICENSE
+  Status: Preserved from the locked crate.
+ring 0.17.14 | Apache-2.0 AND ISC
+  https://static.crates.io/crates/ring/ring-0.17.14.crate
+  Crate SHA-256: a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7
+  Repository: https://github.com/briansmith/ring
+  Notices: rust/ring-0.17.14/LICENSE, rust/ring-0.17.14/LICENSE-BoringSSL, rust/ring-0.17.14/LICENSE-other-bits, rust/ring-0.17.14/src/polyfill/once_cell/LICENSE-APACHE, rust/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT, rust/ring-0.17.14/third_party/fiat/LICENSE
+  Status: Preserved from the locked crate.
+roxmltree 0.20.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/roxmltree/roxmltree-0.20.0.crate
+  Crate SHA-256: 6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97
+  Repository: https://github.com/RazrFalcon/roxmltree
+  Notices: rust/roxmltree-0.20.0/LICENSE-APACHE, rust/roxmltree-0.20.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 rpassword 7.5.4 | Apache-2.0
   https://static.crates.io/crates/rpassword/rpassword-7.5.4.crate
   Repository: https://github.com/conradkleinespel/rpassword
@@ -1076,6 +2101,24 @@ rtoolbox 0.0.6 | Apache-2.0
   Repository: https://github.com/conradkleinespel/rtoolbox
   Notices: rust/rtoolbox-0.0.6/LICENSE-APACHE
   Status: preserved
+rust-embed 8.14.0 | MIT
+  https://static.crates.io/crates/rust-embed/rust-embed-8.14.0.crate
+  Crate SHA-256: e98f580cf7a2863aeb6827800283f52cbe6fb3f3bb7c1843783f903c16dcb8ad
+  Repository: https://pyrossh.dev/repos/rust-embed
+  Notices: rust/rust-embed-8.14.0/LICENSE
+  Status: Preserved from the locked crate.
+rust-embed-impl 8.14.0 | MIT
+  https://static.crates.io/crates/rust-embed-impl/rust-embed-impl-8.14.0.crate
+  Crate SHA-256: a93e2f69cf224a6c7df7509aa5ba4a23f56828ee41b040e92ac8762371eb9ba7
+  Repository: https://pyrossh.dev/repos/rust-embed
+  Notices: rust/rust-embed-impl-8.14.0/LICENSE
+  Status: Preserved from the locked crate.
+rust-embed-utils 8.14.0 | MIT
+  https://static.crates.io/crates/rust-embed-utils/rust-embed-utils-8.14.0.crate
+  Crate SHA-256: 915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b
+  Repository: https://pyrossh.dev/repos/rust-embed
+  Notices: rust/rust-embed-utils-8.14.0/LICENSE
+  Status: Preserved from the locked crate.
 rustc-hash 2.1.3 | Apache-2.0 OR MIT
   https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.3.crate
   Repository: https://github.com/rust-lang/rustc-hash
@@ -1086,16 +2129,70 @@ rustc_version 0.4.1 | MIT OR Apache-2.0
   Repository: https://github.com/djc/rustc-version-rs
   Notices: rust/rustc_version-0.4.1/LICENSE-APACHE, rust/rustc_version-0.4.1/LICENSE-MIT
   Status: preserved
+rustix 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  https://static.crates.io/crates/rustix/rustix-1.1.6.crate
+  Crate SHA-256: e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa
+  Repository: https://github.com/bytecodealliance/rustix
+  Notices: rust/rustix-1.1.6/COPYRIGHT, rust/rustix-1.1.6/LICENSE-APACHE, rust/rustix-1.1.6/LICENSE-Apache-2.0_WITH_LLVM-exception, rust/rustix-1.1.6/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rustls 0.23.46 | Apache-2.0 OR ISC OR MIT
+  https://static.crates.io/crates/rustls/rustls-0.23.46.crate
+  Crate SHA-256: 48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf
+  Repository: https://github.com/rustls/rustls
+  Notices: rust/rustls-0.23.46/LICENSE-APACHE, rust/rustls-0.23.46/LICENSE-ISC, rust/rustls-0.23.46/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rustls-native-certs 0.8.5 | Apache-2.0 OR ISC OR MIT
+  https://static.crates.io/crates/rustls-native-certs/rustls-native-certs-0.8.5.crate
+  Crate SHA-256: 4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4
+  Repository: https://github.com/rustls/rustls-native-certs
+  Notices: rust/rustls-native-certs-0.8.5/LICENSE, rust/rustls-native-certs-0.8.5/LICENSE-APACHE, rust/rustls-native-certs-0.8.5/LICENSE-ISC, rust/rustls-native-certs-0.8.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rustls-pemfile 2.2.0 | Apache-2.0 OR ISC OR MIT
+  https://static.crates.io/crates/rustls-pemfile/rustls-pemfile-2.2.0.crate
+  Crate SHA-256: dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50
+  Repository: https://github.com/rustls/pemfile
+  Notices: rust/rustls-pemfile-2.2.0/LICENSE, rust/rustls-pemfile-2.2.0/LICENSE-APACHE, rust/rustls-pemfile-2.2.0/LICENSE-ISC, rust/rustls-pemfile-2.2.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rustls-pki-types 1.16.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/rustls-pki-types/rustls-pki-types-1.16.0.crate
+  Crate SHA-256: 102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb
+  Repository: https://github.com/rustls/pki-types
+  Notices: rust/rustls-pki-types-1.16.0/LICENSE-APACHE, rust/rustls-pki-types-1.16.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+rustls-webpki 0.103.17 | ISC
+  https://static.crates.io/crates/rustls-webpki/rustls-webpki-0.103.17.crate
+  Crate SHA-256: e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5
+  Repository: https://github.com/rustls/webpki
+  Notices: rust/rustls-webpki-0.103.17/LICENSE
+  Status: Preserved from the locked crate.
 rustversion 1.0.23 | MIT OR Apache-2.0
   https://static.crates.io/crates/rustversion/rustversion-1.0.23.crate
   Repository: https://github.com/dtolnay/rustversion
   Notices: rust/rustversion-1.0.23/LICENSE-APACHE, rust/rustversion-1.0.23/LICENSE-MIT
   Status: preserved
+rusty-leveldb 4.0.2 | MIT
+  https://static.crates.io/crates/rusty-leveldb/rusty-leveldb-4.0.2.crate
+  Crate SHA-256: e5cedca2c163b3a98ee5bec9025dfaa7d5b64edc1ff0b8f034bf1977fa58f4c9
+  Repository: https://github.com/dermesser/leveldb-rs
+  Notices: rust/rusty-leveldb-4.0.2/LICENSE
+  Status: Preserved from the locked crate.
+rustybuzz 0.20.1 | MIT
+  https://static.crates.io/crates/rustybuzz/rustybuzz-0.20.1.crate
+  Crate SHA-256: fd3c7c96f8a08ee34eff8857b11b49b07d71d1c3f4e88f8a88d4c9e9f90b1702
+  Repository: https://github.com/harfbuzz/rustybuzz
+  Notices: rust/rustybuzz-0.20.1/LICENSE
+  Status: Preserved from the locked crate.
 ruzstd 0.9.1 | MIT
   https://static.crates.io/crates/ruzstd/ruzstd-0.9.1.crate
   Repository: https://github.com/KillingSpark/zstd-rs
   Notices: rust/ruzstd-0.9.1/LICENSE
   Status: preserved
+ryu 1.0.23 | Apache-2.0 OR BSL-1.0
+  https://static.crates.io/crates/ryu/ryu-1.0.23.crate
+  Crate SHA-256: 9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f
+  Repository: https://github.com/dtolnay/ryu
+  Notices: rust/ryu-1.0.23/LICENSE-APACHE, rust/ryu-1.0.23/LICENSE-BOOST
+  Status: Preserved from the locked crate.
 salzweg 0.1.4 | MIT
   https://static.crates.io/crates/salzweg/salzweg-0.1.4.crate
   Repository: https://github.com/redwarp/lzw
@@ -1107,6 +2204,12 @@ same-file 1.0.6 | Unlicense/MIT
   Repository: https://github.com/BurntSushi/same-file
   Notices: rust/same-file-1.0.6/COPYING, rust/same-file-1.0.6/LICENSE-MIT
   Status: preserved
+schannel 0.1.30 | MIT
+  https://static.crates.io/crates/schannel/schannel-0.1.30.crate
+  Crate SHA-256: 9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5
+  Repository: https://github.com/steffengy/schannel-rs
+  Notices: rust/schannel-0.1.30/LICENSE.md
+  Status: Preserved from the locked crate.
 schemars 0.8.22 | MIT
   https://static.crates.io/crates/schemars/schemars-0.8.22.crate
   Repository: https://github.com/GREsau/schemars
@@ -1127,11 +2230,24 @@ schemars_derive 0.8.22 | MIT
   Repository: https://github.com/GREsau/schemars
   Notices: rust/schemars_derive-0.8.22/LICENSE
   Status: preserved
+schemars_derive 1.2.3 | MIT
+  https://static.crates.io/crates/schemars_derive/schemars_derive-1.2.3.crate
+  Crate SHA-256: e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69
+  Repository: https://github.com/GREsau/schemars
+  Notices: rust/schemars_derive-1.2.3/LICENSE
+  Status: Preserved from the locked crate.
 scopeguard 1.2.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/scopeguard/scopeguard-1.2.0.crate
   Repository: https://github.com/bluss/scopeguard
   Notices: rust/scopeguard-1.2.0/LICENSE-APACHE, rust/scopeguard-1.2.0/LICENSE-MIT
   Status: preserved
+seahash 4.1.0 | MIT
+  https://static.crates.io/crates/seahash/seahash-4.1.0.crate
+  Crate SHA-256: 1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b
+  Repository: https://gitlab.redox-os.org/redox-os/seahash
+  Supplemental source (DEBIAN-COPYRIGHT.txt): https://metadata.ftp-master.debian.org/changelogs/main/r/rust-seahash/rust-seahash_4.1.0-1_copyright
+  Notices: rust/seahash-4.1.0/Cargo.toml.orig, rust/seahash-4.1.0/DEBIAN-COPYRIGHT.txt
+  Status: The crate supplies a license declaration. Debian's matching source package supplies a separate copyright file. An upstream standalone license file has not been confirmed.
 secure-gate 0.9.0-rc.15 | MIT OR Apache-2.0
   https://static.crates.io/crates/secure-gate/secure-gate-0.9.0-rc.15.crate
   Repository: https://github.com/Slurp9187/secure-gate
@@ -1172,11 +2288,29 @@ serde_derive_internals 0.29.1 | MIT OR Apache-2.0
   Repository: https://github.com/serde-rs/serde
   Notices: rust/serde_derive_internals-0.29.1/LICENSE-APACHE, rust/serde_derive_internals-0.29.1/LICENSE-MIT
   Status: preserved
+serde_derive_internals 0.30.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/serde_derive_internals/serde_derive_internals-0.30.0.crate
+  Crate SHA-256: f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd
+  Repository: https://github.com/serde-rs/serde
+  Notices: rust/serde_derive_internals-0.30.0/LICENSE-APACHE, rust/serde_derive_internals-0.30.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+serde_fmt 1.1.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/serde_fmt/serde_fmt-1.1.0.crate
+  Crate SHA-256: 6e497af288b3b95d067a23a4f749f2861121ffcb2f6d8379310dcda040c345ed
+  Repository: https://github.com/KodrAus/serde_fmt.git
+  Notices: rust/serde_fmt-1.1.0/LICENSE-APACHE, rust/serde_fmt-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 serde_json 1.0.154 | MIT OR Apache-2.0
   https://static.crates.io/crates/serde_json/serde_json-1.0.154.crate
   Repository: https://github.com/serde-rs/json
   Notices: rust/serde_json-1.0.154/LICENSE-APACHE, rust/serde_json-1.0.154/LICENSE-MIT
   Status: preserved
+serde_json_lenient 0.2.4 | MIT/Apache-2.0
+  https://static.crates.io/crates/serde_json_lenient/serde_json_lenient-0.2.4.crate
+  Crate SHA-256: 0e033097bf0d2b59a62b42c18ebbb797503839b26afdda2c4e1415cb6c813540
+  Repository: https://github.com/google/serde_json_lenient
+  Notices: rust/serde_json_lenient-0.2.4/LICENSE-APACHE, rust/serde_json_lenient-0.2.4/LICENSE-MIT
+  Status: Preserved from the locked crate.
 serde_repr 0.1.21 | MIT OR Apache-2.0
   https://static.crates.io/crates/serde_repr/serde_repr-0.1.21.crate
   Repository: https://github.com/dtolnay/serde-repr
@@ -1187,6 +2321,18 @@ serde_spanned 1.1.2 | MIT OR Apache-2.0
   Repository: https://github.com/toml-rs/toml
   Notices: rust/serde_spanned-1.1.2/LICENSE-APACHE, rust/serde_spanned-1.1.2/LICENSE-MIT
   Status: preserved
+serde_spanned 1.1.3 | MIT OR Apache-2.0
+  https://static.crates.io/crates/serde_spanned/serde_spanned-1.1.3.crate
+  Crate SHA-256: 9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782
+  Repository: https://github.com/toml-rs/toml
+  Notices: rust/serde_spanned-1.1.3/LICENSE-APACHE, rust/serde_spanned-1.1.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
+serde_urlencoded 0.7.1 | MIT/Apache-2.0
+  https://static.crates.io/crates/serde_urlencoded/serde_urlencoded-0.7.1.crate
+  Crate SHA-256: d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd
+  Repository: https://github.com/nox/serde_urlencoded
+  Notices: rust/serde_urlencoded-0.7.1/LICENSE-APACHE, rust/serde_urlencoded-0.7.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 serde_with 3.24.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/serde_with/serde_with-3.24.0.crate
   Repository: https://github.com/jonasbb/serde_with/
@@ -1222,6 +2368,12 @@ sha1 0.11.0 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/hashes
   Notices: rust/sha1-0.11.0/LICENSE-APACHE, rust/sha1-0.11.0/LICENSE-MIT
   Status: preserved
+sha1_smol 1.0.1 | BSD-3-Clause
+  https://static.crates.io/crates/sha1_smol/sha1_smol-1.0.1.crate
+  Crate SHA-256: bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d
+  Repository: https://github.com/mitsuhiko/sha1-smol
+  Notices: rust/sha1_smol-1.0.1/AUTHORS, rust/sha1_smol-1.0.1/LICENSE
+  Status: Preserved from the locked crate.
 sha2 0.10.9 | MIT OR Apache-2.0
   https://static.crates.io/crates/sha2/sha2-0.10.9.crate
   Repository: https://github.com/RustCrypto/hashes
@@ -1232,6 +2384,12 @@ sha2 0.11.1 | MIT OR Apache-2.0
   Repository: https://github.com/RustCrypto/hashes
   Notices: rust/sha2-0.11.1/LICENSE-APACHE, rust/sha2-0.11.1/LICENSE-MIT
   Status: preserved
+shlex 1.3.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/shlex/shlex-1.3.0.crate
+  Crate SHA-256: 0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64
+  Repository: https://github.com/comex/rust-shlex
+  Notices: rust/shlex-1.3.0/LICENSE-APACHE, rust/shlex-1.3.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 shlex 2.0.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/shlex/shlex-2.0.1.crate
   Repository: https://github.com/comex/rust-shlex
@@ -1242,36 +2400,130 @@ simd-adler32 0.3.10 | MIT
   Repository: https://github.com/mcountryman/simd-adler32
   Notices: rust/simd-adler32-0.3.10/LICENSE.md
   Status: preserved
+simd_helpers 0.1.0 | MIT
+  https://static.crates.io/crates/simd_helpers/simd_helpers-0.1.0.crate
+  Crate SHA-256: 95890f873bec569a0362c235787f3aca6e1e887302ba4840839bcc6459c42da6
+  Repository: https://github.com/lu-zero/simd_helpers
+  Supplemental source (LICENSE): https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/LICENSE
+  Supplemental source (THIRD_PARTY_NOTICES.md): https://github.com/lu-zero/simd_helpers/blob/1f2abcdd342c33f85d9ccddeabc3e957583caa61/THIRD_PARTY_NOTICES.md
+  Notices: rust/simd_helpers-0.1.0/Cargo.toml.orig, rust/simd_helpers-0.1.0/LICENSE, rust/simd_helpers-0.1.0/THIRD_PARTY_NOTICES.md
+  Status: The crate declares MIT. The accompanying license and third-party notices come from a later upstream clarification that explicitly covers version 0.1.0.
+simdutf8 0.1.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/simdutf8/simdutf8-0.1.5.crate
+  Crate SHA-256: e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e
+  Repository: https://github.com/rusticstuff/simdutf8
+  Notices: rust/simdutf8-0.1.5/LICENSE-Apache, rust/simdutf8-0.1.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
+simplecss 0.2.2 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/simplecss/simplecss-0.2.2.crate
+  Crate SHA-256: 7a9c6883ca9c3c7c90e888de77b7a5c849c779d25d74a1269b0218b14e8b136c
+  Repository: https://github.com/linebender/simplecss
+  Notices: rust/simplecss-0.2.2/AUTHORS, rust/simplecss-0.2.2/LICENSE-APACHE, rust/simplecss-0.2.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
 siphasher 1.0.4 | MIT OR Apache-2.0
   https://static.crates.io/crates/siphasher/siphasher-1.0.4.crate
   Repository: https://github.com/jedisct1/rust-siphash
   Notices: rust/siphasher-1.0.4/COPYING, rust/siphasher-1.0.4/LICENSE-APACHE, rust/siphasher-1.0.4/LICENSE-MIT
   Status: preserved
+slab 0.4.12 | MIT
+  https://static.crates.io/crates/slab/slab-0.4.12.crate
+  Crate SHA-256: 0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5
+  Repository: https://github.com/tokio-rs/slab
+  Notices: rust/slab-0.4.12/LICENSE
+  Status: Preserved from the locked crate.
+slotmap 1.1.1 | Zlib
+  https://static.crates.io/crates/slotmap/slotmap-1.1.1.crate
+  Crate SHA-256: bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038
+  Repository: https://github.com/orlp/slotmap
+  Notices: rust/slotmap-1.1.1/LICENSE
+  Status: Preserved from the locked crate.
 smallvec 1.16.4 | MIT OR Apache-2.0
   https://static.crates.io/crates/smallvec/smallvec-1.16.4.crate
   Repository: https://github.com/servo/rust-smallvec
   Notices: rust/smallvec-1.16.4/LICENSE-APACHE, rust/smallvec-1.16.4/LICENSE-MIT
   Status: preserved
+smallvec 1.16.7 | MIT OR Apache-2.0
+  https://static.crates.io/crates/smallvec/smallvec-1.16.7.crate
+  Crate SHA-256: a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b
+  Repository: https://github.com/smallvec/smallvec
+  Notices: rust/smallvec-1.16.7/LICENSE-APACHE, rust/smallvec-1.16.7/LICENSE-MIT
+  Status: Preserved from the locked crate.
+smol 2.0.2 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/smol/smol-2.0.2.crate
+  Crate SHA-256: a33bd3e260892199c3ccfc487c88b2da2265080acb316cd920da72fdfd7c599f
+  Repository: https://github.com/smol-rs/smol
+  Notices: rust/smol-2.0.2/LICENSE-APACHE, rust/smol-2.0.2/LICENSE-MIT
+  Status: Preserved from the locked crate.
+snap 1.1.2 | BSD-3-Clause
+  https://static.crates.io/crates/snap/snap-1.1.2.crate
+  Crate SHA-256: 199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886
+  Repository: https://github.com/BurntSushi/rust-snappy
+  Notices: rust/snap-1.1.2/COPYING
+  Status: Preserved from the locked crate.
 socket2 0.6.5 | MIT OR Apache-2.0
   https://static.crates.io/crates/socket2/socket2-0.6.5.crate
   Repository: https://github.com/rust-lang/socket2
   Notices: rust/socket2-0.6.5/LICENSE-APACHE, rust/socket2-0.6.5/LICENSE-MIT
   Status: preserved
+socket2 0.6.7 | MIT OR Apache-2.0
+  https://static.crates.io/crates/socket2/socket2-0.6.7.crate
+  Crate SHA-256: 6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b
+  Repository: https://github.com/rust-lang/socket2
+  Notices: rust/socket2-0.6.7/LICENSE-APACHE, rust/socket2-0.6.7/LICENSE-MIT
+  Status: Preserved from the locked crate.
 softbuffer 0.4.8 | MIT OR Apache-2.0
   https://static.crates.io/crates/softbuffer/softbuffer-0.4.8.crate
   Repository: https://github.com/rust-windowing/softbuffer
   Notices: rust/softbuffer-0.4.8/LICENSE-APACHE, rust/softbuffer-0.4.8/LICENSE-MIT
   Status: preserved
+spin 0.9.9 | MIT
+  https://static.crates.io/crates/spin/spin-0.9.9.crate
+  Crate SHA-256: 3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e
+  Repository: https://github.com/mvdnes/spin-rs.git
+  Notices: rust/spin-0.9.9/LICENSE
+  Status: Preserved from the locked crate.
 stable_deref_trait 1.2.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/stable_deref_trait/stable_deref_trait-1.2.1.crate
   Repository: https://github.com/storyyeller/stable_deref_trait
   Notices: rust/stable_deref_trait-1.2.1/LICENSE-APACHE, rust/stable_deref_trait-1.2.1/LICENSE-MIT
   Status: preserved
+stacker 0.1.25 | MIT OR Apache-2.0
+  https://static.crates.io/crates/stacker/stacker-0.1.25.crate
+  Crate SHA-256: 707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967
+  Repository: https://github.com/rust-lang/stacker
+  Notices: rust/stacker-0.1.25/LICENSE-APACHE, rust/stacker-0.1.25/LICENSE-MIT
+  Status: Preserved from the locked crate.
+stacksafe 0.1.4 | Apache-2.0
+  https://static.crates.io/crates/stacksafe/stacksafe-0.1.4.crate
+  Crate SHA-256: 1d9c1172965d317e87ddb6d364a040d958b40a1db82b6ef97da26253a8b3d090
+  Repository: https://github.com/fast/stacksafe
+  Supplemental source (LICENSE): https://github.com/fast/stacksafe/blob/a5c029b7d3a5fe6771ecd79266b6e21313cfa174/LICENSE
+  Notices: rust/stacksafe-0.1.4/Cargo.toml.orig, rust/stacksafe-0.1.4/LICENSE
+  Status: Upstream repository license at the exact Cargo VCS revision.
+stacksafe-macro 0.1.4 | Apache-2.0
+  https://static.crates.io/crates/stacksafe-macro/stacksafe-macro-0.1.4.crate
+  Crate SHA-256: 172175341049678163e979d9107ca3508046d4d2a7c6682bee46ac541b17db69
+  Repository: https://github.com/fast/stacksafe
+  Supplemental source (LICENSE): https://github.com/fast/stacksafe/blob/a5c029b7d3a5fe6771ecd79266b6e21313cfa174/LICENSE
+  Notices: rust/stacksafe-macro-0.1.4/Cargo.toml.orig, rust/stacksafe-macro-0.1.4/LICENSE
+  Status: Upstream repository license at the exact Cargo VCS revision.
+static_assertions 1.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/static_assertions/static_assertions-1.1.0.crate
+  Crate SHA-256: a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f
+  Repository: https://github.com/nvzqz/static-assertions-rs
+  Notices: rust/static_assertions-1.1.0/LICENSE-APACHE, rust/static_assertions-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 static_vcruntime 3.0.0 | MIT OR Apache-2.0 OR Zlib
   https://static.crates.io/crates/static_vcruntime/static_vcruntime-3.0.0.crate
   Repository: https://github.com/ChrisDenton/static_vcruntime
   Notices: rust/static_vcruntime-3.0.0/LICENSE, rust/static_vcruntime-3.0.0/LICENSE-APACHE, rust/static_vcruntime-3.0.0/LICENSE-MIT, rust/static_vcruntime-3.0.0/LICENSE-ZLIB
   Status: preserved
+strict-num 0.1.1 | MIT
+  https://static.crates.io/crates/strict-num/strict-num-0.1.1.crate
+  Crate SHA-256: 6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731
+  Repository: https://github.com/RazrFalcon/strict-num
+  Notices: rust/strict-num-0.1.1/LICENSE
+  Status: Preserved from the locked crate.
 string_cache 0.9.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/string_cache/string_cache-0.9.0.crate
   Repository: https://github.com/servo/string-cache
@@ -1287,11 +2539,36 @@ strsim 0.11.1 | MIT
   Repository: https://github.com/rapidfuzz/strsim-rs
   Notices: rust/strsim-0.11.1/LICENSE
   Status: preserved
+strum 0.27.2 | MIT
+  https://static.crates.io/crates/strum/strum-0.27.2.crate
+  Crate SHA-256: af23d6f6c1a224baef9d3f61e287d2761385a5b88fdab4eb4c6f11aeb54c4bcf
+  Repository: https://github.com/Peternator7/strum
+  Notices: rust/strum-0.27.2/LICENSE
+  Status: Preserved from the locked crate.
+strum_macros 0.27.2 | MIT
+  https://static.crates.io/crates/strum_macros/strum_macros-0.27.2.crate
+  Crate SHA-256: 7695ce3845ea4b33927c055a39dc438a45b059f7c1b3d91d38d10355fb8cbca7
+  Repository: https://github.com/Peternator7/strum
+  Notices: rust/strum_macros-0.27.2/LICENSE
+  Status: Preserved from the locked crate.
 subtle 2.6.1 | BSD-3-Clause
   https://static.crates.io/crates/subtle/subtle-2.6.1.crate
   Repository: https://github.com/dalek-cryptography/subtle
   Notices: rust/subtle-2.6.1/LICENSE
   Status: preserved
+svg_fmt 0.4.5 | MIT/Apache-2.0
+  https://static.crates.io/crates/svg_fmt/svg_fmt-0.4.5.crate
+  Crate SHA-256: 0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb
+  Repository: https://github.com/nical/rust_debug
+  Supplemental source (LICENSE): https://github.com/nical/rust_debug/blob/93f414cd572b5c2781df93dbdc068ed13443d05a/LICENSE
+  Notices: rust/svg_fmt-0.4.5/Cargo.toml.orig, rust/svg_fmt-0.4.5/LICENSE
+  Status: Upstream repository license at the exact Cargo VCS revision.
+svgtypes 0.15.3 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/svgtypes/svgtypes-0.15.3.crate
+  Crate SHA-256: 68c7541fff44b35860c1a7a47a7cadf3e4a304c457b58f9870d9706ece028afc
+  Repository: https://github.com/linebender/svgtypes
+  Notices: rust/svgtypes-0.15.3/AUTHORS, rust/svgtypes-0.15.3/LICENSE-APACHE, rust/svgtypes-0.15.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
 syn 2.0.119 | MIT OR Apache-2.0
   https://static.crates.io/crates/syn/syn-2.0.119.crate
   Repository: https://github.com/dtolnay/syn
@@ -1302,11 +2579,30 @@ syn 3.0.9 | MIT OR Apache-2.0
   Repository: https://github.com/dtolnay/syn
   Notices: rust/syn-3.0.9/LICENSE-APACHE, rust/syn-3.0.9/LICENSE-MIT
   Status: preserved
+sync_wrapper 1.0.3 | Apache-2.0
+  https://static.crates.io/crates/sync_wrapper/sync_wrapper-1.0.3.crate
+  Crate SHA-256: 38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb
+  Repository: https://github.com/Actyx/sync_wrapper
+  Notices: rust/sync_wrapper-1.0.3/LICENSE
+  Status: Preserved from the locked crate.
 synstructure 0.14.0 | MIT
   https://static.crates.io/crates/synstructure/synstructure-0.14.0.crate
   Repository: https://github.com/mystor/synstructure
   Notices: rust/synstructure-0.14.0/LICENSE
   Status: preserved
+taffy 0.9.0 | MIT
+  https://static.crates.io/crates/taffy/taffy-0.9.0.crate
+  Crate SHA-256: a13e5d13f79d558b5d353a98072ca8ca0e99da429467804de959aa8c83c9a004
+  Repository: https://github.com/DioxusLabs/taffy
+  Supplemental source (LICENSE.md): https://github.com/DioxusLabs/taffy/blob/599b1b7d7410d97e13bafc4c01fbe6d7a9cf060a/LICENSE.md
+  Notices: rust/taffy-0.9.0/Cargo.toml.orig, rust/taffy-0.9.0/LICENSE.md
+  Status: Upstream repository license at the exact Cargo VCS revision.
+take-until 0.2.0 | MIT
+  https://static.crates.io/crates/take-until/take-until-0.2.0.crate
+  Crate SHA-256: 8bdb6fa0dfa67b38c1e66b7041ba9dcf23b99d8121907cd31c807a332f7a0bbb
+  Repository: https://github.com/hdevalke/take-until.git
+  Notices: rust/take-until-0.2.0/LICENSE
+  Status: Preserved from the locked crate.
 tao 0.37.2 | Apache-2.0
   https://static.crates.io/crates/tao/tao-0.37.2.crate
   Repository: https://github.com/tauri-apps/tao
@@ -1317,6 +2613,12 @@ tar 0.4.46 | MIT OR Apache-2.0
   Repository: https://github.com/composefs/tar-rs
   Notices: rust/tar-0.4.46/LICENSE-APACHE, rust/tar-0.4.46/LICENSE-MIT
   Status: preserved
+target-features 0.1.6 | MIT OR Apache-2.0
+  https://static.crates.io/crates/target-features/target-features-0.1.6.crate
+  Crate SHA-256: c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5
+  Repository: https://github.com/calebzulawski/target-features
+  Notices: rust/target-features-0.1.6/LICENSE-APACHE, rust/target-features-0.1.6/LICENSE-MIT
+  Status: Preserved from the locked crate.
 tauri 2.12.5 | Apache-2.0 OR MIT
   https://static.crates.io/crates/tauri/tauri-2.12.5.crate
   Repository: https://github.com/tauri-apps/tauri
@@ -1367,16 +2669,34 @@ tempfile 3.27.0 | MIT OR Apache-2.0
   Repository: https://github.com/Stebalien/tempfile
   Notices: rust/tempfile-3.27.0/LICENSE-APACHE, rust/tempfile-3.27.0/LICENSE-MIT
   Status: preserved
+tendril 0.4.3 | MIT/Apache-2.0
+  https://static.crates.io/crates/tendril/tendril-0.4.3.crate
+  Crate SHA-256: d24a120c5fc464a3458240ee02c299ebcb9d67b5249c8848b09d639dca8d7bb0
+  Repository: https://github.com/servo/tendril
+  Notices: rust/tendril-0.4.3/LICENSE-APACHE, rust/tendril-0.4.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
 tendril 0.5.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/tendril/tendril-0.5.1.crate
   Repository: https://github.com/servo/html5ever
   Notices: rust/tendril-0.5.1/LICENSE-APACHE, rust/tendril-0.5.1/LICENSE-MIT
   Status: preserved
+thiserror 1.0.69 | MIT OR Apache-2.0
+  https://static.crates.io/crates/thiserror/thiserror-1.0.69.crate
+  Crate SHA-256: b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52
+  Repository: https://github.com/dtolnay/thiserror
+  Notices: rust/thiserror-1.0.69/LICENSE-APACHE, rust/thiserror-1.0.69/LICENSE-MIT
+  Status: Preserved from the locked crate.
 thiserror 2.0.21 | MIT OR Apache-2.0
   https://static.crates.io/crates/thiserror/thiserror-2.0.21.crate
   Repository: https://github.com/dtolnay/thiserror
   Notices: rust/thiserror-2.0.21/LICENSE-APACHE, rust/thiserror-2.0.21/LICENSE-MIT
   Status: preserved
+thiserror-impl 1.0.69 | MIT OR Apache-2.0
+  https://static.crates.io/crates/thiserror-impl/thiserror-impl-1.0.69.crate
+  Crate SHA-256: 4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1
+  Repository: https://github.com/dtolnay/thiserror
+  Notices: rust/thiserror-impl-1.0.69/LICENSE-APACHE, rust/thiserror-impl-1.0.69/LICENSE-MIT
+  Status: Preserved from the locked crate.
 thiserror-impl 2.0.21 | MIT OR Apache-2.0
   https://static.crates.io/crates/thiserror-impl/thiserror-impl-2.0.21.crate
   Repository: https://github.com/dtolnay/thiserror
@@ -1402,6 +2722,18 @@ time-macros 0.2.32 | MIT OR Apache-2.0
   Repository: https://github.com/time-rs/time
   Notices: rust/time-macros-0.2.32/LICENSE-Apache, rust/time-macros-0.2.32/LICENSE-MIT
   Status: preserved
+tiny-skia 0.11.4 | BSD-3-Clause
+  https://static.crates.io/crates/tiny-skia/tiny-skia-0.11.4.crate
+  Crate SHA-256: 83d13394d44dae3207b52a326c0c85a8bf87f1541f23b0d143811088497b09ab
+  Repository: https://github.com/RazrFalcon/tiny-skia
+  Notices: rust/tiny-skia-0.11.4/LICENSE
+  Status: Preserved from the locked crate.
+tiny-skia-path 0.11.4 | BSD-3-Clause
+  https://static.crates.io/crates/tiny-skia-path/tiny-skia-path-0.11.4.crate
+  Crate SHA-256: 9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93
+  Repository: https://github.com/RazrFalcon/tiny-skia/tree/master/path
+  Notices: rust/tiny-skia-path-0.11.4/LICENSE
+  Status: Preserved from the locked crate.
 tinystr 0.8.5 | Unicode-3.0
   https://static.crates.io/crates/tinystr/tinystr-0.8.5.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -1417,26 +2749,92 @@ tokio 1.54.1 | MIT
   Repository: https://github.com/tokio-rs/tokio
   Notices: rust/tokio-1.54.1/LICENSE
   Status: preserved
+tokio 1.55.0 | MIT
+  https://static.crates.io/crates/tokio/tokio-1.55.0.crate
+  Crate SHA-256: ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e
+  Repository: https://github.com/tokio-rs/tokio
+  Notices: rust/tokio-1.55.0/LICENSE
+  Status: Preserved from the locked crate.
+tokio-rustls 0.26.6 | MIT OR Apache-2.0
+  https://static.crates.io/crates/tokio-rustls/tokio-rustls-0.26.6.crate
+  Crate SHA-256: c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db
+  Repository: https://github.com/rustls/tokio-rustls
+  Notices: rust/tokio-rustls-0.26.6/LICENSE-APACHE, rust/tokio-rustls-0.26.6/LICENSE-MIT
+  Status: Preserved from the locked crate.
+tokio-socks 0.5.3 | MIT
+  https://static.crates.io/crates/tokio-socks/tokio-socks-0.5.3.crate
+  Crate SHA-256: a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615
+  Repository: https://github.com/sticnarf/tokio-socks
+  Notices: rust/tokio-socks-0.5.3/LICENSE
+  Status: Preserved from the locked crate.
+tokio-util 0.7.20 | MIT
+  https://static.crates.io/crates/tokio-util/tokio-util-0.7.20.crate
+  Crate SHA-256: e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b
+  Repository: https://github.com/tokio-rs/tokio
+  Notices: rust/tokio-util-0.7.20/LICENSE
+  Status: Preserved from the locked crate.
 toml 1.1.8+spec-1.1.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/toml/toml-1.1.8+spec-1.1.0.crate
   Repository: https://github.com/toml-rs/toml
   Notices: rust/toml-1.1.8+spec-1.1.0/LICENSE-APACHE, rust/toml-1.1.8+spec-1.1.0/LICENSE-MIT
   Status: preserved
+toml 1.2.1+spec-1.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/toml/toml-1.2.1+spec-1.1.0.crate
+  Crate SHA-256: d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7
+  Repository: https://github.com/toml-rs/toml
+  Notices: rust/toml-1.2.1+spec-1.1.0/LICENSE-APACHE, rust/toml-1.2.1+spec-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 toml_datetime 1.1.2+spec-1.1.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/toml_datetime/toml_datetime-1.1.2+spec-1.1.0.crate
   Repository: https://github.com/toml-rs/toml
   Notices: rust/toml_datetime-1.1.2+spec-1.1.0/LICENSE-APACHE, rust/toml_datetime-1.1.2+spec-1.1.0/LICENSE-MIT
   Status: preserved
+toml_datetime 1.1.3+spec-1.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/toml_datetime/toml_datetime-1.1.3+spec-1.1.0.crate
+  Crate SHA-256: 173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49
+  Repository: https://github.com/toml-rs/toml
+  Notices: rust/toml_datetime-1.1.3+spec-1.1.0/LICENSE-APACHE, rust/toml_datetime-1.1.3+spec-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 toml_parser 1.1.5+spec-1.1.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/toml_parser/toml_parser-1.1.5+spec-1.1.0.crate
   Repository: https://github.com/toml-rs/toml
   Notices: rust/toml_parser-1.1.5+spec-1.1.0/LICENSE-APACHE, rust/toml_parser-1.1.5+spec-1.1.0/LICENSE-MIT
   Status: preserved
+toml_parser 1.1.7+spec-1.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/toml_parser/toml_parser-1.1.7+spec-1.1.0.crate
+  Crate SHA-256: 0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a
+  Repository: https://github.com/toml-rs/toml
+  Notices: rust/toml_parser-1.1.7+spec-1.1.0/LICENSE-APACHE, rust/toml_parser-1.1.7+spec-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 toml_writer 1.1.3+spec-1.1.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/toml_writer/toml_writer-1.1.3+spec-1.1.0.crate
   Repository: https://github.com/toml-rs/toml
   Notices: rust/toml_writer-1.1.3+spec-1.1.0/LICENSE-APACHE, rust/toml_writer-1.1.3+spec-1.1.0/LICENSE-MIT
   Status: preserved
+toml_writer 1.2.0+spec-1.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/toml_writer/toml_writer-1.2.0+spec-1.1.0.crate
+  Crate SHA-256: 009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a
+  Repository: https://github.com/toml-rs/toml
+  Notices: rust/toml_writer-1.2.0+spec-1.1.0/LICENSE-APACHE, rust/toml_writer-1.2.0+spec-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+tower 0.5.3 | MIT
+  https://static.crates.io/crates/tower/tower-0.5.3.crate
+  Crate SHA-256: ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4
+  Repository: https://github.com/tower-rs/tower
+  Notices: rust/tower-0.5.3/LICENSE
+  Status: Preserved from the locked crate.
+tower-layer 0.3.3 | MIT
+  https://static.crates.io/crates/tower-layer/tower-layer-0.3.3.crate
+  Crate SHA-256: 121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e
+  Repository: https://github.com/tower-rs/tower
+  Notices: rust/tower-layer-0.3.3/LICENSE
+  Status: Preserved from the locked crate.
+tower-service 0.3.3 | MIT
+  https://static.crates.io/crates/tower-service/tower-service-0.3.3.crate
+  Crate SHA-256: 8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3
+  Repository: https://github.com/tower-rs/tower
+  Notices: rust/tower-service-0.3.3/LICENSE
+  Status: Preserved from the locked crate.
 tracing 0.1.44 | MIT
   https://static.crates.io/crates/tracing/tracing-0.1.44.crate
   Repository: https://github.com/tokio-rs/tracing
@@ -1457,6 +2855,18 @@ tray-icon 0.25.1 | MIT OR Apache-2.0
   Repository: https://github.com/tauri-apps/tray-icon
   Notices: rust/tray-icon-0.25.1/LICENSE-APACHE, rust/tray-icon-0.25.1/LICENSE-MIT, rust/tray-icon-0.25.1/LICENSE.spdx
   Status: preserved
+try-lock 0.2.5 | MIT
+  https://static.crates.io/crates/try-lock/try-lock-0.2.5.crate
+  Crate SHA-256: e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b
+  Repository: https://github.com/seanmonstar/try-lock
+  Notices: rust/try-lock-0.2.5/LICENSE
+  Status: Preserved from the locked crate.
+ttf-parser 0.25.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/ttf-parser/ttf-parser-0.25.1.crate
+  Crate SHA-256: d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31
+  Repository: https://github.com/harfbuzz/ttf-parser
+  Notices: rust/ttf-parser-0.25.1/LICENSE-APACHE, rust/ttf-parser-0.25.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 twox-hash 2.1.5 | MIT
   https://static.crates.io/crates/twox-hash/twox-hash-2.1.5.crate
   Repository: https://github.com/shepmaster/twox-hash
@@ -1494,16 +2904,64 @@ unegg 0.2.1 | MIT
   Repository: https://github.com/alkegi/unegg
   Notices: rust/unegg-0.2.1/LICENSE
   Status: preserved
+unicase 2.10.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/unicase/unicase-2.10.0.crate
+  Crate SHA-256: 357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f
+  Repository: https://github.com/seanmonstar/unicase
+  Notices: rust/unicase-2.10.0/LICENSE-APACHE, rust/unicase-2.10.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+unicode-bidi 0.3.18 | MIT OR Apache-2.0
+  https://static.crates.io/crates/unicode-bidi/unicode-bidi-0.3.18.crate
+  Crate SHA-256: 5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5
+  Repository: https://github.com/servo/unicode-bidi
+  Notices: rust/unicode-bidi-0.3.18/AUTHORS, rust/unicode-bidi-0.3.18/COPYRIGHT, rust/unicode-bidi-0.3.18/LICENSE-APACHE, rust/unicode-bidi-0.3.18/LICENSE-MIT
+  Status: Preserved from the locked crate.
+unicode-bidi-mirroring 0.4.0 | MIT/Apache-2.0
+  https://static.crates.io/crates/unicode-bidi-mirroring/unicode-bidi-mirroring-0.4.0.crate
+  Crate SHA-256: 5dfa6e8c60bb66d49db113e0125ee8711b7647b5579dc7f5f19c42357ed039fe
+  Repository: https://github.com/RazrFalcon/unicode-bidi-mirroring
+  Notices: rust/unicode-bidi-mirroring-0.4.0/LICENSE-APACHE, rust/unicode-bidi-mirroring-0.4.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+unicode-ccc 0.4.0 | MIT/Apache-2.0
+  https://static.crates.io/crates/unicode-ccc/unicode-ccc-0.4.0.crate
+  Crate SHA-256: ce61d488bcdc9bc8b5d1772c404828b17fc481c0a582b5581e95fb233aef503e
+  Repository: https://github.com/RazrFalcon/unicode-ccc
+  Notices: rust/unicode-ccc-0.4.0/LICENSE-APACHE, rust/unicode-ccc-0.4.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 unicode-ident 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0
   https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate
   Repository: https://github.com/dtolnay/unicode-ident
   Notices: rust/unicode-ident-1.0.27/LICENSE-APACHE, rust/unicode-ident-1.0.27/LICENSE-MIT, rust/unicode-ident-1.0.27/LICENSE-UNICODE
   Status: preserved
+unicode-properties 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0
+  https://static.crates.io/crates/unicode-properties/unicode-properties-0.1.5.crate
+  Crate SHA-256: 993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833
+  Repository: https://github.com/unicode-rs/unicode-properties
+  Notices: rust/unicode-properties-0.1.5/COPYRIGHT, rust/unicode-properties-0.1.5/LICENSE-APACHE, rust/unicode-properties-0.1.5/LICENSE-MIT, rust/unicode-properties-0.1.5/LICENSE-UNICODE
+  Status: Preserved from the locked crate.
+unicode-script 0.5.9 | MIT OR Apache-2.0
+  https://static.crates.io/crates/unicode-script/unicode-script-0.5.9.crate
+  Crate SHA-256: aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf
+  Repository: https://github.com/unicode-rs/unicode-script
+  Notices: rust/unicode-script-0.5.9/LICENSE-APACHE, rust/unicode-script-0.5.9/LICENSE-MIT
+  Status: Preserved from the locked crate.
 unicode-segmentation 1.13.3 | MIT OR Apache-2.0
   https://static.crates.io/crates/unicode-segmentation/unicode-segmentation-1.13.3.crate
   Repository: https://github.com/unicode-rs/unicode-segmentation
   Notices: rust/unicode-segmentation-1.13.3/COPYRIGHT, rust/unicode-segmentation-1.13.3/LICENSE-APACHE, rust/unicode-segmentation-1.13.3/LICENSE-MIT
   Status: preserved
+unicode-vo 0.1.0 | MIT/Apache-2.0
+  https://static.crates.io/crates/unicode-vo/unicode-vo-0.1.0.crate
+  Crate SHA-256: b1d386ff53b415b7fe27b50bb44679e2cc4660272694b7b6f3326d8480823a94
+  Repository: https://github.com/RazrFalcon/unicode-vo
+  Notices: rust/unicode-vo-0.1.0/LICENSE-APACHE, rust/unicode-vo-0.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+untrusted 0.9.0 | ISC
+  https://static.crates.io/crates/untrusted/untrusted-0.9.0.crate
+  Crate SHA-256: 8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1
+  Repository: https://github.com/briansmith/untrusted
+  Notices: rust/untrusted-0.9.0/LICENSE.txt
+  Status: Preserved from the locked crate.
 url 2.5.9 | MIT OR Apache-2.0
   https://static.crates.io/crates/url/url-2.5.9.crate
   Repository: https://github.com/servo/rust-url
@@ -1514,16 +2972,63 @@ urlpattern 0.6.0 | MIT
   Repository: https://github.com/denoland/rust-urlpattern
   Notices: rust/urlpattern-0.6.0/LICENSE
   Status: preserved
+usvg 0.45.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/usvg/usvg-0.45.1.crate
+  Crate SHA-256: 80be9b06fbae3b8b303400ab20778c80bbaf338f563afe567cf3c9eea17b47ef
+  Repository: https://github.com/linebender/resvg
+  Notices: rust/usvg-0.45.1/LICENSE-APACHE, rust/usvg-0.45.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+utf-8 0.7.6 | MIT OR Apache-2.0
+  https://static.crates.io/crates/utf-8/utf-8-0.7.6.crate
+  Crate SHA-256: 09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9
+  Repository: https://github.com/SimonSapin/rust-utf8
+  Notices: rust/utf-8-0.7.6/LICENSE-APACHE, rust/utf-8-0.7.6/LICENSE-MIT
+  Status: Preserved from the locked crate.
 utf8_iter 1.0.4 | Apache-2.0 OR MIT
   https://static.crates.io/crates/utf8_iter/utf8_iter-1.0.4.crate
   Repository: https://github.com/hsivonen/utf8_iter
   Notices: rust/utf8_iter-1.0.4/COPYRIGHT, rust/utf8_iter-1.0.4/LICENSE-APACHE, rust/utf8_iter-1.0.4/LICENSE-MIT
   Status: preserved
+utf8_iter 1.1.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/utf8_iter/utf8_iter-1.1.0.crate
+  Crate SHA-256: af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0
+  Repository: https://github.com/hsivonen/utf8_iter
+  Notices: rust/utf8_iter-1.1.0/COPYRIGHT, rust/utf8_iter-1.1.0/LICENSE-APACHE, rust/utf8_iter-1.1.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
+utf_types 1.0.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/utf_types/utf_types-1.0.0.crate
+  Crate SHA-256: 3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6
+  Repository: https://github.com/hsivonen/utf_types
+  Notices: rust/utf_types-1.0.0/COPYRIGHT, rust/utf_types-1.0.0/LICENSE-APACHE, rust/utf_types-1.0.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 uuid 1.29.0 | Apache-2.0 OR MIT
   https://static.crates.io/crates/uuid/uuid-1.29.0.crate
   Repository: https://github.com/uuid-rs/uuid
   Notices: rust/uuid-1.29.0/LICENSE-APACHE, rust/uuid-1.29.0/LICENSE-MIT
   Status: preserved
+uuid 1.29.3 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/uuid/uuid-1.29.3.crate
+  Crate SHA-256: 3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64
+  Repository: https://github.com/uuid-rs/uuid
+  Notices: rust/uuid-1.29.3/LICENSE-APACHE, rust/uuid-1.29.3/LICENSE-MIT
+  Status: Preserved from the locked crate.
+v_frame 0.3.9 | BSD-2-Clause
+  https://static.crates.io/crates/v_frame/v_frame-0.3.9.crate
+  Crate SHA-256: 666b7727c8875d6ab5db9533418d7c764233ac9c0cff1d469aec8fa127597be2
+  Repository: https://github.com/rust-av/v_frame
+  Notices: rust/v_frame-0.3.9/LICENSE
+  Status: Preserved from the locked crate.
+value-bag 1.14.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/value-bag/value-bag-1.14.1.crate
+  Crate SHA-256: 2799ffb329a792ecfd902b71306c8a815a6ef1c0470fa9953a6aa4d4cecbe511
+  Repository: https://github.com/sval-rs/value-bag
+  Notices: rust/value-bag-1.14.1/LICENSE-APACHE, rust/value-bag-1.14.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
+value-bag-serde1 1.14.1 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/value-bag-serde1/value-bag-serde1-1.14.1.crate
+  Crate SHA-256: 0941feceafbe7a8f59ea1096d45b97002884a41306315ad797b3684b63a81d8c
+  Notices: rust/value-bag-serde1-1.14.1/LICENSE-APACHE, rust/value-bag-serde1-1.14.1/LICENSE-MIT
+  Status: Preserved from the locked crate.
 version_check 0.9.5 | MIT/Apache-2.0
   https://static.crates.io/crates/version_check/version_check-0.9.5.crate
   Repository: https://github.com/SergioBenitez/version_check
@@ -1539,11 +3044,29 @@ vswhom-sys 0.1.3 | MIT
   Repository: https://github.com/nabijaczleweli/vswhom-sys.rs
   Notices: rust/vswhom-sys-0.1.3/LICENSE
   Status: preserved
+waker-fn 1.2.0 | Apache-2.0 OR MIT
+  https://static.crates.io/crates/waker-fn/waker-fn-1.2.0.crate
+  Crate SHA-256: 317211a0dc0ceedd78fb2ca9a44aed3d7b9b26f81870d485c07122b4350673b7
+  Repository: https://github.com/smol-rs/waker-fn
+  Notices: rust/waker-fn-1.2.0/LICENSE-APACHE, rust/waker-fn-1.2.0/LICENSE-MIT
+  Status: Preserved from the locked crate.
 walkdir 2.5.0 | Unlicense/MIT
   https://static.crates.io/crates/walkdir/walkdir-2.5.0.crate
   Repository: https://github.com/BurntSushi/walkdir
   Notices: rust/walkdir-2.5.0/COPYING, rust/walkdir-2.5.0/LICENSE-MIT
   Status: preserved
+walkdir 2.5.1 | Unlicense/MIT
+  https://static.crates.io/crates/walkdir/walkdir-2.5.1.crate
+  Crate SHA-256: b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403
+  Repository: https://github.com/BurntSushi/walkdir
+  Notices: rust/walkdir-2.5.1/COPYING, rust/walkdir-2.5.1/LICENSE-MIT, rust/walkdir-2.5.1/UNLICENSE
+  Status: Preserved from the locked crate.
+want 0.3.2 | MIT
+  https://static.crates.io/crates/want/want-0.3.2.crate
+  Crate SHA-256: ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b
+  Repository: https://github.com/seanmonstar/want
+  Notices: rust/want-0.3.2/LICENSE
+  Status: Preserved from the locked crate.
 web-time 1.1.0 | MIT OR Apache-2.0
   https://static.crates.io/crates/web-time/web-time-1.1.0.crate
   Repository: https://github.com/daxpedda/web-time
@@ -1574,6 +3097,18 @@ weezl 0.1.12 | MIT OR Apache-2.0
   Repository: https://github.com/image-rs/weezl
   Notices: rust/weezl-0.1.12/LICENSE-APACHE, rust/weezl-0.1.12/LICENSE-MIT
   Status: preserved
+which 6.0.3 | MIT
+  https://static.crates.io/crates/which/which-6.0.3.crate
+  Crate SHA-256: b4ee928febd44d98f2f459a4a79bd4d928591333a494a10a868418ac1b39cf1f
+  Repository: https://github.com/harryfei/which-rs.git
+  Notices: rust/which-6.0.3/LICENSE.txt
+  Status: Preserved from the locked crate.
+winapi 0.3.9 | MIT/Apache-2.0
+  https://static.crates.io/crates/winapi/winapi-0.3.9.crate
+  Crate SHA-256: 5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419
+  Repository: https://github.com/retep998/winapi-rs
+  Notices: rust/winapi-0.3.9/LICENSE-APACHE, rust/winapi-0.3.9/LICENSE-MIT
+  Status: Preserved from the locked crate.
 winapi-util 0.1.11 | Unlicense OR MIT
   https://static.crates.io/crates/winapi-util/winapi-util-0.1.11.crate
   Repository: https://github.com/BurntSushi/winapi-util
@@ -1584,21 +3119,45 @@ window-vibrancy 0.8.1 | Apache-2.0 OR MIT
   Repository: https://github.com/tauri-apps/tauri-plugin-vibrancy
   Notices: rust/window-vibrancy-0.8.1/LICENSE-APACHE, rust/window-vibrancy-0.8.1/LICENSE-MIT, rust/window-vibrancy-0.8.1/LICENSE.spdx
   Status: preserved
+windows 0.61.3 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows/windows-0.61.3.crate
+  Crate SHA-256: 9babd3a767a4c1aef6900409f85f5d53ce2544ccdfaa86dad48c91782c6d6893
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-0.61.3/license-apache-2.0, rust/windows-0.61.3/license-mit
+  Status: Preserved from the locked crate.
 windows 0.62.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows/windows-0.62.2.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-0.62.2/license-apache-2.0, rust/windows-0.62.2/license-mit
   Status: preserved
+windows-collections 0.2.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-collections/windows-collections-0.2.0.crate
+  Crate SHA-256: 3beeceb5e5cfd9eb1d76b381630e82c4241ccd0d27f1a39ed41b2760b255c5e8
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-collections-0.2.0/license-apache-2.0, rust/windows-collections-0.2.0/license-mit
+  Status: Preserved from the locked crate.
 windows-collections 0.3.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-collections/windows-collections-0.3.2.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-collections-0.3.2/license-apache-2.0, rust/windows-collections-0.3.2/license-mit
   Status: preserved
+windows-core 0.61.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-core/windows-core-0.61.2.crate
+  Crate SHA-256: c0fdd3ddb90610c7638aa2b3a3ab2904fb9e5cdbecc643ddb3647212781c4ae3
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-core-0.61.2/license-apache-2.0, rust/windows-core-0.61.2/license-mit
+  Status: Preserved from the locked crate.
 windows-core 0.62.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-core/windows-core-0.62.2.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-core-0.62.2/license-apache-2.0, rust/windows-core-0.62.2/license-mit
   Status: preserved
+windows-future 0.2.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-future/windows-future-0.2.1.crate
+  Crate SHA-256: fc6a41e98427b19fe4b73c550f060b59fa592d7d686537eebf9385621bfbad8e
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-future-0.2.1/license-apache-2.0, rust/windows-future-0.2.1/license-mit
+  Status: Preserved from the locked crate.
 windows-future 0.3.2 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-future/windows-future-0.3.2.crate
   Repository: https://github.com/microsoft/windows-rs
@@ -1614,21 +3173,69 @@ windows-interface 0.59.3 | MIT OR Apache-2.0
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-interface-0.59.3/license-apache-2.0, rust/windows-interface-0.59.3/license-mit
   Status: preserved
+windows-link 0.1.3 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-link/windows-link-0.1.3.crate
+  Crate SHA-256: 5e6ad25900d524eaabdbbb96d20b4311e1e7ae1699af4fb28c17ae66c80d798a
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-link-0.1.3/license-apache-2.0, rust/windows-link-0.1.3/license-mit
+  Status: Preserved from the locked crate.
+windows-link 0.101.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-link/windows-link-0.101.0.crate
+  Crate SHA-256: f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-link-0.101.0/license-apache-2.0, rust/windows-link-0.101.0/license-mit
+  Status: Preserved from the locked crate.
 windows-link 0.2.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-link/windows-link-0.2.1.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-link-0.2.1/license-apache-2.0, rust/windows-link-0.2.1/license-mit
   Status: preserved
+windows-numerics 0.2.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-numerics/windows-numerics-0.2.0.crate
+  Crate SHA-256: 9150af68066c4c5c07ddc0ce30421554771e528bde427614c61038bc2c92c2b1
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-numerics-0.2.0/license-apache-2.0, rust/windows-numerics-0.2.0/license-mit
+  Status: Preserved from the locked crate.
 windows-numerics 0.3.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-numerics/windows-numerics-0.3.1.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-numerics-0.3.1/license-apache-2.0, rust/windows-numerics-0.3.1/license-mit
   Status: preserved
+windows-registry 0.4.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-registry/windows-registry-0.4.0.crate
+  Crate SHA-256: 4286ad90ddb45071efd1a66dfa43eb02dd0dfbae1545ad6cc3c51cf34d7e8ba3
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-registry-0.4.0/license-apache-2.0, rust/windows-registry-0.4.0/license-mit
+  Status: Preserved from the locked crate.
+windows-registry 0.5.3 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-registry/windows-registry-0.5.3.crate
+  Crate SHA-256: 5b8a9ed28765efc97bbc954883f4e6796c33a06546ebafacbabee9696967499e
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-registry-0.5.3/license-apache-2.0, rust/windows-registry-0.5.3/license-mit
+  Status: Preserved from the locked crate.
+windows-result 0.3.4 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-result/windows-result-0.3.4.crate
+  Crate SHA-256: 56f42bd332cc6c8eac5af113fc0c1fd6a8fd2aa08a0119358686e5160d0586c6
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-result-0.3.4/license-apache-2.0, rust/windows-result-0.3.4/license-mit
+  Status: Preserved from the locked crate.
 windows-result 0.4.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-result/windows-result-0.4.1.crate
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-result-0.4.1/license-apache-2.0, rust/windows-result-0.4.1/license-mit
   Status: preserved
+windows-strings 0.3.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-strings/windows-strings-0.3.1.crate
+  Crate SHA-256: 87fa48cc5d406560701792be122a10132491cff9d0aeb23583cc2dcafc847319
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-strings-0.3.1/license-apache-2.0, rust/windows-strings-0.3.1/license-mit
+  Status: Preserved from the locked crate.
+windows-strings 0.4.2 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-strings/windows-strings-0.4.2.crate
+  Crate SHA-256: 56e6c93f3a0c3b36176cb1327a4958a0353d5d166c2a35cb268ace15e91d3b57
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-strings-0.4.2/license-apache-2.0, rust/windows-strings-0.4.2/license-mit
+  Status: Preserved from the locked crate.
 windows-strings 0.5.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-strings/windows-strings-0.5.1.crate
   Repository: https://github.com/microsoft/windows-rs
@@ -1649,6 +3256,18 @@ windows-targets 0.52.6 | MIT OR Apache-2.0
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows-targets-0.52.6/license-apache-2.0, rust/windows-targets-0.52.6/license-mit
   Status: preserved
+windows-targets 0.53.5 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-targets/windows-targets-0.53.5.crate
+  Crate SHA-256: 4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-targets-0.53.5/license-apache-2.0, rust/windows-targets-0.53.5/license-mit
+  Status: Preserved from the locked crate.
+windows-threading 0.1.0 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows-threading/windows-threading-0.1.0.crate
+  Crate SHA-256: b66463ad2e0ea3bbf808b7f1d371311c80e115c0b71d60efc142cafbcfb057a6
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows-threading-0.1.0/license-apache-2.0, rust/windows-threading-0.1.0/license-mit
+  Status: Preserved from the locked crate.
 windows-threading 0.2.1 | MIT OR Apache-2.0
   https://static.crates.io/crates/windows-threading/windows-threading-0.2.1.crate
   Repository: https://github.com/microsoft/windows-rs
@@ -1669,16 +3288,40 @@ windows_x86_64_msvc 0.52.6 | MIT OR Apache-2.0
   Repository: https://github.com/microsoft/windows-rs
   Notices: rust/windows_x86_64_msvc-0.52.6/license-apache-2.0, rust/windows_x86_64_msvc-0.52.6/license-mit
   Status: preserved
+windows_x86_64_msvc 0.53.1 | MIT OR Apache-2.0
+  https://static.crates.io/crates/windows_x86_64_msvc/windows_x86_64_msvc-0.53.1.crate
+  Crate SHA-256: d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650
+  Repository: https://github.com/microsoft/windows-rs
+  Notices: rust/windows_x86_64_msvc-0.53.1/license-apache-2.0, rust/windows_x86_64_msvc-0.53.1/license-mit
+  Status: Preserved from the locked crate.
 winnow 1.0.4 | MIT
   https://static.crates.io/crates/winnow/winnow-1.0.4.crate
   Repository: https://github.com/winnow-rs/winnow
   Notices: rust/winnow-1.0.4/LICENSE-MIT
   Status: preserved
+winnow 1.0.5 | MIT
+  https://static.crates.io/crates/winnow/winnow-1.0.5.crate
+  Crate SHA-256: 8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef
+  Repository: https://github.com/winnow-rs/winnow
+  Notices: rust/winnow-1.0.5/LICENSE-MIT
+  Status: Preserved from the locked crate.
 winreg 0.56.0 | MIT
   https://static.crates.io/crates/winreg/winreg-0.56.0.crate
   Repository: https://github.com/gentoo90/winreg-rs
   Notices: rust/winreg-0.56.0/LICENSE
   Status: preserved
+winresource 0.1.34 | MIT
+  https://static.crates.io/crates/winresource/winresource-0.1.34.crate
+  Crate SHA-256: a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b
+  Repository: https://github.com/BenjaminRi/winresource
+  Notices: rust/winresource-0.1.34/LICENSE
+  Status: Preserved from the locked crate.
+winsafe 0.0.19 | MIT
+  https://static.crates.io/crates/winsafe/winsafe-0.0.19.crate
+  Crate SHA-256: d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904
+  Repository: https://github.com/rodrigocfd/winsafe
+  Notices: rust/winsafe-0.0.19/LICENSE.md
+  Status: Preserved from the locked crate.
 writeable 0.6.4 | Unicode-3.0
   https://static.crates.io/crates/writeable/writeable-0.6.4.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -1689,6 +3332,12 @@ wry 0.57.1 | Apache-2.0 OR MIT
   Repository: https://github.com/tauri-apps/wry
   Notices: rust/wry-0.57.1/LICENSE-APACHE, rust/wry-0.57.1/LICENSE-MIT, rust/wry-0.57.1/LICENSE.spdx
   Status: preserved
+xmlwriter 0.1.0 | MIT
+  https://static.crates.io/crates/xmlwriter/xmlwriter-0.1.0.crate
+  Crate SHA-256: ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9
+  Repository: https://github.com/RazrFalcon/xmlwriter
+  Notices: rust/xmlwriter-0.1.0/LICENSE
+  Status: Preserved from the locked crate.
 yoke 0.8.4 | Unicode-3.0
   https://static.crates.io/crates/yoke/yoke-0.8.4.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -1699,16 +3348,40 @@ yoke-derive 0.8.4 | Unicode-3.0
   Repository: https://github.com/unicode-org/icu4x
   Notices: rust/yoke-derive-0.8.4/LICENSE
   Status: preserved
+zed-async-tar 0.5.0-zed | MIT/Apache-2.0
+  https://static.crates.io/crates/zed-async-tar/zed-async-tar-0.5.0-zed.crate
+  Crate SHA-256: 6cf4b5f655e29700e473cb1acd914ab112b37b62f96f7e642d5fc6a0c02eb881
+  Repository: https://github.com/dignifiedquire/async-tar
+  Notices: rust/zed-async-tar-0.5.0-zed/LICENSE-APACHE, rust/zed-async-tar-0.5.0-zed/LICENSE-MIT
+  Status: Preserved from the locked crate.
+zed-reqwest 0.12.15-zed | MIT OR Apache-2.0
+  https://static.crates.io/crates/zed-reqwest/zed-reqwest-0.12.15-zed.crate
+  Crate SHA-256: ac2d05756ff48539950c3282ad7acf3817ad3f08797c205ad1c34a2ce03b9970
+  Repository: https://github.com/seanmonstar/reqwest
+  Notices: rust/zed-reqwest-0.12.15-zed/LICENSE-APACHE, rust/zed-reqwest-0.12.15-zed/LICENSE-MIT
+  Status: Preserved from the locked crate.
 zerocopy 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT
   https://static.crates.io/crates/zerocopy/zerocopy-0.8.63.crate
   Repository: https://github.com/google/zerocopy
   Notices: rust/zerocopy-0.8.63/LICENSE-APACHE, rust/zerocopy-0.8.63/LICENSE-BSD, rust/zerocopy-0.8.63/LICENSE-MIT
   Status: preserved
+zerocopy 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT
+  https://static.crates.io/crates/zerocopy/zerocopy-0.8.66.crate
+  Crate SHA-256: cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a
+  Repository: https://github.com/google/zerocopy
+  Notices: rust/zerocopy-0.8.66/LICENSE-APACHE, rust/zerocopy-0.8.66/LICENSE-BSD, rust/zerocopy-0.8.66/LICENSE-MIT
+  Status: Preserved from the locked crate.
 zerocopy-derive 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT
   https://static.crates.io/crates/zerocopy-derive/zerocopy-derive-0.8.63.crate
   Repository: https://github.com/google/zerocopy
   Notices: rust/zerocopy-derive-0.8.63/LICENSE-APACHE, rust/zerocopy-derive-0.8.63/LICENSE-BSD, rust/zerocopy-derive-0.8.63/LICENSE-MIT
   Status: preserved
+zerocopy-derive 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT
+  https://static.crates.io/crates/zerocopy-derive/zerocopy-derive-0.8.66.crate
+  Crate SHA-256: f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94
+  Repository: https://github.com/google/zerocopy
+  Notices: rust/zerocopy-derive-0.8.66/LICENSE-APACHE, rust/zerocopy-derive-0.8.66/LICENSE-BSD, rust/zerocopy-derive-0.8.66/LICENSE-MIT
+  Status: Preserved from the locked crate.
 zerofrom 0.1.8 | Unicode-3.0
   https://static.crates.io/crates/zerofrom/zerofrom-0.1.8.crate
   Repository: https://github.com/unicode-org/icu4x
@@ -1769,6 +3442,14 @@ zune-core 0.4.12 | MIT OR Apache-2.0 OR Zlib
   Repository: None
   Notices: rust/zune-core-0.4.12/LICENSE.md, rust/zune-core-0.4.12/LICENSE-ZLIB
   Status: preserved
+zune-inflate 0.2.54 | MIT OR Apache-2.0 OR Zlib
+  https://static.crates.io/crates/zune-inflate/zune-inflate-0.2.54.crate
+  Crate SHA-256: 73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02
+  Repository: https://github.com/etemesi254/zune-image/tree/main/zune-inflate
+  Supplemental source (LICENSE.md): https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE.md
+  Supplemental source (LICENSE-ZLIB): https://github.com/etemesi254/zune-image/blob/69502ce83fdfecdd0beefd677e2abb3781b29d98/LICENSE-ZLIB
+  Notices: rust/zune-inflate-0.2.54/Cargo.toml.orig, rust/zune-inflate-0.2.54/LICENSE-ZLIB, rust/zune-inflate-0.2.54/LICENSE.md
+  Status: Upstream repository license at the exact Cargo VCS revision.
 zune-jpeg 0.4.21 | MIT OR Apache-2.0 OR Zlib
   https://static.crates.io/crates/zune-jpeg/zune-jpeg-0.4.21.crate
   Repository: https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg

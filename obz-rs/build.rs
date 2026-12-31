@@ -7,8 +7,8 @@ fn main() {
     println!("cargo:rustc-cfg=nana_selected_worker");
     if std::env::var_os("CARGO_FEATURE_SHARED_APP").is_some() {
         // The shared image also imports TaskDialogIndirect from comctl32 v6.
-        println!("cargo:rustc-link-arg-bin=obz=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-bin=obz=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
+        println!("cargo:rustc-link-arg-bin=qzip=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=qzip=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
     }
     let mut native = cc::Build::new();
     // Rust application size tuning must not reduce native decoder throughput.

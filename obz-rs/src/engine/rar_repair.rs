@@ -480,7 +480,7 @@ pub(crate) fn repair(path: &str, dest: &str, opts: &EngineOptions) -> Result<ser
     };
     crate::operations::test_archive(candidate.to_str().ok_or("无效的临时目录")?, &test_opts)
         .map_err(|e| format!("恢复副本未通过完整性检查：{e}"))?;
-    ctl.check()?;
+    ctl.begin_repair_publication()?;
     if !rename_handle_noclobber_in(stage.root(), &dest, Some(&parent_pin))? {
         return Err("无法保存恢复副本，请检查新目录名称和权限".into());
     }

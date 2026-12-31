@@ -5,9 +5,28 @@ pub(super) mod move_proof;
 
 pub(super) struct Prepared {
     pub names: Vec<String>,
+    pub skipped: usize,
     pub cwd: PathBuf,
     _directory: ShellDragDirectory,
     pub proof: Option<move_proof::Plan>,
+}
+
+#[derive(Default)]
+struct Projection {
+    names: Vec<String>,
+    skipped: usize,
+}
+
+impl Projection {
+    // Both the early snapshot check and the recursive plan count a conflict
+    // once, at the boundary where traversal stops. Directories merge.
+    fn skip_existing(&mut self, source_dir: bool, target_dir: bool) -> bool {
+        if source_dir && target_dir {
+            return false;
+        }
+        self.skipped += 1;
+        true
+    }
 }
 
 fn key(name: &str) -> String {
@@ -54,7 +73,7 @@ fn plan(
     relative: &str,
     occupied: &mut BTreeMap<String, bool>,
     policy: &str,
-    names: &mut Vec<String>,
+    projection: &mut Projection,
     ctl: &JobControl,
     proof: &mut Option<move_proof::Plan>,
 ) -> Result<(), String> {
@@ -64,9 +83,14 @@ fn plan(
     no_links(&path)?;
     let is_dir = path.is_dir();
     if let Some(existing_dir) = occupied.get(&key(&relative)).copied() {
+        if policy == "skip" && projection.skip_existing(is_dir, existing_dir) {
+            if let Some(p) = proof {
+                p.skip(&relative, "目标已存在，按设置跳过");
+            }
+            return Ok(());
+        }
         if !is_dir || !existing_dir {
             match policy {
-                "skip" => { if let Some(p)=proof { p.skip(&relative, "目标已存在，按设置跳过"); } return Ok(()); },
                 "rename" => {
                     let original = relative.clone();
                     let (parent, leaf) =
@@ -126,7 +150,7 @@ fn plan(
             .map_err(|e| e.to_string())?;
         children.sort();
         if children.is_empty() {
-            names.push(relative);
+            projection.names.push(relative);
         } else {
             for child in children {
                 let child = child.to_str().ok_or("invalid input filename")?;
@@ -135,14 +159,14 @@ fn plan(
                     &format!("{relative}/{child}"),
                     occupied,
                     policy,
-                    names,
+                    projection,
                     ctl,
                     proof,
                 )?;
             }
         }
     } else {
-        names.push(relative);
+        projection.names.push(relative);
     }
     Ok(())
 }
@@ -157,7 +181,7 @@ fn snapshot(
     proof: &mut Option<move_proof::Plan>,
     snapshot_root: &Path,
     opts: &EngineOptions,
-    skip_conflict: Option<bool>,
+    skip_conflict: Option<(bool, &mut Projection)>,
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     use std::os::windows::{
@@ -175,7 +199,9 @@ fn snapshot(
     }
     // This projected root has no encoder or deletion consumer when its
     // already-resolved destination conflict selects Skip.
-    if skip_conflict.is_some_and(|target_is_dir| !meta.is_dir() || !target_is_dir) {
+    if skip_conflict.is_some_and(|(target_dir, projection)| {
+        projection.skip_existing(meta.is_dir(), target_dir)
+    }) {
         return Ok(());
     }
     if meta.is_file(){if let Some(report)=&opts.input_atime_report{report.lock().unwrap_or_else(|e|e.into_inner()).record(source,status);}}
@@ -361,6 +387,7 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
     fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
     let mut parents = CheckedDirectories::default();
     let mut input_names = HashSet::new();
+    let mut projection = Projection::default();
     for path in &paths {
         let leaf = path.file_name().and_then(|part| part.to_str()).ok_or("invalid input name")?;
         let relative = if folder.is_empty() { leaf.to_owned() } else { format!("{folder}/{leaf}") };
@@ -369,7 +396,7 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
             return Err(format!("多个源项目映射到同一名称：{relative}"));
         }
         let skip_conflict = if !compression && proof.is_none() && opts.overwrite == "skip" {
-            occupied.get(&name).copied()
+            occupied.get(&name).map(|&is_dir| (is_dir, &mut projection))
         } else {
             None
         };
@@ -392,12 +419,20 @@ fn prepare_internal(archive: &Path, inputs: &[String], folder: &str, opts: &Engi
             let relative = format!("{folder}/{leaf}");
             // Keep directory roots in the engine selection. Sync may then remove
             // absent descendants of these roots while keeping other members.
-            plan(&cwd, &relative, &mut occupied, "overwrite", &mut Vec::new(), &ctl, &mut proof)?;
+            plan(
+                &cwd,
+                &relative,
+                &mut occupied,
+                "overwrite",
+                &mut Projection::default(),
+                &ctl,
+                &mut proof,
+            )?;
             names.push(relative);
         }
-        return Ok(Prepared { names, cwd, _directory: directory, proof });
+        return Ok(Prepared { names, skipped: 0, cwd, _directory: directory, proof });
     }
-    finish_projection(directory, cwd, &folder, occupied, opts, proof)
+    finish_projection(directory, cwd, &folder, occupied, opts, proof, projection)
 }
 
 fn target_inventory(
@@ -465,7 +500,7 @@ pub(super) fn prepare_export(
         }
         fs::rename(root, &target).map_err(|e| e.to_string())?;
     }
-    finish_projection(directory, cwd, &folder, occupied, opts, None)
+    finish_projection(directory, cwd, &folder, occupied, opts, None, Projection::default())
 }
 
 fn finish_projection(
@@ -475,6 +510,7 @@ fn finish_projection(
     mut occupied: BTreeMap<String, bool>,
     opts: &EngineOptions,
     mut proof: Option<move_proof::Plan>,
+    mut projection: Projection,
 ) -> Result<Prepared, String> {
     let ctl = control(opts);
     let dest = cwd.join(folder);
@@ -484,7 +520,6 @@ fn finish_projection(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     roots.sort();
-    let mut names = Vec::new();
     for root in roots {
         let root = root.to_str().ok_or("invalid input filename")?;
         let relative = if folder.is_empty() {
@@ -497,7 +532,7 @@ fn finish_projection(
             &relative,
             &mut occupied,
             &opts.overwrite,
-            &mut names,
+            &mut projection,
             &ctl,
             &mut proof,
         )?;
@@ -511,7 +546,8 @@ fn finish_projection(
     ctl.check()?;
     if let Some(p)=&proof { p.validate_mapping()?; }
     Ok(Prepared {
-        names,
+        names: projection.names,
+        skipped: projection.skipped,
         cwd,
         _directory: directory,
         proof,
@@ -527,6 +563,20 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_skip_receipt_counts_conflict_boundaries_and_allows_directory_merges() {
+        let mut projection = Projection::default();
+        assert!(!projection.skip_existing(true, true));
+        assert_eq!(projection.skipped, 0);
+        for (source_dir, target_dir) in [(false, false), (true, false), (false, true)] {
+            assert!(projection.skip_existing(source_dir, target_dir));
+        }
+        projection.names.push("merged/new.txt".into());
+        assert!(!projection.skip_existing(true, true));
+        assert_eq!(projection.skipped, 3);
+        assert_eq!(projection.names, ["merged/new.txt"]);
+    }
 
     #[test]
     fn preserve_input_atime_snapshot_hooks_cover_each_primary_read_and_receipt(){

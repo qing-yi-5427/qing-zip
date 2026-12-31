@@ -1,6 +1,7 @@
 //! ZIP archive comments: preserve all member bytes, replace only EOCD comment.
 use crate::engine::{self, EngineOptions};
 use std::{
+    borrow::Cow,
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
@@ -152,14 +153,23 @@ fn inspect(file: &mut File, ctl: Option<&engine::JobControl>) -> Result<Director
     Err(last_error)
 }
 pub fn get(path: &str) -> Result<String, String> {
-    get_with_codepage(path, None)
+    get_with_codepage(path, None).map(|(text, _)| text)
 }
 
-pub(crate) fn get_with_codepage(path: &str, codepage: Option<u32>) -> Result<String, String> {
+/// Valid non-ASCII UTF-8 is positive evidence for the encoding we read.
+/// Empty and ASCII-only comments have no such evidence.
+fn utf8_comment(bytes: &[u8]) -> bool {
+    !bytes.is_ascii() && std::str::from_utf8(bytes).is_ok()
+}
+
+pub(crate) fn get_with_codepage(
+    path: &str,
+    codepage: Option<u32>,
+) -> Result<(String, bool), String> {
     let _policy = crate::machine_policy::native("ZIP comment editor")?;
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let bytes = inspect(&mut file, None)?.comment;
-    decode_comment(&bytes, codepage)
+    Ok((decode_comment(&bytes, codepage)?, utf8_comment(&bytes)))
 }
 // EOCD has no encoding flag. Legacy ZIP readers such as 7-Zip and WinRAR use
 // the Windows ANSI code page (CP_ACP) for comments; UTF-8 is tried first here.
@@ -170,23 +180,38 @@ fn decode_comment(bytes: &[u8], codepage: Option<u32>) -> Result<String, String>
     crate::util::decode_codepage(bytes, codepage.unwrap_or(0))
         .map_err(|e| format!("Could not decode ZIP comment: {e}"))
 }
-/// Bytes to store for `text`. An unchanged comment keeps its original bytes.
-/// Other text uses the legacy code page when it represents the text exactly
-/// and cannot be mistaken for UTF-8 on reading; anything else stays UTF-8.
-fn encode_comment(existing: &[u8], text: &str, codepage: Option<u32>) -> Vec<u8> {
-    if text.is_ascii() {
-        return text.as_bytes().to_vec();
-    }
-    if decode_comment(existing, codepage).is_ok_and(|current| current == text) {
-        return existing.to_vec();
+/// Preserve an observed UTF-8 encoding even with a legacy filename override.
+/// An ambiguous or new comment may use the legacy code page only on a lossless
+/// round trip that won't be confused with UTF-8 on the next read.
+fn edited_bytes(text: &str, codepage: Option<u32>, keep_utf8: bool) -> Cow<'_, [u8]> {
+    if keep_utf8 || text.is_ascii() {
+        return Cow::Borrowed(text.as_bytes());
     }
     let codepage = codepage.unwrap_or(0);
     match crate::util::encode_codepage(text, codepage) {
-        Some(legacy) if std::str::from_utf8(&legacy).is_err()
-            && crate::util::decode_codepage(&legacy, codepage).is_ok_and(|back| back == text) => legacy,
-        _ => text.as_bytes().to_vec(),
+        Some(legacy)
+            if std::str::from_utf8(&legacy).is_err()
+                && crate::util::decode_codepage(&legacy, codepage).is_ok_and(|back| back == text) =>
+        {
+            Cow::Owned(legacy)
+        }
+        _ => Cow::Borrowed(text.as_bytes()),
     }
 }
+
+/// Size for an edited draft only. The writer inspects the reviewed archive
+/// again and never trusts an encoding hint supplied by the UI.
+pub fn edited_len(text: &str, codepage: Option<u32>, keep_utf8: bool) -> usize {
+    edited_bytes(text, codepage, keep_utf8).len()
+}
+
+fn encode_comment<'a>(existing: &'a [u8], text: &'a str, codepage: Option<u32>) -> Cow<'a, [u8]> {
+    if decode_comment(existing, codepage).is_ok_and(|current| current == text) {
+        return Cow::Borrowed(existing);
+    }
+    edited_bytes(text, codepage, utf8_comment(existing))
+}
+
 pub fn set(path: &str, text: &str, opts: &EngineOptions) -> Result<(), String> {
     let _policy = crate::machine_policy::native("ZIP comment editor")?;
     let ctl = opts.control.clone().unwrap_or_default();

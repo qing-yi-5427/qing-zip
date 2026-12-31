@@ -12,6 +12,8 @@ mod owned_update;
 #[cfg(windows)]
 pub mod verification_lease;
 #[cfg(windows)]
+pub mod created_output;
+#[cfg(windows)]
 mod created_directories;
 #[cfg(windows)]
 pub mod nested;
@@ -41,6 +43,8 @@ mod bounded_archive_stage;
 pub mod benchmark;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub mod deep_extract;
+const RECOVERY_SPACE_HINT: &str =
+    "恢复目录所在磁盘空间不足。请释放空间或调低预留空间后重试。如需更换恢复目录，请结束会话后重新开始。";
 #[cfg(windows)]
 pub mod recovery_files;
 pub(crate) mod zip_volume_view;
@@ -59,6 +63,7 @@ pub use reviewed_input::ReviewedInput;
 #[cfg(windows)]
 pub(crate) fn recover_interrupted_edit(path:&std::path::Path)->Result<bool,String>{ edit_source::recover_missing(path) }
 mod zip_preview;
+mod zip_tiles;
 #[cfg(windows)]
 mod update_list;
 mod edit_verify;
@@ -166,6 +171,8 @@ pub use compression_times::ArchiveTimestamp;
 pub struct ExtractionInventory {
     pub entries: usize,
     pub files: usize,
+    /// A complete extraction can still be a document or application package.
+    pub application_container: bool,
 }
 
 /// Evidence consumed only after an extraction successfully publishes its output.
@@ -192,6 +199,12 @@ pub(crate) fn confirm_encrypted_output(entry: &Entry, evidence: Option<&Extracti
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EngineOptions {
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub creation_capture: Option<created_output::CreationCapture>,
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub created_check: Option<created_output::CreatedCheck>,
     #[cfg(windows)]
     #[serde(skip)]
     pub verification_capture: Option<verification_lease::Capture>,
@@ -229,6 +242,11 @@ pub struct EngineOptions {
     pub publication_conflicts: Option<String>,
     #[serde(skip)]
     pub verified_replacements: Option<Arc<HashMap<String, [u8; 32]>>>,
+    /// In-process consent for the specific local targets in a two-pane copy.
+    /// Never accepted from the CLI, saved settings or a serialized request.
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub reviewed_workspace: Option<Arc<file_workspace::ReviewedTargets>>,
     #[serde(skip)]
     pub extraction_outcomes: Option<Arc<ExtractionOutcomes>>,
     pub password: Option<String>,
@@ -265,6 +283,10 @@ impl Default for EngineOptions {
     fn default() -> Self {
         Self {
             #[cfg(windows)]
+            creation_capture: None,
+            #[cfg(windows)]
+            created_check: None,
+            #[cfg(windows)]
             verification_capture: None,
             #[cfg(windows)]
             verification_reuse: None,
@@ -283,6 +305,8 @@ impl Default for EngineOptions {
             reviewed_conflicts: None,
             publication_conflicts: None,
             verified_replacements: None,
+            #[cfg(windows)]
+            reviewed_workspace: None,
             extraction_outcomes: None,
             password: None,
             codepage: None,
@@ -345,8 +369,15 @@ pub struct ProgressWork {
     pub bytes_done: Option<u64>,
     pub bytes_total: Option<u64>,
 }
+
+/// Both ZIP repair and RAR recovery publish a new copy without replacing
+/// the source. The desktop uses this phase to refuse a late cancellation.
+pub const REPAIR_PUBLISHING: &str = "repair-publishing";
+
 #[derive(Clone, Default)]
 pub struct JobControl {
+    #[cfg(windows)]
+    pub creation_capture: Option<created_output::CreationCapture>,
     pub cancelled: Arc<AtomicBool>,
     pub progress: Arc<Mutex<Progress>>,
     /// Optional deep-session context; ordinary jobs leave this empty.
@@ -358,6 +389,19 @@ impl JobControl {
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+    }
+    /// Run only after verification, immediately before the no-clobber
+    /// rename. Desktop cancellation sets the flag under the same lock.
+    /// Release the lock before I/O and leave this phase through completion.
+    pub(crate) fn begin_repair_publication(&self) -> Result<(), String> {
+        let mut phase = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        self.check()?;
+        *phase = Progress {
+            phase: REPAIR_PUBLISHING.into(),
+            message: "正在保存修复副本，原包保持不变。此阶段不可取消。".into(),
+            ..Progress::default()
+        };
+        Ok(())
     }
     pub fn snapshot(&self) -> Progress {
         let mut snapshot=self.progress
@@ -477,7 +521,14 @@ pub fn executable() -> Result<PathBuf, String> {
 
 fn runtime_root(app: &Path, workspace: &Path, debug_build: bool) -> PathBuf {
     let adjacent = app.join("runtime");
-    if adjacent.exists() || (!debug_build && !app.starts_with(workspace)) {
+    // A staged release is still a distributable even when the packager
+    // writes it under checkout/dist. Only Cargo output may borrow the
+    // development runtime. Never merge two partial sets of runtime files.
+    let cargo_output = app.strip_prefix(workspace).is_ok_and(|relative| {
+        ["target", "obz-rs/target", "obz-gui/target", "native/target", "native-model/target"]
+            .iter().any(|root| relative.starts_with(root))
+    });
+    if adjacent.exists() || (!debug_build && !cargo_output) {
         adjacent
     } else {
         workspace.join("runtime")
@@ -493,6 +544,10 @@ pub(crate) fn bundled_runtime() -> Result<PathBuf, String> {
     Ok(runtime_root(app, workspace, cfg!(debug_assertions)))
 }
 
+pub(crate) fn nana_in_runtime(runtime: &Path) -> PathBuf {
+    runtime.join(Path::new(BUNDLED_NANA_DIR).file_name().unwrap())
+}
+
 #[cfg(test)]
 #[test]
 fn release_helpers_use_only_the_bundled_runtime() {
@@ -502,30 +557,44 @@ fn release_helpers_use_only_the_bundled_runtime() {
     let package = scratch.path().join("portable");
     assert_eq!(runtime_root(&package, &workspace, false), package.join("runtime"));
     assert_eq!(runtime_root(&target, &workspace, false), workspace.join("runtime"));
+    let dist = workspace.join("dist/portable");
+    let packaged_runtime = runtime_root(&dist, &workspace, false);
+    assert_eq!(packaged_runtime, dist.join("runtime"));
+    assert_eq!(nana_in_runtime(&packaged_runtime), dist.join(BUNDLED_NANA_DIR));
+    let hardened = workspace.join("native/target/hardened/x86_64-pc-windows-msvc/release");
+    assert_eq!(runtime_root(&hardened, &workspace, false), workspace.join("runtime"));
 
+    // An installed or partially staged copy may not borrow the checkout's
+    // template, including when its own runtime has no 7zip subdirectory.
+    fs::create_dir_all(workspace.join("runtime/7zip")).unwrap();
+    fs::write(workspace.join("runtime/7zip/7z.sfx"), b"inert template").unwrap();
+    assert!(sfx_stub_in(&packaged_runtime).is_err());
     fs::create_dir_all(target.join("runtime")).unwrap();
     assert_eq!(runtime_root(&target, &workspace, true), target.join("runtime"));
+    assert!(sfx_stub_in(&runtime_root(&target, &workspace, false)).is_err());
+    #[cfg(target_arch = "x86_64")]
+    assert_eq!(
+        sfx_stub_in(&runtime_root(&hardened, &workspace, false)).unwrap(),
+        workspace.join("runtime/7zip/7z.sfx")
+    );
 }
 
 fn unrestricted_executable() -> Result<PathBuf, String> {
-    let mut paths = Vec::new();
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let current = std::env::current_exe().ok();
-    let adjacent = current.as_deref().and_then(Path::parent);
-    for dir in adjacent.into_iter().chain(std::iter::once(workspace)) {
-        paths.push(dir.join(BUNDLED_NANA_DIR).join("NanaZip.Universal.Console.exe"));
-        paths.push(dir.join("runtime/7zip/7z.exe"));
-    }
-    if let Some(p) = std::env::var_os("ProgramFiles") {
-        paths.push(PathBuf::from(p).join("7-Zip/7z.exe"));
+    let runtime = bundled_runtime()?;
+    let mut paths = vec![
+        nana_in_runtime(&runtime).join("NanaZip.Universal.Console.exe"),
+        runtime.join("7zip").join("7z.exe"),
+    ];
+    if let Some(p) = std::env::var_os("ProgramFiles").map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+        paths.push(p.join("7-Zip").join("7z.exe"));
     }
     if cfg!(windows) {
-        paths.push(PathBuf::from("C:/Program Files/7-Zip/7z.exe"));
+        paths.push(PathBuf::from(r"C:\Program Files\7-Zip\7z.exe"));
     }
     paths
         .into_iter()
         .find(|p| usable_engine(p))
-        .ok_or_else(|| format!("archive engine not found; restore {BUNDLED_NANA_DIR} or install 7-Zip"))
+        .ok_or_else(|| format!("找不到可用的归档引擎。请从完整安装包恢复 {BUNDLED_NANA_DIR}，或安装兼容的 7-Zip。"))
 }
 
 #[cfg(not(all(windows, target_arch = "aarch64")))]
@@ -554,17 +623,14 @@ pub(crate) fn run_hash(args: &[String], opts: &EngineOptions) -> Result<Vec<u8>,
 }
 
 fn sfx_stub() -> Result<PathBuf, String> {
-    let mut paths = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            paths.push(dir.join("runtime/7zip/7z.sfx"));
-        }
-    }
-    paths.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runtime/7zip/7z.sfx"));
-    paths
-        .into_iter()
-        .find(|p| usable_engine(p))
-        .ok_or("matching 7z.sfx runtime missing".into())
+    sfx_stub_in(&bundled_runtime()?)
+}
+
+fn sfx_stub_in(runtime: &Path) -> Result<PathBuf, String> {
+    let stub = runtime.join("7zip/7z.sfx");
+    usable_engine(&stub)
+        .then_some(stub)
+        .ok_or_else(|| "找不到匹配的自解压模板。请从完整安装包恢复 runtime/7zip/7z.sfx。".into())
 }
 pub fn capabilities() -> Capabilities {
     let executable = executable();
@@ -575,13 +641,19 @@ pub fn capabilities() -> Capabilities {
     let extended_read_formats: &[&str] = if extended {
         &["wasm", "romfs", "ufs", "ufs2", "ZealFS v1 (direct image)", ".NET single-file bundle (uncompressed)"]
     } else { &[] };
-    Capabilities { engine:executable.as_ref().map(|p|p.display().to_string()).unwrap_or_default(), available:executable.is_ok(),
+    let mut caps = Capabilities { engine:executable.as_ref().map(|p|p.display().to_string()).unwrap_or_default(), available:executable.is_ok(),
       backend:if extended {"NanaZip"} else {"7-Zip"}.into(),
       version:if extended {"7.0.1882.0 (core 26.05)"} else {"bundled 26.06 or installed fallback"}.into(),
       read_formats:["7z","zip","zipx (supported methods)","rar","rar5","tar","gzip","bzip2","xz","zstd","iso","udf","cab","wim","msi","nsis","arj","lzh","deb","rpm","dmg","vhd","vhdx","sfx","split"].iter().chain(extended_read_formats.iter()).map(|s|s.to_string()).collect(),
       write_formats:["zip","7z","tar","gzip","bzip2","xz","wim","sfx","tgz","tbz2","txz","tzst","zipx"].iter().map(|s|s.to_string()).collect(),
       features:["AES-256 ZIP/7z","optional encrypted 7z headers","split volumes","ZIP64","compression/extraction thread limits","7z dictionary and solid settings","selected extraction","archive integrity test","add/delete/rename","bounded preview","cancel/progress","codepage override","overwrite policies","source Zone.Identifier propagation"].iter().map(|s|s.to_string()).collect(),
-      limitations:["RAR/LZH creation and arbitrary ZIPX codecs are unsupported by this engine; separate adapters handle some legacy formats","Selected extraction verifies all entries. Eligible ZIPs discard unselected data after verification. On Windows x64 or ARM64 with the matching NanaZip runtime, eligible split 7z archives also stage only selected files for unencrypted non-solid Copy, or single-coder LZMA and LZMA2 (solid or non-solid, optionally with 7z AES). Other layouts may require full temporary staging","Full ZIP/7z extraction and eligible selected split 7z extraction can claim a new directory after verification and publish verified files individually in their actual destination parents. Existing-directory moves require known sizes, serial publication, sufficient fallback space, ordinary NTFS storage/ACLs and exact metadata; unsupported cases retain copy publication","Archive symbolic links, hard links and alternate streams are rejected","NanaZip extended codecs require the bundled NanaZip runtime; official 7-Zip fallback and SFX support a smaller method set. Codec discovery does not imply every archive variant or encryption write method is supported","WASM, ROMFS, UFS and .NET bundle support requires bundled NanaZip. Verified .NET single-file bundle format v6: uncompressed entries can be extracted; compressed bundles are listing-only; standalone integrity test is unsupported for both","Passwords reach the main archive engine through an anonymous input pipe, not command arguments"].iter().map(|s|s.to_string()).collect() }
+      limitations:["RAR/LZH creation and arbitrary ZIPX codecs are unsupported by this engine; separate adapters handle some legacy formats","Selected extraction verifies all entries. Eligible ZIPs discard unselected data after verification. On Windows x64 or ARM64 with the matching NanaZip runtime, eligible split 7z archives also stage only selected files for unencrypted non-solid Copy, or single-coder LZMA and LZMA2 (solid or non-solid, optionally with 7z AES). Other layouts may require full temporary staging","Full ZIP/7z extraction and eligible selected split 7z extraction can claim a new directory after verification and publish verified files individually in their actual destination parents. Existing-directory moves require known sizes, serial publication, sufficient fallback space, ordinary NTFS storage/ACLs and exact metadata; unsupported cases retain copy publication","Archive symbolic links, hard links and alternate streams are rejected","NanaZip extended codecs require the bundled NanaZip runtime; official 7-Zip fallback and SFX support a smaller method set. Codec discovery does not imply every archive variant or encryption write method is supported","WASM, ROMFS, UFS and .NET bundle support requires bundled NanaZip. Verified .NET single-file bundle format v6: uncompressed entries can be extracted; compressed bundles are listing-only; standalone integrity test is unsupported for both","Passwords reach the main archive engine through an anonymous input pipe, not command arguments"].iter().map(|s|s.to_string()).collect() };
+    // Reading an existing SFX does not require the creation template.
+    if let Err(reason) = sfx_stub() {
+        caps.write_formats.retain(|format| format != "sfx");
+        caps.limitations.push(reason);
+    }
+    caps
 }
 fn absolute(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
@@ -591,8 +663,11 @@ fn absolute(path: &str) -> Result<PathBuf, String> {
         std::env::current_dir().map_err(|e| e.to_string())?.join(p)
     })
 }
-fn control(opts: &EngineOptions) -> JobControl {
-    opts.control.clone().unwrap_or_default()
+pub(crate) fn control(opts: &EngineOptions) -> JobControl {
+    let control = opts.control.clone().unwrap_or_default();
+    #[cfg(windows)]
+    let control = JobControl { creation_capture: opts.creation_capture.clone(), ..control };
+    control
 }
 fn base(command: &str, opts: &EngineOptions) -> Result<Vec<String>, String> {
     if opts.level.is_some_and(|v| v > 49) {
@@ -3442,7 +3517,7 @@ fn ensure_archive_space(
         }
     }
     if !has_stage_space(destination, needed) {
-        return Err("恢复目录所在磁盘空间不足；请更改位置或释放空间后重试".into());
+        return Err(RECOVERY_SPACE_HINT.into());
     }
     Ok(())
 }
@@ -3600,7 +3675,11 @@ fn extract_raw_to(
     if let Some(inventory) = &opts.extraction_inventory {
         let files = all_entries.iter().filter(|entry| !entry.is_dir).count();
         let root = usize::from(matches!(payload_source, PayloadSource::EngineWithRoot));
-        let _ = inventory.set(ExtractionInventory { entries: all_entries.len() + root, files });
+        let _ = inventory.set(ExtractionInventory {
+            entries: all_entries.len() + root,
+            files,
+            application_container: deep_extract::application_container(&all_entries),
+        });
     }
     // Win32 normalizes ordinary drive paths before filesystem access. Use one
     // spelling for the guarded namespace as well, including CLI slash paths.
@@ -6221,22 +6300,27 @@ pub fn create(
         }
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let tar = temp.path().join("contents.tar").display().to_string();
-        create(&tar, inputs, "tar", opts)?;
-        // The second writer takes only the intermediate TAR, never original aliases.
+        // Neither the intermediate TAR nor the canonical zstd frame is a
+        // public result. Only the outermost writer can record a publication.
         let mut stream = opts.clone();
+        #[cfg(windows)]
+        let capture = stream.creation_capture.take();
+        create(&tar, inputs, "tar", &stream)?;
+        // The second writer takes only the intermediate TAR, never original aliases.
         stream.input_aliases.clear();
-        let opts = &stream;
         if codec == "zstd" {
             // Stage the frame under the raw encoder's canonical .zst suffix.
             let parent = output.parent().ok_or("output has no parent")?;
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
             let frame = stage.path().join("contents.zst");
-            create(frame.to_str().ok_or("invalid temporary path")?, &[tar], codec, opts)?;
+            create(frame.to_str().ok_or("invalid temporary path")?, &[tar], codec, &stream)?;
             policy.validate_output()?;
             return compression_outputs::publish(&[(frame, output)], &control(opts), false);
         }
-        return create(out, &[tar], codec, opts);
+        #[cfg(windows)]
+        { stream.creation_capture = capture; }
+        return create(out, &[tar], codec, &stream);
     }
     let ctl = control(opts);
     ctl.check()?;
@@ -6339,9 +6423,12 @@ pub fn create(
         let target = parent.join(part.file_name().unwrap());
         (part, target)
     }).collect::<Vec<_>>();
-    let result = compression_outputs::publish(
+    let mut result = compression_outputs::publish(
         &outputs, &ctl, opts.archive_timestamp == ArchiveTimestamp::Latest,
     )?;
+    if opts.volume_bytes.is_some() {
+        compression_outputs::order_volume_receipt(&mut result);
+    }
     ctl.set("complete", Some(100), "Archive created");
     Ok(result)
 }
@@ -6449,12 +6536,32 @@ pub fn update_in_folder(path: &str, inputs: &[String], folder: &str, opts: &Engi
     update_impl(path, "add", inputs, &options, Some(WorkspaceAdd { folder, export: None, compression: true }))
 }
 
+/// Counts the files and empty folders passed to the encoder, and the
+/// conflicts skipped at projection boundaries. Only returned on success.
+#[cfg(windows)]
+pub(crate) struct WorkspaceUpdate {
+    pub written: usize,
+    pub skipped: usize,
+}
+#[cfg(not(windows))]
+type WorkspaceUpdate = ();
+
 /// File-workspace add: destination folder and conflict policy are explicit.
 #[cfg(windows)]
 pub fn archive_add(path: &str, inputs: &[String], folder: &str, opts: &EngineOptions) -> Result<(), String> {
+    archive_add_with_report(path, inputs, folder, opts).map(|_| ())
+}
+#[cfg(windows)]
+pub(crate) fn archive_add_with_report(
+    path: &str,
+    inputs: &[String],
+    folder: &str,
+    opts: &EngineOptions,
+) -> Result<WorkspaceUpdate, String> {
     let mut options = opts.clone();
     options.selected.clear();
-    update_impl(path, "add", inputs, &options, Some(WorkspaceAdd { folder, export: None, compression: false }))
+    let workspace = WorkspaceAdd { folder, export: None, compression: false };
+    update_impl_with_move(path, "add", inputs, &options, Some(workspace), None)
 }
 #[cfg(windows)]
 pub fn archive_move(path:&str,inputs:&[String],folder:&str,opts:&EngineOptions)->Result<archive_move::Report,String>{
@@ -6469,20 +6576,34 @@ struct WorkspaceAdd<'a> {
     export: Option<archive_export::Export>,
 }
 #[cfg(windows)]
-fn archive_import(path: &str, export: archive_export::Export, folder: &str, opts: &EngineOptions) -> Result<(), String> {
-    let roots=export.roots().to_vec();
-    let mut options=opts.clone(); options.selected.clear();
-    update_impl(path,"add",&roots,&options,Some(WorkspaceAdd {folder,export:Some(export),compression:false}))
+fn archive_import(
+    path: &str,
+    export: archive_export::Export,
+    folder: &str,
+    opts: &EngineOptions,
+) -> Result<WorkspaceUpdate, String> {
+    let roots = export.roots().to_vec();
+    let mut options = opts.clone();
+    options.selected.clear();
+    let workspace = WorkspaceAdd { folder, export: Some(export), compression: false };
+    update_impl_with_move(path, "add", &roots, &options, Some(workspace), None)
 }
 
 fn update_impl(path: &str, action: &str, inputs: &[String], opts: &EngineOptions, workspace: Option<WorkspaceAdd<'_>>) -> Result<(), String> {
-    update_impl_with_move(path,action,inputs,opts,workspace,None)
+    update_impl_with_move(path,action,inputs,opts,workspace,None).map(|_| ())
 }
 #[cfg(windows)]
 type ArchiveMoveReport=archive_move::Report;
 #[cfg(not(windows))]
 type ArchiveMoveReport=();
-fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &EngineOptions, workspace: Option<WorkspaceAdd<'_>>, mut move_report:Option<&mut ArchiveMoveReport>) -> Result<(), String> {
+fn update_impl_with_move(
+    path: &str,
+    action: &str,
+    inputs: &[String],
+    opts: &EngineOptions,
+    workspace: Option<WorkspaceAdd<'_>>,
+    mut move_report: Option<&mut ArchiveMoveReport>,
+) -> Result<WorkspaceUpdate, String> {
     if compression_times::requested(opts) {return Err("时间保存选项仅用于新建压缩包".into());}
 
     let _policy = crate::machine_policy::scope();
@@ -6644,6 +6765,13 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     #[cfg(not(windows))]
     let names = ordinary_names()?;
     #[cfg(windows)]
+    let receipt = WorkspaceUpdate {
+        written: names.len(),
+        skipped: prepared.as_ref().map_or(0, |p| p.skipped),
+    };
+    #[cfg(not(windows))]
+    let receipt = ();
+    #[cfg(windows)]
     let tar_cwd = prepared.as_ref().map(|p| p.cwd.as_path());
     #[cfg(not(windows))]
     let tar_cwd = None;
@@ -6663,7 +6791,7 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         control(opts).check()?;
         if let Some(report)=move_report.as_deref_mut(){report.summarize();}
         control(opts).set("complete", Some(100), "所有同名项目已跳过，压缩包未修改");
-        return Ok(());
+        return Ok(receipt);
     }
     #[cfg(windows)]
     let output = source.output()?;
@@ -6774,7 +6902,8 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
         test(staged.to_str().ok_or("invalid archive path")?, opts)?;
     }
     if let Some(protection) = &protection {
-        protection.verify(&staged, opts)?;
+        let plan = addition.as_ref().ok_or("缺少更新目标核对记录，未修改压缩包")?;
+        protection.verify(&staged, opts, plan)?;
     }
     if let Some(plan) = &addition {
         plan.verify(&staged, tar_layout.as_ref().map(|_| path.as_path()), opts)?;
@@ -6803,9 +6932,13 @@ fn update_impl_with_move(path: &str, action: &str, inputs: &[String], opts: &Eng
     #[cfg(not(windows))]
     fs::rename(&staged, &path).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    if let Some(report)=move_report.as_deref_mut(){report.summarize();ctl.set("complete",Some(100),&report.summary);return Ok(());}
+    if let Some(report) = move_report {
+        report.summarize();
+        ctl.set("complete", Some(100), &report.summary);
+        return Ok(receipt);
+    }
     ctl.set("complete", Some(100), "Archive updated");
-    Ok(())
+    Ok(receipt)
 }
 pub fn update_with_control(
     path: &str,
@@ -7008,12 +7141,24 @@ pub fn with_preview_batch<T>(
                     members.insert(rel.to_owned(), entry);
                 }
             })?;
+            // Retain the complete source pin and engine-approved membership.
+            // Only ordinary, direct ZIP thumbnail batches can use this reader.
+            let mut tiles = if typed_zip && path == path_abs && matches!(payload_source, PayloadSource::Engine) {
+                zip_tiles::Batch::prepare(&mut source, &path, &entries, names, opts)?
+            } else {
+                None
+            };
             read(&mut |name, limit, prefix| {
                 if limit == 0 || limit > 32 * 1024 * 1024 {
                     return Err("invalid archive preview limit".into());
                 }
                 let requested = validate_name(name)?;
                 let entry = members.get(&requested).ok_or("preview entry not found")?;
+                if !prefix && entry.size <= limit {
+                    if let Some(batch) = tiles.as_mut() {
+                        return batch.read(entry, limit).map(|bytes| (bytes, false));
+                    }
+                }
                 read_preview_entry(&path, entry, &payload_source, opts, limit, prefix, typed_zip)
             })
         };
@@ -7134,6 +7279,11 @@ mod bounded_preview_tests {
         assert_eq!(fs::read(path).unwrap(), before);
     }
 
+}
+
+/// Header proof only. The caller still needs the complete decoded inventory.
+pub fn ustar_source(file: &File) -> Result<bool, String> {
+    compressed_tar::has_ustar_header(file)
 }
 
 /// Recognizes a complete, standalone 7z file by its CRC-checked start record.
@@ -7635,9 +7785,16 @@ fn publish_new(staged: &Path, target: &Path, ctl: &JobControl) -> Result<(), Str
 fn publish_new_with_time(staged: &Path, target: &Path, ctl: &JobControl, preserve_time: bool) -> Result<(), String> {
     ctl.check()?;
     no_links(target)?;
+    // Capture the finalized staged object before its public name exists.
+    // Release the read pin before publication, retaining only an identity
+    // reference and byte proof. Never authorize by reopening the target.
+    #[cfg(windows)]
+    let pending = created_output::prepare_staged(target, staged, ctl)?;
     // Same-volume hard-link publication is atomic and never replaces an existing name.
     // The private staging link is removed by TempDir, leaving only the published link.
     if fs::hard_link(staged, target).is_ok() {
+        #[cfg(windows)]
+        pending.commit();
         return Ok(());
     }
     if target.exists() {
@@ -7654,6 +7811,8 @@ fn publish_new_copy(staged:&Path,target:&Path,ctl:&JobControl,preserve_time:bool
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut source = File::open(staged).map_err(|e| e.to_string())?;
     let modified=if preserve_time {Some(source.metadata().map_err(|e|e.to_string())?.modified().map_err(|e|e.to_string())?)}else{None};
+    #[cfg(windows)]
+    let mut digest = ctl.creation_capture.as_ref().map(|_| sha2::Sha256::default());
     let mut buffer = vec![0; 1024 * 1024];
     loop {
         ctl.check()?;
@@ -7662,12 +7821,19 @@ fn publish_new_copy(staged:&Path,target:&Path,ctl:&JobControl,preserve_time:bool
             break;
         }
         std::io::Write::write_all(temp.as_file_mut(), &buffer[..n]).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        if let Some(hash) = &mut digest { sha2::Digest::update(hash, &buffer[..n]); }
     }
     ctl.check()?;
     no_links(target)?;
     if let Some(modified)=modified {temp.as_file().set_times(fs::FileTimes::new().set_modified(modified)).map_err(|e|e.to_string())?;}
-    temp.persist_noclobber(target)
+    let published = temp.persist_noclobber(target)
         .map_err(|e| e.error.to_string())?;
+    #[cfg(windows)]
+    if let Some(hash) = digest {
+        created_output::record_digest(target, &published, sha2::Digest::finalize(hash).into(), ctl);
+    }
+    drop(published);
     Ok(())
 }
 

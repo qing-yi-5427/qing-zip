@@ -392,21 +392,10 @@ pub(crate) fn native(feature: &str) -> Result<Scope, String> {
 }
 
 fn verify_backend() -> Result<Backend, String> {
-    let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let app = current
-        .parent()
-        .ok_or("application directory unavailable")?;
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or("build source directory unavailable")?;
-    // Cargo target executables can use the repository's bundled runtime. An
-    // installed copy with a missing runtime must never hunt for an installed7z.
-    let root = if !app.join("runtime").exists() && current.starts_with(workspace) {
-        workspace
-    } else {
-        app
-    };
-    verify_backend_at(&root.join(crate::engine::BUNDLED_NANA_DIR))
+    // Reuse the same root as the archive workers. Restricted operations
+    // still verify every pinned official file and never use external 7-Zip.
+    let runtime = crate::engine::bundled_runtime()?;
+    verify_backend_at(&crate::engine::nana_in_runtime(&runtime))
 }
 pub(crate) fn verify_backend_at(root: &Path) -> Result<Backend, String> {
     #[derive(serde::Deserialize)]

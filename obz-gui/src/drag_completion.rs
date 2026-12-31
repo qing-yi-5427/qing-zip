@@ -121,16 +121,18 @@ fn watch(job: Pending) {
     }
 }
 
-pub(super) fn after_copy(
+pub(super) fn after_drag(
     directory: &Arc<ShellDragDirectory>,
     data: &IDataObject,
     capability: Option<&IDataObjectAsyncCapability>,
+    accepted: bool,
 ) {
     let Some(capability) = capability else { return };
     match unsafe { capability.InOperation() } {
         Ok(active) if active.as_bool() => {
             // The target has called StartOperation. A subsequent successful
             // false is its EndOperation, including completion with an error.
+            directory.retain_for_shell();
             let Ok(reference) = AgileReference::new(capability) else {
                 return;
             };
@@ -139,10 +141,13 @@ pub(super) fn after_copy(
                 operation: reference,
             });
         }
-        Ok(_) if copy_reported(data) => directory.shell_read_finished(),
-        // Some targets keep just the file paths and never acknowledge reading.
-        // In that case release all process handles, but retain the private files.
-        _ => (),
+        Ok(_) if accepted && copy_reported(data) => directory.shell_read_finished(),
+        // No async reader and no accepted copy: release with the preparation.
+        // An accepted but unacknowledged copy keeps its original hold.
+        Ok(_) => (),
+        // Async mode was enabled but the reader's state is unknown. A timeout
+        // cannot prove it is safe to remove the only copy still being read.
+        Err(_) => directory.retain_for_shell(),
     }
 }
 #[cfg(test)]
@@ -182,7 +187,7 @@ mod tests {
         assert!(!copy_reported(&data));
         unsafe { capability.StartOperation(None).unwrap() };
         directory.retain_for_shell();
-        after_copy(&directory, &data, Some(&capability));
+        after_drag(&directory, &data, Some(&capability), true);
         drop(directory);
         let wait = Instant::now();
         while wait.elapsed() < Duration::from_millis(450) {
@@ -242,7 +247,7 @@ mod tests {
             data.SetData(&format, &medium, true).unwrap();
         }
         assert!(copy_reported(&data));
-        after_copy(&directory, &data, Some(&capability));
+        after_drag(&directory, &data, Some(&capability), true);
         drop(directory);
         assert!(!root.exists());
     }
@@ -259,7 +264,7 @@ mod tests {
         let capability = enable(&data).unwrap();
         assert!(!unsafe { capability.InOperation().unwrap() }.as_bool());
         directory.retain_for_shell();
-        after_copy(&directory, &data, Some(&capability));
+        after_drag(&directory, &data, Some(&capability), true);
         drop((capability, data, directory));
         assert_eq!(std::fs::read(&path).unwrap(), b"read retained paths");
         std::fs::remove_file(path).unwrap();

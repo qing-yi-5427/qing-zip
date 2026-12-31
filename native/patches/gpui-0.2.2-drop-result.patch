@@ -1,0 +1,14 @@
+diff --git a/src/platform/windows/window.rs b/src/platform/windows/window.rs
+--- a/src/platform/windows/window.rs
++++ b/src/platform/windows/window.rs
+@@ -1035,8 +1035,10 @@
+             && allowed.contains(DROPEFFECT_COPY)
+             && let Some(position) = self.position(point)
+             && let Some(result) = self.dispatch(FileDropEvent::Submit { position })
+             && !result.propagate
++            // qing-zip: a handled drop can still be rejected by its target.
++            && !result.default_prevented
+         {
+             *effect = DROPEFFECT_COPY;
+         }
+         self.exit();

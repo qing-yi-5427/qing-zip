@@ -13,15 +13,56 @@ pub(super) const COMMON: &[&str] = &[
 ];
 
 pub(super) fn is_handler(value: &str) -> bool {
-    value.eq_ignore_ascii_case(PROGID) || value.eq_ignore_ascii_case(HANDLER)
+    value.eq_ignore_ascii_case(PROGID)
+        || value.eq_ignore_ascii_case(HANDLER)
+        || format_icons::Family::ALL
+            .into_iter()
+            .any(|family| value.eq_ignore_ascii_case(family.progid()))
 }
 
-pub(super) fn choice_marker(selected: &BTreeSet<String>) -> Edit {
-    edit(
+pub(super) fn choice_marker(
+    reg: &dyn RegistryStore,
+    selected: &BTreeSet<String>,
+) -> Result<Edit, String> {
+    if reg
+        .read(OWNER_KEY, "ManagedBy")?
+        .is_some_and(|marker| marker != string_value(OWNER))
+    {
+        return Err("打开方式归属已变化，未覆盖。".into());
+    }
+    let current = reg.read(OWNER_KEY, DISABLED)?;
+    if current.is_some() && current != Some(string_value("1")) {
+        return Err("打开方式偏好已由其他程序更改，未覆盖。".into());
+    }
+    let mut change = edit(
         OWNER_KEY,
         DISABLED,
         selected.is_empty().then(|| string_value("1")),
-    )
+    );
+    change.expected = Some(current);
+    Ok(change)
+}
+
+pub(super) fn owner(reg: &dyn RegistryStore) -> Result<Option<String>, String> {
+    let Some(value) = reg.read(APP, APP_OWNER)? else {
+        return Ok(None);
+    };
+    let exe = string_data(Some(value.clone()))
+        .filter(|exe| value == string_value(exe))
+        .ok_or("无法核实打开方式的归属，未覆盖。")?;
+    quoted_executable(&exe)?;
+    Ok(Some(exe))
+}
+
+pub(super) fn watch(exe: &str) -> Result<Vec<Edit>, String> {
+    let mut keys = application_values(exe)?;
+    keys.push(edit(OWNER_KEY, DISABLED, None));
+    keys.extend(
+        EXTENSIONS
+            .iter()
+            .map(|ext| edit(format!(r"{APP}\SupportedTypes"), *ext, None)),
+    );
+    Ok(keys)
 }
 
 fn application_values(exe: &str) -> Result<Vec<Edit>, String> {
@@ -42,12 +83,15 @@ fn application_values(exe: &str) -> Result<Vec<Edit>, String> {
 }
 
 pub(super) fn application_edits(
-    reg: &Registry,
+    reg: &dyn RegistryStore,
     selected: &BTreeSet<String>,
     exe: &str,
     keep_handler: bool,
 ) -> Result<Vec<Edit>, String> {
-    let owner = string_data(reg.read(APP, APP_OWNER)?);
+    if !dispatch::direct(reg, &format!(r"{APP}\shell\open"))? {
+        return Err("此打开方式由其他程序接管，未修改关联。".into());
+    }
+    let owner = owner(reg)?;
     if !keep_handler && owner.as_deref() != Some(exe) {
         return Ok(Vec::new());
     }
@@ -63,24 +107,23 @@ pub(super) fn application_edits(
         if !keep_handler {
             change.value = None;
         }
-        if current != change.value {
-            change.expected = Some(current);
-            changes.push(change);
-        }
+        change.expected = Some(current);
+        changes.push(change);
     }
     let types = format!(r"{APP}\SupportedTypes");
     for ext in EXTENSIONS {
         let cur = reg.read(&types, ext)?;
         let empty = string_value("");
         let want = selected.contains(*ext);
+        if want && cur.is_some() && cur.as_ref() != Some(&empty) {
+            return Err(format!("“打开方式”中的 {ext} 已由其他程序更改，未覆盖。"));
+        }
         if (cur.is_some() && cur.as_ref() != Some(&empty)) || (!want && owner.is_none()) {
             continue;
         }
         let mut change = edit(&types, *ext, want.then_some(empty));
-        if cur != change.value {
-            change.expected = Some(cur);
-            changes.push(change);
-        }
+        change.expected = Some(cur);
+        changes.push(change);
     }
     if !keep_handler {
         changes.reverse();
@@ -88,7 +131,7 @@ pub(super) fn application_edits(
     Ok(changes)
 }
 
-pub(super) fn retire(reg: &Registry, exe: &str) -> Result<(), String> {
+pub(super) fn retire(reg: &dyn RegistryStore, exe: &str) -> Result<(), String> {
     if reg.read(APP, APP_OWNER)? != Some(string_value(exe))
         || reg.read(&format!(r"{APP}\shell\open\command"), "")?
             != Some(string_value(&open_command(exe)?))
@@ -105,12 +148,66 @@ pub(super) fn retire(reg: &Registry, exe: &str) -> Result<(), String> {
         r"\shell",
         "",
     ] {
-        quick_menu::remove_empty(reg, &format!("{APP}{suffix}"))?;
+        reg.remove_empty(&format!("{APP}{suffix}"))?;
     }
     Ok(())
 }
 
-fn provision(reg: &Registry, exe: &str) -> Result<(), String> {
+/// Native Setup distinguishes a deliberate opt-out from a skipped or
+/// incomplete installation. Never use the settings UI's takeover semantics.
+pub(super) fn provision_native(reg: &dyn RegistryStore, exe: &str) -> Result<(), String> {
+    let conflict = "未能确认此副本的打开方式，已保留原设置。请在应用设置中核对。";
+    match reg.read(OWNER_KEY, DISABLED)? {
+        Some(choice) if choice == string_value("1") => return Ok(()),
+        Some(_) => return Err(conflict.into()),
+        None => {}
+    }
+    let application = owner(reg)?;
+    let marker = reg.read(OWNER_KEY, "ManagedBy")?;
+    let handler = registration::handler(reg)?;
+    let existing = application.is_some() || marker.is_some() || handler.is_some();
+    let defaults = format_handlers::Defaults::read(reg)?;
+    let selected = if existing {
+        if application.as_deref().is_some_and(|path| path != exe)
+            || marker != Some(string_value(OWNER))
+            || handler.as_deref() != Some(exe)
+            || !reg.advertised()?
+        {
+            return Err(conflict.into());
+        }
+        reg.statuses_at(&defaults)?
+            .into_iter()
+            .filter(|e| e.registered)
+            .map(|e| e.extension)
+            .collect()
+    } else {
+        selections(COMMON.iter().map(|s| s.to_string()).collect())?
+    };
+    if selected.is_empty() {
+        return Err(conflict.into());
+    }
+    let mut plan = registration_edits(reg, &selected, exe)?;
+    // Check the complete plan, including damaged candidates no longer
+    // counted by statuses_at. On upgrade only add missing application fields.
+    for entry in &plan {
+        if entry.expected.as_ref() == Some(&entry.value) {
+            continue;
+        }
+        let app_field = matches!(
+            entry.key.strip_prefix(APP),
+            Some("" | r"\SupportedTypes" | r"\DefaultIcon" | r"\shell\open\command")
+        );
+        if entry.expected != Some(None) || entry.value.is_none() || existing && !app_field {
+            return Err(conflict.into());
+        }
+    }
+    let mut opt_out = edit(OWNER_KEY, DISABLED, None);
+    opt_out.expected = Some(None);
+    plan.push(opt_out);
+    registration::apply_reviewed(reg, plan, &defaults)
+}
+
+pub(super) fn provision(reg: &dyn RegistryStore, exe: &str) -> Result<(), String> {
     if reg.read(OWNER_KEY, DISABLED)?.is_some() {
         return Ok(());
     }
@@ -135,7 +232,15 @@ fn provision(reg: &Registry, exe: &str) -> Result<(), String> {
             .filter(|e| e.registered)
             .map(|e| e.extension)
             .collect();
-        return apply_edits(reg, application_edits(reg, &selected, exe, true)?, None);
+        // Setup may add a missing application entry for a verified choice.
+        // Incomplete or externally customized candidates are not a request to
+        // delete their SupportedTypes entries during an unattended upgrade.
+        if !reg.advertised()? || registration::handler(reg)?.as_deref() != Some(exe) {
+            return Ok(());
+        }
+        let mut additions = application_edits(reg, &selected, exe, true)?;
+        additions.retain(|e| e.value.is_some());
+        return apply_edits(reg, additions, None);
     }
     let common = selections(COMMON.iter().map(|s| s.to_string()).collect())?;
     apply_edits(reg, registration_edits(reg, &common, exe)?, None)
@@ -213,7 +318,7 @@ mod tests {
         );
         let none = BTreeSet::new();
         let mut edits = registration_edits(reg, &none, EXE).unwrap();
-        edits.push(choice_marker(&none));
+        edits.push(choice_marker(reg, &none).unwrap());
         apply_edits(reg, edits, None).unwrap();
         provision(reg, EXE).unwrap();
         assert!(!reg.advertised().unwrap());

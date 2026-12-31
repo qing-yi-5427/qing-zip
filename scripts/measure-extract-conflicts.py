@@ -13,7 +13,7 @@ import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline", required=True, type=Path, help="Baseline obz.exe with its worker and runtimes")
-parser.add_argument("--candidate", required=True, type=Path, help="Candidate obz.exe with its worker and runtimes")
+parser.add_argument("--candidate", required=True, type=Path, help="Candidate qzip.exe with its worker and runtimes")
 args = parser.parse_args()
 executables = {"base": args.baseline.resolve(strict=True), "fixed": args.candidate.resolve(strict=True)}
 

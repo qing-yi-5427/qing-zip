@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "obz-rs"
-version = "0.18.0"
+version = "0.20.0"
 dependencies = [
  "aescrypt-rs",
  "blake3",
@@ -902,6 +902,7 @@ dependencies = [
  "unalz",
  "unarc-rs",
  "unegg",
+ "windows-sys",
  "zip",
 ]
 

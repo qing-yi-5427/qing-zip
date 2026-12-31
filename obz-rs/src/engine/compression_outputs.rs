@@ -125,6 +125,19 @@ fn volume_base(name: &str) -> Option<&str> {
     (suffix.len() >= 3 && suffix.bytes().all(|byte| byte.is_ascii_digit())).then_some(base)
 }
 
+/// The external writer's staging directory is sorted lexically. Keep the
+/// publication and rollback order untouched, but report .1000 after .999.
+/// Never add or drop a path. The verification handoff validates exact names.
+pub(super) fn order_volume_receipt(outputs: &mut [String]) {
+    if outputs.len() >= 1000 {
+        outputs.sort_by_key(|name| {
+            name.rsplit_once('.')
+                .and_then(|(_, suffix)| suffix.parse::<u64>().ok())
+                .unwrap_or(u64::MAX)
+        });
+    }
+}
+
 pub(super) fn require_free_volume_base(output: &Path, ctl: &JobControl) -> Result<(), String> {
     no_links(output)?;
     let parent = output.parent().ok_or("output parent missing")?;
@@ -143,6 +156,48 @@ pub(super) fn require_free_volume_base(output: &Path, ctl: &JobControl) -> Resul
         }
     }
     Ok(())
+}
+
+/// Publish a review marker alongside the caller's original rollback errors.
+/// No volume is confirmed retained. An error count cannot tell us how many
+/// files still exist, so keep the same unknown-cleanup convention as extraction.
+#[cfg(windows)]
+pub(super) fn report_incomplete_volume_rollback(
+    ctl: &JobControl,
+    directory: Option<&Path>,
+    errors: &[String],
+) -> bool {
+    if errors.is_empty() {
+        return false;
+    }
+    // A recorded Windows publication has a parent. Never fall back to the
+    // working directory or a volume filename if the destination is absent.
+    ctl.report_partial(directory.unwrap_or_else(|| Path::new("")), 0, true);
+    true
+}
+
+#[cfg(windows)]
+fn copy_volume(
+    input: &mut impl std::io::Read,
+    output: &mut impl std::io::Write,
+    ctl: &JobControl,
+    capture: bool,
+) -> Result<Option<[u8; 32]>, String> {
+    use sha2::{Digest, Sha256};
+    let mut digest = capture.then(Sha256::new);
+    let mut buffer = [0; 256 * 1024];
+    loop {
+        ctl.check()?;
+        let count = input.read(&mut buffer).map_err(|e| e.to_string())?;
+        if count == 0 {
+            break;
+        }
+        output.write_all(&buffer[..count]).map_err(|e| e.to_string())?;
+        if let Some(hash) = &mut digest {
+            hash.update(&buffer[..count]);
+        }
+    }
+    Ok(digest.map(|hash| hash.finalize().into()))
 }
 
 pub(super) fn publish(parts: &[(PathBuf, PathBuf)], ctl: &JobControl, preserve_time: bool) -> Result<Vec<String>, String> {
@@ -176,20 +231,20 @@ pub(super) fn publish(parts: &[(PathBuf, PathBuf)], ctl: &JobControl, preserve_t
                 guards.allow_publication(parent)?;
                 with_output_temp(parent, &guards, |out| {
                     let mut input = crate::engine_stream::pin(source)?;
-                    let mut buffer = [0; 256 * 1024];
-                    loop {
-                        ctl.check()?;
-                        let count = input.read(&mut buffer).map_err(|e| e.to_string())?;
-                        if count == 0 { break; }
-                        std::io::Write::write_all(out.as_file_mut(), &buffer[..count]).map_err(|e| e.to_string())?;
-                    }
+                    let digest = copy_volume(
+                        &mut *input, out.as_file_mut(), ctl, ctl.creation_capture.is_some(),
+                    )?;
                     if preserve_time {
                         let modified = input.metadata().and_then(|meta| meta.modified()).map_err(|e| e.to_string())?;
                         out.as_file().set_times(fs::FileTimes::new().set_modified(modified)).map_err(|e| e.to_string())?;
                     }
                     out.as_file().sync_all().map_err(|e| e.to_string())?;
                     ctl.check()?;
-                    publish_output_recorded(out, &native_target, false, Some(&journal)).map(drop)
+                    let published = publish_output_recorded(out, &native_target, false, Some(&journal))?;
+                    if let Some(digest) = digest {
+                        created_output::record_digest(&native_target, &published, digest, ctl);
+                    }
+                    Ok(())
                 })?;
             }
             #[cfg(not(windows))]
@@ -201,8 +256,10 @@ pub(super) fn publish(parts: &[(PathBuf, PathBuf)], ctl: &JobControl, preserve_t
     if let Err(reason) = result {
         #[cfg(windows)]
         {
+            created_output::discard(ctl);
             let errors = journal.rollback();
-            if !errors.is_empty() {
+            let directory = parts.first().and_then(|(_, target)| target.parent());
+            if report_incomplete_volume_rollback(ctl, directory, &errors) {
                 return Err(format!("{reason}\n部分分卷未能撤回：{}", errors.join("\n")));
             }
         }
@@ -218,6 +275,83 @@ pub(super) fn publish(parts: &[(PathBuf, PathBuf)], ctl: &JobControl, preserve_t
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_receipt_keeps_exact_paths_in_numeric_order_across_999() {
+        let expected: Vec<_> = (1..=1002)
+            .map(|n| format!(r"X:\资料\report.004.zip.{n:03}"))
+            .collect();
+        let mut paths = expected.clone();
+        paths.sort();
+        assert_ne!(paths, expected);
+        order_volume_receipt(&mut paths);
+        assert_eq!(paths[998], r"X:\资料\report.004.zip.999");
+        assert_eq!(paths[999], r"X:\资料\report.004.zip.1000");
+        assert_eq!(paths, expected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn volume_capture_hashes_only_the_bytes_copied_in_one_pass() {
+        use sha2::{Digest, Sha256};
+        let bytes: Vec<u8> = (0..530_000).map(|n| (n % 251) as u8).collect();
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        for capture in [false, true] {
+            let mut input = bytes.as_slice();
+            let mut output = Vec::new();
+            let found = copy_volume(&mut input, &mut output, &JobControl::new(), capture).unwrap();
+            assert!(input.is_empty());
+            assert_eq!(output, bytes);
+            assert_eq!(found, capture.then_some(expected));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cancelled_or_incomplete_volume_has_no_creation_evidence() {
+        let ctl = JobControl::new();
+        let mut source = &b"example"[..];
+        let mut short = [0; 4];
+        assert!(copy_volume(&mut source, &mut &mut short[..], &ctl, true).is_err());
+        assert_eq!(&short, b"exam");
+        ctl.cancel();
+        let mut source = &b"remaining"[..];
+        let mut output = Vec::new();
+        assert!(copy_volume(&mut source, &mut output, &ctl, true).is_err());
+        assert_eq!(source, b"remaining");
+        assert!(output.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn incomplete_volume_rollback_requires_review_without_guessing_retained_count() {
+        let directory = Path::new(r"X:\project\输出");
+        for cancelled in [false, true] {
+            let ctl = JobControl::new();
+            ctl.set("publishing", Some(95), "保存分卷");
+            if cancelled {
+                ctl.cancel();
+            }
+            let errors = ["first".to_owned(), "second".to_owned()];
+            assert!(report_incomplete_volume_rollback(&ctl, Some(directory), &errors));
+            let progress = ctl.snapshot();
+            assert_eq!(progress.phase, "publishing");
+            assert_eq!(progress.percent, Some(95));
+            assert_eq!(ctl.check().is_err(), cancelled);
+            let partial = progress.partial_output.unwrap();
+            assert_eq!(partial.destination, directory.to_str().unwrap());
+            assert!(partial.cleanup_incomplete);
+            assert_eq!(partial.retained, 0);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn successful_volume_rollback_leaves_no_partial_output() {
+        let ctl = JobControl::new();
+        assert!(!report_incomplete_volume_rollback(&ctl, None, &[]));
+        assert!(ctl.snapshot().partial_output.is_none());
+    }
 
     #[test]
     fn plan_skips_existing_base_later_volumes_and_previous_batch_outputs() {

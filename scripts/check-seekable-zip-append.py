@@ -209,8 +209,8 @@ def main():
     parser.add_argument('--baseline', required=True, type=Path)
     parser.add_argument('--candidate', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--legacy-worker-bundle', type=Path, help='candidate obz.exe alongside a legacy worker')
-    parser.add_argument('--backup-engine-bundle', type=Path, help='candidate obz.exe in a standalone 7-Zip bundle')
+    parser.add_argument('--legacy-worker-bundle', type=Path, help='candidate qzip.exe alongside a legacy worker')
+    parser.add_argument('--backup-engine-bundle', type=Path, help='candidate qzip.exe in a standalone 7-Zip bundle')
     parser.add_argument('--classic-count-limit', action='store_true', help='also verify an ordinary ZIP at 65,535 entries')
     args = parser.parse_args()
     clis = {k: getattr(args, k).resolve(strict=True) for k in ('baseline', 'candidate')}

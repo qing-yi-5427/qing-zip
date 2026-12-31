@@ -1,0 +1,960 @@
+--- a/src/platform/windows/direct_write.rs
++++ b/src/platform/windows/direct_write.rs
+@@ -43,7 +43,7 @@
+     gpu_state: GPUState,
+ }
+ 
+-struct GPUState {
++pub(super) struct GPUState {
+     device: ID3D11Device,
+     device_context: ID3D11DeviceContext,
+     sampler: [Option<ID3D11SamplerState>; 1],
+@@ -100,7 +100,7 @@
+ }
+ 
+ impl GPUState {
+-    fn new(directx_devices: &DirectXDevices) -> Result<Self> {
++    pub(super) fn new(directx_devices: &DirectXDevices) -> Result<Self> {
+         let device = directx_devices.device.clone();
+         let device_context = directx_devices.device_context.clone();
+ 
+@@ -217,8 +217,11 @@
+         })))
+     }
+ 
+-    pub(crate) fn handle_gpu_lost(&self, directx_devices: &DirectXDevices) {
+-        self.0.write().handle_gpu_lost(directx_devices);
++    // qing-zip modification. Device creation, retries and disposal run outside
++    // the text lock. Only install a completely initialized replacement.
++    pub(super) fn install_gpu_state(&self, state: GPUState) {
++        let previous = std::mem::replace(&mut self.0.write().components.gpu_state, state);
++        drop(previous);
+     }
+ }
+ 
+@@ -1220,20 +1223,6 @@
+         ));
+         result
+     }
+-
+-    fn handle_gpu_lost(&mut self, directx_devices: &DirectXDevices) {
+-        try_to_recover_from_device_lost(
+-            || GPUState::new(directx_devices).context("Recreating GPU state for DirectWrite"),
+-            |gpu_state| self.components.gpu_state = gpu_state,
+-            || {
+-                log::error!(
+-                    "Failed to recreate GPU state for DirectWrite after multiple attempts."
+-                );
+-                // Do something here?
+-                // At this point, the device loss is considered unrecoverable.
+-            },
+-        );
+-    }
+ }
+ 
+ impl Drop for DirectWriteState {
+--- a/src/platform/windows/directx_renderer.rs
++++ b/src/platform/windows/directx_renderer.rs
+@@ -1,7 +1,4 @@
+-use std::{
+-    mem::ManuallyDrop,
+-    sync::{Arc, OnceLock},
+-};
++use std::sync::{Arc, OnceLock};
+ 
+ use ::util::ResultExt;
+ use anyhow::{Context, Result};
+@@ -39,18 +36,27 @@
+ pub(crate) struct DirectXRenderer {
+     hwnd: HWND,
+     atlas: Arc<DirectXAtlas>,
+-    devices: ManuallyDrop<DirectXRendererDevices>,
+-    resources: ManuallyDrop<DirectXResources>,
++    // qing-zip modification. Keep the requested size and the replacement device
++    // alive even if rebuilding the window's swap chain fails.
++    devices: DirectXDevices,
++    disable_direct_composition: bool,
++    size: (u32, u32),
++    surface: Option<WindowSurface>,
++}
++
++struct WindowSurface {
++    atlas: Arc<DirectXAtlas>,
++    devices: DirectXRendererDevices,
++    resources: DirectXResources,
+     globals: DirectXGlobalElements,
+     pipelines: DirectXRenderPipelines,
+-    direct_composition: Option<DirectComposition>,
++    _direct_composition: Option<DirectComposition>,
+     font_info: &'static FontInfo,
+ }
+ 
+ /// Direct3D objects
+ #[derive(Clone)]
+ pub(crate) struct DirectXRendererDevices {
+-    pub(crate) adapter: IDXGIAdapter1,
+     pub(crate) dxgi_factory: IDXGIFactory6,
+     pub(crate) device: ID3D11Device,
+     pub(crate) device_context: ID3D11DeviceContext,
+@@ -60,7 +66,7 @@
+ struct DirectXResources {
+     // Direct3D rendering objects
+     swap_chain: IDXGISwapChain1,
+-    render_target: ManuallyDrop<ID3D11Texture2D>,
++    render_target: Option<ID3D11Texture2D>,
+     render_target_view: [Option<ID3D11RenderTargetView>; 1],
+ 
+     // Path intermediate textures (with MSAA)
+@@ -100,12 +106,12 @@
+     pub(crate) fn new(
+         directx_devices: &DirectXDevices,
+         disable_direct_composition: bool,
+-    ) -> Result<ManuallyDrop<Self>> {
++    ) -> Result<Self> {
+         let DirectXDevices {
+-            adapter,
+             dxgi_factory,
+             device,
+             device_context,
++            ..
+         } = directx_devices;
+         let dxgi_device = if disable_direct_composition {
+             None
+@@ -113,13 +119,12 @@
+             Some(device.cast().context("Creating DXGI device")?)
+         };
+ 
+-        Ok(ManuallyDrop::new(Self {
+-            adapter: adapter.clone(),
++        Ok(Self {
+             dxgi_factory: dxgi_factory.clone(),
+             device: device.clone(),
+             device_context: device_context.clone(),
+             dxgi_device,
+-        }))
++        })
+     }
+ }
+ 
+@@ -133,12 +138,90 @@
+             log::info!("Direct Composition is disabled.");
+         }
+ 
++        let mut renderer = Self {
++            hwnd,
++            atlas: Arc::new(DirectXAtlas::new(
++                &directx_devices.device,
++                &directx_devices.device_context,
++            )),
++            devices: directx_devices.clone(),
++            disable_direct_composition,
++            size: (1, 1),
++            surface: None,
++        };
++        renderer.ready()?;
++        Ok(renderer)
++    }
++
++    pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
++        self.atlas.clone()
++    }
++
++    pub(crate) fn handle_device_lost(&mut self, devices: &DirectXDevices) {
++        // Release the old swap chain once, before trying to bind another to this HWND.
++        if let Some(surface) = self.surface.take() {
++            unsafe {
++                surface
++                    .devices
++                    .device_context
++                    .OMSetRenderTargets(None, None);
++                surface.devices.device_context.ClearState();
++                surface.devices.device_context.Flush();
++            }
++        }
++        self.devices = devices.clone();
++        self.atlas
++            .handle_device_lost(&devices.device, &devices.device_context);
++    }
++
++    pub(super) fn prepare_surface(&mut self) -> Result<()> {
++        self.ready().map(|_| ())
++    }
++
++    fn ready(&mut self) -> Result<&mut WindowSurface> {
++        let (width, height) = self.size;
++        if let Some(ref mut surface) = self.surface {
++            surface.resize(width, height)?;
++            return Ok(surface);
++        }
++        let surface = WindowSurface::new(
++            self.hwnd,
++            &self.devices,
++            self.disable_direct_composition,
++            self.atlas.clone(),
++            width,
++            height,
++        )?;
++        Ok(self.surface.insert(surface))
++    }
++
++    pub(crate) fn draw(&mut self, scene: &Scene) -> Result<()> {
++        self.ready()?.draw(scene)
++    }
++
++    pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
++        self.size = (
++            new_size.width.0.max(1) as u32,
++            new_size.height.0.max(1) as u32,
++        );
++        self.prepare_surface()
++    }
++}
++
++impl WindowSurface {
++    fn new(
++        hwnd: HWND,
++        directx_devices: &DirectXDevices,
++        disable_direct_composition: bool,
++        atlas: Arc<DirectXAtlas>,
++        width: u32,
++        height: u32,
++    ) -> Result<Self> {
+         let devices = DirectXRendererDevices::new(directx_devices, disable_direct_composition)
+             .context("Creating DirectX devices")?;
+-        let atlas = Arc::new(DirectXAtlas::new(&devices.device, &devices.device_context));
+-
+-        let resources = DirectXResources::new(&devices, 1, 1, hwnd, disable_direct_composition)
+-            .context("Creating DirectX resources")?;
++        let resources =
++            DirectXResources::new(&devices, width, height, hwnd, disable_direct_composition)
++                .context("Creating DirectX resources")?;
+         let globals = DirectXGlobalElements::new(&devices.device)
+             .context("Creating DirectX global elements")?;
+         let pipelines = DirectXRenderPipelines::new(&devices.device)
+@@ -155,20 +238,15 @@
+             Some(composition)
+         };
+ 
+-        Ok(DirectXRenderer {
+-            hwnd,
++        Ok(Self {
+             atlas,
+             devices,
+             resources,
+             globals,
+             pipelines,
+-            direct_composition,
+-            font_info: Self::get_font_info(),
++            _direct_composition: direct_composition,
++            font_info: DirectXRenderer::get_font_info(),
+         })
+-    }
+-
+-    pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+-        self.atlas.clone()
+     }
+ 
+     fn pre_draw(&self) -> Result<()> {
+@@ -187,7 +265,9 @@
+         )?;
+         unsafe {
+             self.devices.device_context.ClearRenderTargetView(
+-                self.resources.render_target_view[0].as_ref().unwrap(),
++                self.resources.render_target_view[0]
++                    .as_ref()
++                    .context("Missing swap chain render target")?,
+                 &[0.0; 4],
+             );
+             self.devices
+@@ -206,84 +286,7 @@
+         result.ok().context("Presenting swap chain failed")
+     }
+ 
+-    pub(crate) fn handle_device_lost(&mut self, directx_devices: &DirectXDevices) {
+-        try_to_recover_from_device_lost(
+-            || {
+-                self.handle_device_lost_impl(directx_devices)
+-                    .context("DirectXRenderer handling device lost")
+-            },
+-            |_| {},
+-            || {
+-                log::error!(
+-                    "DirectXRenderer failed to recover from device lost after multiple attempts"
+-                );
+-                // Do something here?
+-                // At this point, the device loss is considered unrecoverable.
+-            },
+-        );
+-    }
+-
+-    fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
+-        let disable_direct_composition = self.direct_composition.is_none();
+-
+-        unsafe {
+-            #[cfg(debug_assertions)]
+-            report_live_objects(&self.devices.device)
+-                .context("Failed to report live objects after device lost")
+-                .log_err();
+-
+-            ManuallyDrop::drop(&mut self.resources);
+-            self.devices.device_context.OMSetRenderTargets(None, None);
+-            self.devices.device_context.ClearState();
+-            self.devices.device_context.Flush();
+-
+-            #[cfg(debug_assertions)]
+-            report_live_objects(&self.devices.device)
+-                .context("Failed to report live objects after device lost")
+-                .log_err();
+-
+-            drop(self.direct_composition.take());
+-            ManuallyDrop::drop(&mut self.devices);
+-        }
+-
+-        let devices = DirectXRendererDevices::new(directx_devices, disable_direct_composition)
+-            .context("Recreating DirectX devices")?;
+-        let resources = DirectXResources::new(
+-            &devices,
+-            self.resources.width,
+-            self.resources.height,
+-            self.hwnd,
+-            disable_direct_composition,
+-        )?;
+-        let globals = DirectXGlobalElements::new(&devices.device)?;
+-        let pipelines = DirectXRenderPipelines::new(&devices.device)?;
+-
+-        let direct_composition = if disable_direct_composition {
+-            None
+-        } else {
+-            let composition =
+-                DirectComposition::new(devices.dxgi_device.as_ref().unwrap(), self.hwnd)?;
+-            composition.set_swap_chain(&resources.swap_chain)?;
+-            Some(composition)
+-        };
+-
+-        self.atlas
+-            .handle_device_lost(&devices.device, &devices.device_context);
+-        self.devices = devices;
+-        self.resources = resources;
+-        self.globals = globals;
+-        self.pipelines = pipelines;
+-        self.direct_composition = direct_composition;
+-
+-        unsafe {
+-            self.devices
+-                .device_context
+-                .OMSetRenderTargets(Some(&self.resources.render_target_view), None);
+-        }
+-        Ok(())
+-    }
+-
+-    pub(crate) fn draw(&mut self, scene: &Scene) -> Result<()> {
++    fn draw(&mut self, scene: &Scene) -> Result<()> {
+         self.pre_draw()?;
+         for batch in scene.batches() {
+             match batch {
+@@ -315,19 +318,19 @@
+         self.present()
+     }
+ 
+-    pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
+-        let width = new_size.width.0.max(1) as u32;
+-        let height = new_size.height.0.max(1) as u32;
+-        if self.resources.width == width && self.resources.height == height {
++    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
++        // A failed resize can leave the last successful dimensions in place but
++        // no target. Retry in that case, including if the user resized back.
++        if self.resources.width == width
++            && self.resources.height == height
++            && self.resources.render_target_view[0].is_some()
++        {
+             return Ok(());
+         }
+-        self.resources.width = width;
+-        self.resources.height = height;
+-
+-        // Clear the render target before resizing
++
+         unsafe { self.devices.device_context.OMSetRenderTargets(None, None) };
+-        unsafe { ManuallyDrop::drop(&mut self.resources.render_target) };
+-        drop(self.resources.render_target_view[0].take().unwrap());
++        self.resources.render_target_view[0].take();
++        self.resources.render_target.take();
+ 
+         // Resizing the swap chain requires a call to the underlying DXGI adapter, which can return the device removed error.
+         // The app might have moved to a monitor that's attached to a different graphics device.
+@@ -575,7 +578,9 @@
+         }
+         Ok(())
+     }
+-
++}
++
++impl DirectXRenderer {
+     pub(crate) fn gpu_specs(&self) -> Result<GpuSpecs> {
+         let desc = unsafe { self.devices.adapter.GetDesc1() }?;
+         let is_software_emulated = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0;
+@@ -659,7 +664,7 @@
+         height: u32,
+         hwnd: HWND,
+         disable_direct_composition: bool,
+-    ) -> Result<ManuallyDrop<Self>> {
++    ) -> Result<Self> {
+         let swap_chain = if disable_direct_composition {
+             create_swap_chain(&devices.dxgi_factory, &devices.device, hwnd, width, height)?
+         } else {
+@@ -682,9 +687,9 @@
+         ) = create_resources(devices, &swap_chain, width, height)?;
+         set_rasterizer_state(&devices.device, &devices.device_context)?;
+ 
+-        Ok(ManuallyDrop::new(Self {
++        Ok(Self {
+             swap_chain,
+-            render_target,
++            render_target: Some(render_target),
+             render_target_view,
+             path_intermediate_texture,
+             path_intermediate_msaa_texture,
+@@ -693,7 +698,7 @@
+             viewport,
+             width,
+             height,
+-        }))
++        })
+     }
+ 
+     #[inline]
+@@ -712,7 +717,9 @@
+             path_intermediate_msaa_view,
+             viewport,
+         ) = create_resources(devices, &self.swap_chain, width, height)?;
+-        self.render_target = render_target;
++        self.width = width;
++        self.height = height;
++        self.render_target = Some(render_target);
+         self.render_target_view = render_target_view;
+         self.path_intermediate_texture = path_intermediate_texture;
+         self.path_intermediate_msaa_texture = path_intermediate_msaa_texture;
+@@ -994,22 +1001,10 @@
+     bounds: Bounds<ScaledPixels>,
+ }
+ 
+-impl Drop for DirectXRenderer {
++impl Drop for WindowSurface {
+     fn drop(&mut self) {
+         #[cfg(debug_assertions)]
+         report_live_objects(&self.devices.device).ok();
+-        unsafe {
+-            ManuallyDrop::drop(&mut self.devices);
+-            ManuallyDrop::drop(&mut self.resources);
+-        }
+-    }
+-}
+-
+-impl Drop for DirectXResources {
+-    fn drop(&mut self) {
+-        unsafe {
+-            ManuallyDrop::drop(&mut self.render_target);
+-        }
+     }
+ }
+ 
+@@ -1082,7 +1077,7 @@
+     width: u32,
+     height: u32,
+ ) -> Result<(
+-    ManuallyDrop<ID3D11Texture2D>,
++    ID3D11Texture2D,
+     [Option<ID3D11RenderTargetView>; 1],
+     ID3D11Texture2D,
+     [Option<ID3D11ShaderResourceView>; 1],
+@@ -1112,16 +1107,15 @@
+ fn create_render_target_and_its_view(
+     swap_chain: &IDXGISwapChain1,
+     device: &ID3D11Device,
+-) -> Result<(
+-    ManuallyDrop<ID3D11Texture2D>,
+-    [Option<ID3D11RenderTargetView>; 1],
+-)> {
++) -> Result<(ID3D11Texture2D, [Option<ID3D11RenderTargetView>; 1])> {
+     let render_target: ID3D11Texture2D = unsafe { swap_chain.GetBuffer(0) }?;
+     let mut render_target_view = None;
+     unsafe { device.CreateRenderTargetView(&render_target, None, Some(&mut render_target_view))? };
+     Ok((
+-        ManuallyDrop::new(render_target),
+-        [Some(render_target_view.unwrap())],
++        render_target,
++        [Some(
++            render_target_view.context("Creating swap chain render target")?,
++        )],
+     ))
+ }
+ 
+@@ -1149,13 +1143,18 @@
+             MiscFlags: 0,
+         };
+         device.CreateTexture2D(&desc, None, Some(&mut output))?;
+-        output.unwrap()
++        output.context("Creating path texture")?
+     };
+ 
+     let mut shader_resource_view = None;
+     unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut shader_resource_view))? };
+ 
+-    Ok((texture, [Some(shader_resource_view.unwrap())]))
++    Ok((
++        texture,
++        [Some(
++            shader_resource_view.context("Creating path shader view")?,
++        )],
++    ))
+ }
+ 
+ #[inline]
+@@ -1182,11 +1181,14 @@
+             MiscFlags: 0,
+         };
+         device.CreateTexture2D(&desc, None, Some(&mut output))?;
+-        output.unwrap()
++        output.context("Creating path texture")?
+     };
+     let mut msaa_view = None;
+     unsafe { device.CreateRenderTargetView(&msaa_texture, None, Some(&mut msaa_view))? };
+-    Ok((msaa_texture, [Some(msaa_view.unwrap())]))
++    Ok((
++        msaa_texture,
++        [Some(msaa_view.context("Creating MSAA render target")?)],
++    ))
+ }
+ 
+ #[inline]
+--- a/src/platform/windows/events.rs
++++ b/src/platform/windows/events.rs
+@@ -23,9 +23,7 @@
+ pub(crate) const WM_GPUI_CLOSE_ONE_WINDOW: u32 = WM_USER + 2;
+ pub(crate) const WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD: u32 = WM_USER + 3;
+ pub(crate) const WM_GPUI_DOCK_MENU_ACTION: u32 = WM_USER + 4;
+-pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
+ pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
+-pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
+ 
+ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+ const AUTO_HIDE_TASKBAR_THICKNESS_PX: i32 = 1;
+@@ -106,8 +104,6 @@
+             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
+             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
+             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
+-            WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
+-            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+             _ => None,
+         };
+         if let Some(n) = handled {
+@@ -255,6 +251,7 @@
+     }
+ 
+     fn handle_destroy_msg(&self, handle: HWND) -> Option<isize> {
++        self.destroyed.set(true);
+         let callback = {
+             let mut lock = self.state.borrow_mut();
+             lock.callbacks.close.take()
+@@ -1178,23 +1175,17 @@
+         None
+     }
+ 
+-    fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
+-        let mut lock = self.state.borrow_mut();
+-        let devices = lparam.0 as *const DirectXDevices;
+-        let devices = unsafe { &*devices };
+-        lock.renderer.handle_device_lost(&devices);
+-        Some(0)
+-    }
+-
+     #[inline]
+-    fn draw_window(&self, handle: HWND, force_render: bool) -> Option<isize> {
++    pub(super) fn draw_window(&self, handle: HWND, force_render: bool) -> Option<isize> {
+         let mut request_frame = self.state.borrow_mut().callbacks.request_frame.take()?;
+         // Consume only the invalidation we are handling. A frame queued while
+         // callbacks run must remain pending, even if there is no following vsync.
+         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+         request_frame(RequestFrameOptions {
+             require_presentation: false,
+-            force_render,
++            // qing-zip modification. Never present a cached scene from an old
++            // atlas. Keep this flag while minimized and no callback is installed.
++            force_render: self.rebuild_scene.replace(false) || force_render,
+         });
+         self.state.borrow_mut().callbacks.request_frame = Some(request_frame);
+         Some(0)
+--- a/src/platform/windows/platform.rs
++++ b/src/platform/windows/platform.rs
+@@ -1,7 +1,6 @@
+ use std::{
+     cell::RefCell,
+     ffi::OsStr,
+-    mem::ManuallyDrop,
+     path::{Path, PathBuf},
+     rc::{Rc, Weak},
+     sync::Arc,
+@@ -26,6 +25,7 @@
+     core::*,
+ };
+ 
++use super::direct_write::GPUState;
+ use crate::*;
+ 
+ pub(crate) struct WindowsPlatform {
+@@ -58,7 +58,9 @@
+     jump_list: JumpList,
+     // NOTE: standard cursor handles don't need to close.
+     pub(crate) current_cursor: Option<HCURSOR>,
+-    directx_devices: ManuallyDrop<DirectXDevices>,
++    directx_devices: DirectXDevices,
++    // UI-thread identities, independent of numeric HWND reuse.
++    recovery_windows: Vec<Weak<WindowsWindowInner>>,
+ }
+ 
+ #[derive(Default)]
+@@ -77,13 +79,13 @@
+         let callbacks = PlatformCallbacks::default();
+         let jump_list = JumpList::new();
+         let current_cursor = load_cursor(CursorStyle::Arrow);
+-        let directx_devices = ManuallyDrop::new(directx_devices);
+ 
+         Self {
+             callbacks,
+             jump_list,
+             current_cursor,
+             directx_devices,
++            recovery_windows: Vec::new(),
+             menus: Vec::new(),
+         }
+     }
+@@ -193,7 +195,7 @@
+             main_receiver: self.inner.main_receiver.clone(),
+             platform_window_handle: self.handle,
+             disable_direct_composition: self.disable_direct_composition,
+-            directx_devices: (*self.inner.state.borrow().directx_devices).clone(),
++            directx_devices: self.inner.state.borrow().directx_devices.clone(),
+         }
+     }
+ 
+@@ -240,13 +242,36 @@
+             .map(|hwnd| hwnd.as_raw())
+     }
+ 
++    // qing-zip modification. Use the existing foreground dispatcher for device
++    // recovery. No window-list guard crosses a thread boundary, and no message
++    // carries a borrowed pointer or a snapshot of a possibly recycled HWND.
++    fn recovery_sender(&self) -> flume::Sender<(DirectXDevices, GPUState)> {
++        let (sender, receiver) = flume::bounded::<(DirectXDevices, GPUState)>(1);
++        let platform = Rc::downgrade(&self.inner);
++        let text_system = Arc::downgrade(&self.text_system);
++        let background = self.background_executor.clone();
++        self.foreground_executor
++            .spawn(async move {
++                while let Ok((devices, text)) = receiver.recv_async().await {
++                    let (Some(platform), Some(text_system)) =
++                        (platform.upgrade(), text_system.upgrade())
++                    else {
++                        break;
++                    };
++                    platform
++                        .install_gpu_recovery(&background, &text_system, devices, text)
++                        .await;
++                }
++            })
++            .detach();
++        sender
++    }
++
+     fn begin_vsync_thread(&self) {
+-        let mut directx_device = (*self.inner.state.borrow().directx_devices).clone();
+-        let platform_window: SafeHwnd = self.handle.into();
+-        let validation_number = self.inner.validation_number;
++        let mut device = self.inner.state.borrow().directx_devices.device.clone();
++        let recovery = self.recovery_sender();
+         let requests = self.frame_requests.1.clone();
+         let all_windows = Arc::downgrade(&self.raw_window_handles);
+-        let text_system = Arc::downgrade(&self.text_system);
+         std::thread::Builder::new()
+             .name("VSyncProvider".to_owned())
+             .spawn(move || {
+@@ -262,17 +287,19 @@
+                     if all_windows.strong_count() == 0 {
+                         break;
+                     }
+-                    let lost = check_device_lost(&directx_device.device);
+-                    if lost {
+-                        handle_gpu_device_lost(
+-                            &mut directx_device,
+-                            platform_window.as_raw(),
+-                            validation_number,
+-                            &all_windows,
+-                            &text_system,
+-                        );
++                    if check_device_lost(&device) {
++                        if let Some((devices, text)) = recover_gpu_device() {
++                            let replacement = devices.device.clone();
++                            match recovery.try_send((devices, text)) {
++                                Ok(()) => device = replacement,
++                                Err(flume::TrySendError::Disconnected(_)) => break,
++                                // Keep checking the lost device until a replacement is queued.
++                                Err(flume::TrySendError::Full(_)) => {}
++                            }
++                        }
++                        continue;
+                     }
+-                    if !requested && !lost {
++                    if !requested {
+                         continue;
+                     }
+                     let Some(windows) = all_windows.upgrade() else {
+@@ -285,9 +312,7 @@
+                     }
+                     drop(windows);
+                     // Pace subsequent frames, including animation and the post-input burst.
+-                    if requested {
+-                        vsync_provider.wait_for_vsync();
+-                    }
++                    vsync_provider.wait_for_vsync();
+                 }
+             })
+             .unwrap();
+@@ -439,6 +464,11 @@
+         let window = WindowsWindow::new(handle, options, self.generate_creation_info())?;
+         let handle = window.get_raw_handle();
+         self.raw_window_handles.write().push(handle.into());
++        self.inner
++            .state
++            .borrow_mut()
++            .recovery_windows
++            .push(Rc::downgrade(&window.0));
+ 
+         Ok(Box::new(window))
+     }
+@@ -701,6 +731,64 @@
+ }
+ 
+ impl WindowsPlatformInner {
++    async fn install_gpu_recovery(
++        &self,
++        background: &BackgroundExecutor,
++        text_system: &DirectWriteTextSystem,
++        devices: DirectXDevices,
++        text: GPUState,
++    ) {
++        let old = std::mem::replace(
++            &mut self.state.borrow_mut().directx_devices,
++            devices.clone(),
++        );
++        drop(old);
++        text_system.install_gpu_state(text);
++        let mut pending = self.state.borrow().recovery_windows.clone();
++        for window in pending.iter().filter_map(live_window) {
++            window.rebuild_scene.set(true);
++            window
++                .state
++                .borrow_mut()
++                .renderer
++                .handle_device_lost(&devices);
++        }
++        // Preserve GPUI's five attempts without sleeping on the UI thread.
++        for attempt in 0..5 {
++            if pending.is_empty() {
++                break;
++            }
++            if attempt != 0 {
++                background
++                    .timer(std::time::Duration::from_millis(100))
++                    .await;
++            }
++            pending.retain(|entry| {
++                let Some(window) = live_window(entry) else {
++                    return false;
++                };
++                window
++                    .state
++                    .borrow_mut()
++                    .renderer
++                    .prepare_surface()
++                    .log_err()
++                    .is_none()
++            });
++        }
++        if !pending.is_empty() {
++            log::error!("Some DirectX surfaces are unavailable; retrying on next draw");
++        }
++        background
++            .timer(std::time::Duration::from_millis(200))
++            .await;
++        // A draw callback can close another window or register a new one.
++        let windows = self.state.borrow().recovery_windows.clone();
++        for window in windows.iter().filter_map(live_window) {
++            window.draw_window(window.hwnd, true);
++        }
++    }
++
+     fn new(context: &mut PlatformWindowCreateContext) -> Result<Rc<Self>> {
+         let state = RefCell::new(WindowsPlatformState::new(
+             context.directx_devices.take().unwrap(),
+@@ -724,8 +812,7 @@
+             WM_GPUI_CLOSE_ONE_WINDOW
+             | WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD
+             | WM_GPUI_DOCK_MENU_ACTION
+-            | WM_GPUI_KEYBOARD_LAYOUT_CHANGED
+-            | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
++            | WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_gpui_events(msg, wparam, lparam),
+             _ => None,
+         };
+         if let Some(result) = handled {
+@@ -750,12 +837,15 @@
+             WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD => self.run_foreground_task(),
+             WM_GPUI_DOCK_MENU_ACTION => self.handle_dock_action_event(lparam.0 as _),
+             WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_keyboard_layout_change(),
+-            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+             _ => unreachable!(),
+         }
+     }
+ 
+     fn close_one_window(&self, target_window: HWND) -> bool {
++        self.state
++            .borrow_mut()
++            .recovery_windows
++            .retain(|entry| live_window(entry).is_some());
+         let Some(all_windows) = self.raw_window_handles.upgrade() else {
+             log::error!("Failed to upgrade raw window handles");
+             return false;
+@@ -808,18 +898,6 @@
+         self.state.borrow_mut().callbacks.keyboard_layout_change = Some(callback);
+         Some(0)
+     }
+-
+-    fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
+-        let mut lock = self.state.borrow_mut();
+-        let directx_devices = lparam.0 as *const DirectXDevices;
+-        let directx_devices = unsafe { &*directx_devices };
+-        unsafe {
+-            ManuallyDrop::drop(&mut lock.directx_devices);
+-        }
+-        lock.directx_devices = ManuallyDrop::new(directx_devices.clone());
+-
+-        Some(0)
+-    }
+ }
+ 
+ impl Drop for WindowsPlatform {
+@@ -833,12 +911,8 @@
+     }
+ }
+ 
+-impl Drop for WindowsPlatformState {
+-    fn drop(&mut self) {
+-        unsafe {
+-            ManuallyDrop::drop(&mut self.directx_devices);
+-        }
+-    }
++fn live_window(entry: &Weak<WindowsWindowInner>) -> Option<Rc<WindowsWindowInner>> {
++    entry.upgrade().filter(|window| !window.destroyed.get())
+ }
+ 
+ pub(crate) struct WindowCreationInfo {
+@@ -1056,67 +1130,21 @@
+     }
+ }
+ 
+-fn handle_gpu_device_lost(
+-    directx_devices: &mut DirectXDevices,
+-    platform_window: HWND,
+-    validation_number: usize,
+-    all_windows: &std::sync::Weak<RwLock<SmallVec<[SafeHwnd; 4]>>>,
+-    text_system: &std::sync::Weak<DirectWriteTextSystem>,
+-) {
+-    // Here we wait a bit to ensure the system has time to recover from the device lost state.
+-    // If we don't wait, the final drawing result will be blank.
++fn recover_gpu_device() -> Option<(DirectXDevices, GPUState)> {
++    // Allow the driver to settle. Do not publish a partial replacement after
++    // exhausting the retry budget. The next health check will try again.
+     std::thread::sleep(std::time::Duration::from_millis(350));
+-
++    let mut ready = None;
+     try_to_recover_from_device_lost(
+         || {
+-            DirectXDevices::new()
+-                .context("Failed to recreate new DirectX devices after device lost")
++            let devices = DirectXDevices::new().context("Recreating DirectX devices")?;
++            let text = GPUState::new(&devices).context("Recreating GPU state for DirectWrite")?;
++            Ok((devices, text))
+         },
+-        |new_devices| *directx_devices = new_devices,
+-        || {
+-            log::error!("Failed to recover DirectX devices after multiple attempts.");
+-            // Do something here?
+-            // At this point, the device loss is considered unrecoverable.
+-            // std::process::exit(1);
+-        },
++        |replacement| ready = Some(replacement),
++        || log::error!("Failed to recover DirectX devices after multiple attempts."),
+     );
+-    log::info!("DirectX devices successfully recreated.");
+-
+-    unsafe {
+-        SendMessageW(
+-            platform_window,
+-            WM_GPUI_GPU_DEVICE_LOST,
+-            Some(WPARAM(validation_number)),
+-            Some(LPARAM(directx_devices as *const _ as _)),
+-        );
+-    }
+-
+-    if let Some(text_system) = text_system.upgrade() {
+-        text_system.handle_gpu_lost(&directx_devices);
+-    }
+-    if let Some(all_windows) = all_windows.upgrade() {
+-        for window in all_windows.read().iter() {
+-            unsafe {
+-                SendMessageW(
+-                    window.as_raw(),
+-                    WM_GPUI_GPU_DEVICE_LOST,
+-                    Some(WPARAM(validation_number)),
+-                    Some(LPARAM(directx_devices as *const _ as _)),
+-                );
+-            }
+-        }
+-        std::thread::sleep(std::time::Duration::from_millis(200));
+-        for window in all_windows.read().iter() {
+-            unsafe {
+-                SendMessageW(
+-                    window.as_raw(),
+-                    WM_GPUI_FORCE_UPDATE_WINDOW,
+-                    Some(WPARAM(validation_number)),
+-                    None,
+-                );
+-            }
+-        }
+-    }
++    ready
+ }
+ 
+ const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = w!("Zed::PlatformWindow");
+--- a/src/platform/windows/window.rs
++++ b/src/platform/windows/window.rs
+@@ -60,7 +60,10 @@
+ }
+ 
+ pub(crate) struct WindowsWindowInner {
+-    hwnd: HWND,
++    pub(super) hwnd: HWND,
++    // qing-zip modification. WM_DESTROY precedes deferred platform removal.
++    pub(super) destroyed: Cell<bool>,
++    pub(super) rebuild_scene: Cell<bool>,
+     pub(super) this: Weak<Self>,
+     drop_target_helper: IDropTargetHelper,
+     pub(crate) state: RefCell<WindowsWindowState>,
+@@ -219,6 +222,8 @@
+ 
+         Ok(Rc::new_cyclic(|this| Self {
+             hwnd,
++            destroyed: Cell::new(false),
++            rebuild_scene: Cell::new(false),
+             this: this.clone(),
+             drop_target_helper: context.drop_target_helper.clone(),
+             state,

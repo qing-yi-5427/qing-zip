@@ -9,6 +9,7 @@ pub mod zipfmt;
 pub mod zip_names;
 pub mod volume_set;
 mod rar_family;
+pub use rar_family::rar_recovery_group;
 
 pub mod extract;
 pub mod engine;
@@ -35,6 +36,11 @@ pub mod rare;
 pub mod archive_comment;
 
 mod smart_extract;
+
+/// Use the same name for a projected folder and the extraction that creates it.
+pub fn archive_stem(path: &str) -> Result<String, String> {
+    smart_extract::archive_name(path)
+}
 mod deep_extract_plan;
 mod deep_stream_copy;
 mod deep_publication_state;
