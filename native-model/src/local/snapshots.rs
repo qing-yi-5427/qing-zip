@@ -38,6 +38,29 @@ fn filtered() -> LocalBrowser {
 }
 
 #[test]
+fn unverified_receipt_removes_only_its_selection_in_both_views() {
+    let mut view = LocalBrowser::from_contents(folder("42:10:11"));
+    view.select(0, false, false);
+    view.select(1, true, false);
+    view.search("b.txt", Scope::Folder);
+    view.select(0, false, false);
+    view.forget_unverified_output(r"X:\virtual\b.txt");
+    assert_eq!(view.query(), "b.txt");
+    assert_eq!(view.selection_len(), 0);
+    assert_eq!((view.cursor(), view.anchor()), (None, None));
+    view.search("", Scope::Folder);
+    assert_eq!(view.selected_paths(), [r"X:\virtual\a.txt"]);
+    assert_eq!(view.cursor(), None);
+
+    let mut view = filtered();
+    view.forget_unverified_output(r"X:\virtual\a.txt");
+    assert_eq!(view.selected_paths(), [r"X:\virtual\b.txt"]);
+    assert_eq!(view.cursor(), Some(0));
+    view.search("", Scope::Folder);
+    assert_eq!(view.selection_len(), 0);
+}
+
+#[test]
 fn replacement_directory_cannot_inherit_either_projection_or_focus() {
     for stamp in [
         "42:11:11",

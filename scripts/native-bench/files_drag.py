@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import os
 import re
 import time
 import zipfile
@@ -296,14 +297,26 @@ def copy_conflict(gui, folder, before):
     gui.info["keyboard_location"] = True
     # Preserve the original bytes, then give its old name to an unrelated
     # file of the same size. The receipt must not highlight the new object.
-    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    stamp = saved.stat().st_mtime_ns
     previous = folder / "之前的结果.txt"
     saved.rename(previous)
     with saved.open("xb") as stream:
         stream.write(b"other")
+    os.utime(saved, ns=(saved.stat().st_atime_ns, stamp))
+    require(saved.stat().st_mtime_ns == stamp, "Fixture timestamp differs")
     gui.click(*gui.access.point("定位结果", Access.BUTTON))
-    gui.access.find("右侧 结果文件已更改或无法确认，未定位。请核对目标文件夹。")
+    warning = "右侧 结果文件已更改或无法确认，未定位。请核对目标文件夹。"
+    gui.access.find(warning)
+    until(gui.app, lambda: any(r.name.startswith("右侧，") and r.name.endswith("已选 0 项")
+                               for r in gui.access.snapshot()), "Replacement inherited selection", timeout=4)
     require(not selected(), "Location selected a different file")
+    gui.snap("04-invalidated")
+    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    gui.click(*gui.access.point("定位结果", Access.BUTTON))
+    gui.access.find(warning)
+    until(gui.app, lambda: any(r.name == "右侧 新增.txt 8 B" and r.focus for r in gui.access.snapshot()),
+          "Lost the independent selection", timeout=4)
+    gui.info["same_timestamp_refused"] = True
     gui.snap("04-replaced")
     # Exercise both root button layouts with the same accessible shortcut.
     label = "左侧 回到本地文件夹  Alt+↑"

@@ -91,6 +91,9 @@ impl Published {
             b.reveal_created_while(&entry, current)
                 .map_err(|_| "未能定位结果文件，请继续加载或刷新后核对。")
         })
-        .ok_or(changed)?
+        .unwrap_or_else(|| {
+            b.forget_unverified_output(text);
+            Err(changed)
+        })
     }
 }

@@ -188,6 +188,24 @@ impl<S: Rows> Listing<S> {
             .position(|&id| self.source.describe(id).name == name)
     }
 
+    // A stronger identity check can invalidate a path even though the visible
+    // row metadata was unchanged. Do not resurrect it when clearing a filter.
+    pub(crate) fn forget_selection(&mut self, name: &str) {
+        for view in std::iter::once(&mut self.current).chain(self.origin.iter_mut()) {
+            let Some(pos) = view
+                .ids
+                .iter()
+                .position(|&id| self.source.describe(id).name == name)
+            else {
+                continue;
+            };
+            let selection = &mut view.selection;
+            selection.set(pos, false);
+            selection.cursor = selection.cursor.filter(|&i| i != pos);
+            selection.anchor = selection.anchor.filter(|&i| i != pos);
+        }
+    }
+
     pub(crate) fn restore_focus(&mut self, cursor: Option<usize>, anchor: Option<usize>) {
         self.current.selection.cursor = cursor;
         self.current.selection.anchor = anchor;

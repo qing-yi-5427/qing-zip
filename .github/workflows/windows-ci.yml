@@ -84,6 +84,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:CARGO_PROFILE_TEST_DEBUG = '0'
           cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- ui::messages::tests:: ui::activity::tests:: preferences::legacy::tests:: app::navigation::tab::tests::a_stale_refresh_never_matches_a_new_view_or_a_reopened_path app::forms::maintenance::rename_tests:: files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
+      - name: Check in-memory browser selections after a receipt loses its original file
+        shell: pwsh
+        run: |
+          . ./scripts/native-env.ps1
+          $log = cargo test --locked --manifest-path native-model/Cargo.toml --lib -- local::snapshots::unverified_receipt_removes_only_its_selection_in_both_views --exact
+          $code = $LASTEXITCODE
+          Write-Output $log
+          if ($code) { exit $code }
+          if (($log | Out-String) -notmatch 'test result: ok\. 1 passed; 0 failed;') { throw 'Missing output selection test' }
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |

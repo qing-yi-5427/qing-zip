@@ -7,6 +7,11 @@ const CHANGED: &str = "无法确认新建项目，未自动选择。请刷新核
 const STOPPED: &str = "已停止定位。";
 
 impl LocalBrowser {
+    /// Discard only the row invalidated by the original output receipt.
+    pub fn forget_unverified_output(&mut self, path: &str) {
+        self.forget_selection(path);
+    }
+
     /// Search all loaded pages regardless of the active filter. Only a matching
     /// worker receipt may replace the current filter, selection and focus.
     pub fn reveal_created_while(
