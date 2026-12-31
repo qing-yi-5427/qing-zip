@@ -149,8 +149,16 @@ def refusal(exe,root,out,result):
     result.update(refused=cases,source_preserved=True,no_partial_publish=True)
 
 
+def open_system_tool(w, name):
+    # This category is below the fold on the 1024x720 hosted work area.
+    # Scroll the real tool list, retaining the normal hit-target checks.
+    w.wait_for("搜索工具", Access.EDIT)
+    w.wheel(8)
+    w.button(name, Access.BUTTON)
+
+
 def benchmark(w,iterations=1):
-    w.button("性能测试")
+    open_system_tool(w, "性能测试")
     field(w,"线程数",1,3)
     field(w,"轮数",iterations,2)
     w.button("字典大小 16 MiB")
@@ -171,7 +179,7 @@ def benchmark(w,iterations=1):
 def benchmark_cancel(exe,root,out,result):
     with launch(exe,[],root/"profile",out,result) as w:
         w.button("工具箱")
-        w.button("性能测试")
+        open_system_tool(w, "性能测试")
         field(w,"线程数",257,3)
         w.button("开始测试")
         w.wait_for("请为线程数输入 1 到 256 之间的整数。")
@@ -196,6 +204,7 @@ def benchmark_finish(exe,root,out,result):
         w.button("工具箱")
         benchmark(w,1)
         w.button("转到后台")
+        w.wheel(-8)
         w.button("分割文件")
         draft=root/"retain-this-path"
         field(w,"来源文件",draft)
@@ -227,7 +236,7 @@ def benchmark_finish(exe,root,out,result):
 def help_and_formats(exe,root,out,result):
     with launch(exe,[],root/"profile",out,result) as w:
         w.button("工具箱")
-        w.button("格式支持")
+        open_system_tool(w, "格式支持")
         w.wait_for("格式与能力")
         until(lambda:has(w,"可读取  ") and has(w,"可创建  "),"No engine capabilities")
         capabilities=[x.name for x in w.ax.snapshot() if x.name.startswith(("可读取  ","可创建  "))]
