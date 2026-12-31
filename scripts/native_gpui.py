@@ -146,8 +146,16 @@ TITLEBAR = Patch(
             "98a4e5482287ea27581ee0a91c109238db39282ee0030915d2df506397f3e5ab",
             "462136b2249b4677d8d4d067579e297423236e6f263452703ce78ed7f61fe952")),
 )
+IDLE = Patch(
+    "idle", "7dded9b62b7360aff26f473cfecf2848a9318c760fc47eb4f32d1ff93e5630c8",
+    "bound repeated Windows presentation of unchanged frames after the last input to 125 ms",
+    (Change("src/window.rs",
+            "20f166c4263bafce0fb0395eda408469a178c1d9cdca3e22fab26a4545d8a27b",
+            "02461b595600a58c2a3e68c246c07bf52bcb6bf3c683388e2c67372162c97ff1"),),
+)
 # Only reviewed transitions may modify a previously patched file.
 PREREQUISITES = {
+    (IDLE, "src/window.rs"): TITLEBAR,
     (FRAMES, "src/window.rs"): DROP,
     (RESTORE, "src/platform/windows/events.rs"): FRAMES,
     (RECOVERY, "src/platform/windows/direct_write.rs"): DIRECTWRITE,
@@ -167,9 +175,10 @@ FRAME_WINDOWS = (*DIRECTWRITE_WINDOWS, FRAMES)
 RESTORE_WINDOWS = (*FRAME_WINDOWS, RESTORE)
 RECOVERY_WINDOWS = (*RESTORE_WINDOWS, RECOVERY)
 DROP_RESULT_WINDOWS = (*RECOVERY_WINDOWS, DROP_RESULT)
-PATCHES = (*DROP_RESULT_WINDOWS, TITLEBAR)
+TITLEBAR_WINDOWS = (*DROP_RESULT_WINDOWS, TITLEBAR)
+PATCHES = (*TITLEBAR_WINDOWS, IDLE)
 RELEASE_SETS = (WINDOWS, CJK_WINDOWS, DIRECTWRITE_WINDOWS, FRAME_WINDOWS,
-                RESTORE_WINDOWS, RECOVERY_WINDOWS, DROP_RESULT_WINDOWS, PATCHES)
+                RESTORE_WINDOWS, RECOVERY_WINDOWS, DROP_RESULT_WINDOWS, TITLEBAR_WINDOWS, PATCHES)
 
 
 def bundle_for(patches):

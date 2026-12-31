@@ -33,7 +33,7 @@ python -X utf8 scripts/build-native.py --offline --source-cache .\tools --nsis .
 
 `scripts/native_gpui.py` 从本机 Cargo 缓存读取锁定的 [gpui 0.2.2](https://static.crates.io/crates/gpui/gpui-0.2.2.crate)。它在 `native/target` 下按有序补丁摘要创建短路径的独立副本，按顺序应用九份补丁。`native/patches/gpui-0.2.2-d3d.patch` 复用经过特性检查的 Direct3D 设备和即时上下文。`native/patches/gpui-0.2.2-drop.patch` 改进 Windows 文件拖入、数据释放和取消处理。`native/patches/gpui-0.2.2-cjk.patch` 让常见中文标点跟随相邻文字换行。极窄区域仍允许强制折行，不改变上游文本、字形索引和省略行数。`native/patches/gpui-0.2.2-directwrite.patch` 按 [DirectWrite 字体集合约定](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory3-getsystemfontcollection)先读取系统字体集合，读取失败或没有所需字族时仍强制更新。字体缓存服务的变更通知可能存在延迟。
 
-`native/patches/gpui-0.2.2-frames.patch` 让 Windows 刷新线程在没有绘制需求时等待。视图更新、逐帧回调、布局完成和输入均可唤醒线程。相邻帧继续使用原 DWM 等待，保留输入后一秒的活跃窗口呈现。空闲时每秒检查设备状态。`native/patches/gpui-0.2.2-restore.patch` 核对最小化后首次恢复时的绘制尺寸。相同尺寸沿用原有缓冲区。
+`native/patches/gpui-0.2.2-frames.patch` 让 Windows 刷新线程在没有绘制需求时等待。视图更新、逐帧回调、布局完成和输入均可唤醒线程。相邻帧继续使用原 DWM 等待，后续的 `native/patches/gpui-0.2.2-idle.patch` 将 Windows 活跃窗口在最后一次输入后重复呈现相同画面的时间从一秒缩短至 125 毫秒。内容更新和动画回调仍可独立请求下一帧。空闲时每秒检查设备状态。`native/patches/gpui-0.2.2-restore.patch` 核对最小化后首次恢复时的绘制尺寸。相同尺寸沿用原有缓冲区。
 
 后续三份补丁分别处理图形设备重建、拖入被拒时的返回值和标题栏命中。`recovery` 在图形设备重建后通知窗口并重试绘制资源初始化。`drop-result` 让被拒绝的投递向 Windows 返回无操作。`titlebar` 使用当前指针位置判断命中，保留 Windows 标题栏拖动、双击和系统按钮行为。脚本核对每个补丁的前置版本和修改后摘要，旧版按原配置复核。
 

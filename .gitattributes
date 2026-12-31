@@ -12,6 +12,7 @@
 /native/patches/gpui-0.2.2-recovery.patch -text -whitespace
 /native/patches/gpui-0.2.2-drop-result.patch -text -whitespace
 /native/patches/gpui-0.2.2-titlebar.patch -text -whitespace
+/native/patches/gpui-0.2.2-idle.patch -text -whitespace
 # Imported notices must retain original CRLF and trailing spaces. Their
 # exact bytes are verified by scripts/native_notices.py.
 /licenses/rust/** -whitespace

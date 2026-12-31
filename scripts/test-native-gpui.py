@@ -79,6 +79,8 @@ class Source(unittest.TestCase):
         directories = set()
         for item in gpui.PATCHES:
             chain = {
+                gpui.IDLE: (gpui.DROP, gpui.DIRECTWRITE, gpui.FRAMES, gpui.RESTORE,
+                            gpui.RECOVERY, gpui.DROP_RESULT, gpui.TITLEBAR),
                 gpui.FRAMES: (gpui.DROP,),
                 gpui.RESTORE: (gpui.DROP, gpui.FRAMES),
                 gpui.RECOVERY: (gpui.DROP, gpui.DIRECTWRITE, gpui.FRAMES, gpui.RESTORE),
@@ -107,6 +109,7 @@ class Source(unittest.TestCase):
                         (gpui.RECOVERY,), (*gpui.FRAME_WINDOWS, gpui.RECOVERY),
                         (gpui.DROP, gpui.FRAMES, gpui.RESTORE, gpui.RECOVERY),
                         (gpui.DROP_RESULT,), (*gpui.RESTORE_WINDOWS, gpui.DROP_RESULT),
+                        (gpui.IDLE,), (*gpui.DROP_RESULT_WINDOWS, gpui.IDLE),
                         (gpui.TITLEBAR,), (*gpui.RECOVERY_WINDOWS, gpui.TITLEBAR),
                         (*gpui.PATCHES, gpui.TITLEBAR), (*gpui.PATCHES, gpui.DROP_RESULT),
                         (*gpui.PATCHES, gpui.RECOVERY), (*gpui.PATCHES, gpui.RESTORE),
@@ -154,6 +157,19 @@ class Source(unittest.TestCase):
         notice = gpui.notice().split(gpui.TITLEBAR.description)[1]
         self.assertIn(gpui.TITLEBAR.sha256, notice)
         for change in gpui.TITLEBAR.changes:
+            self.assertIn(change.file, notice)
+            self.assertIn(change.original, notice)
+            self.assertIn(change.modified, notice)
+
+    def test_idle_change_preserves_previous_caption_build(self):
+        previous = gpui.prepare(self.bundle, patches=gpui.TITLEBAR_WINDOWS)
+        self.assertEqual(previous, gpui.verify(self.bundle, patches=gpui.TITLEBAR_WINDOWS))
+        self.assertIn(gpui.TITLEBAR_WINDOWS, gpui.RELEASE_SETS)
+        with self.assertRaisesRegex(ValueError, "different or extra source"):
+            gpui.verify(self.bundle)
+        notice = gpui.notice().split(gpui.IDLE.description)[1]
+        self.assertIn(gpui.IDLE.sha256, notice)
+        for change in gpui.IDLE.changes:
             self.assertIn(change.file, notice)
             self.assertIn(change.original, notice)
             self.assertIn(change.modified, notice)

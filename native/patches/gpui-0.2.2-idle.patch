@@ -1,0 +1,22 @@
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1051,10 +1051,15 @@
+                         .log_err();
+                 }
+ 
+-                // Keep presenting the current scene for 1 extra second since the
+-                // last input to prevent the display from underclocking the refresh rate.
+-                let keep_presenting = active.get()
+-                    && last_input_timestamp.get().elapsed() < Duration::from_secs(1);
++                // qing-zip modification: keep the Windows compositor warm
++                // between nearby inputs. Dirty views and frame callbacks
++                // still request frames independently after this grace period.
++                let grace = if cfg!(target_os = "windows") {
++                    Duration::from_millis(125)
++                } else {
++                    Duration::from_secs(1)
++                };
++                let keep_presenting = active.get() && last_input_timestamp.get().elapsed() < grace;
+                 let needs_present = request_frame_options.require_presentation
+                     || needs_present.get()
+                     || keep_presenting;
