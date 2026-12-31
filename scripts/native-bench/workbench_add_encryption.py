@@ -114,6 +114,7 @@ def check(exe, root, out, result, mode="add"):
         type_known(w, "确认密码", supplied)
         w.button("添加", Access.BUTTON)
         w.absent("输入路径")
+        w.wait_for("添加文件  ·  mixed.zip  ·  已完成", Access.BUTTON)
         w.wait_for("existing.txt", Access.ENTRY)
         w.shot("02-mixed")
     mixed = result["mixed"] = inspect(target, INITIAL, inherited)
@@ -140,6 +141,7 @@ def check(exe, root, out, result, mode="add"):
         else:
             w.button("更新" if conditional else "添加并替换", Access.BUTTON)
         w.absent("输入路径")
+        w.wait_for("添加文件  ·  mixed.zip  ·  已完成", Access.BUTTON)
         w.wait_for("existing.txt" if mode == "fresh" else "new.txt", Access.ENTRY)
         if mode == "fresh":
             w.absent("new.txt")
