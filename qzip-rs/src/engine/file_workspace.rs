@@ -1130,13 +1130,30 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
                 });}
                 continue;
             }
-            if let Some(ledger)=ledger.as_ref(){if ledger.completed(&node.path,&mut |target,proof|{
-                let target=crate::engine_stream::pin(target).map_err(|e|format!("已保存文件无法确认，恢复结果已保留：{e}"))?;
-                if directory_identity(&target)?!=proof.identity{return Err("已保存文件已改变，恢复结果已保留，未自动重复复制".into());}
-                if proof.encrypted{super::file_workspace_efs::verify_published(&target,proof.digest,&ctl)?;}
-                else if streams(&target,None,&ctl)?!=proof.digest{return Err("已保存内容已改变，恢复结果已保留，未自动重复复制".into());}
-                Ok(())
-            })?{result.copied+=1;continue;}}
+            if let Some(ledger) = ledger.as_ref() {
+                let verified = ledger.completed(&node.path, &mut |path, proof| {
+                    let check = || -> Result<(), String> {
+                        let file = crate::engine_stream::pin(path)?;
+                        if directory_identity(&file)? != proof.identity {
+                            return Err("已保存文件已被替换".into());
+                        }
+                        if proof.encrypted {
+                            super::file_workspace_efs::verify_published(&file, proof.digest, &ctl)?;
+                        } else if streams(&file, None, &ctl)? != proof.digest {
+                            return Err("已保存文件的内容或属性已改变".into());
+                        }
+                        Ok(())
+                    };
+                    check().map_err(|error| format!(
+                        "无法确认已保存文件：{}。恢复结果已保留，未自动重复复制。{error}",
+                        path.display()
+                    ))
+                })?;
+                if verified {
+                    result.copied += 1;
+                    continue;
+                }
+            }
             let Some(chosen) =
                 choose_target_checked(target, &opts.overwrite, &mut |p| guards.check(p))?
             else {

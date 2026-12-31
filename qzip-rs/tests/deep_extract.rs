@@ -360,6 +360,59 @@ fn publication_retry_copies_only_unresolved_files() {
     assert_eq!(fs::read(output.join("b.txt")).unwrap(), b"existing");
 }
 #[test]
+fn publication_retry_identifies_the_changed_output_and_keeps_recovery() {
+    for change in ["replaced", "edited", "moved"] {
+        let t = tempfile::tempdir().unwrap();
+        let archive = t.path().join("work.zip");
+        let original = zip(&[("saved.txt", b"data"), ("conflict.txt", b"new")]);
+        fs::write(&archive, &original).unwrap();
+        let output = t.path().join("output/work");
+        fs::create_dir_all(&output).unwrap();
+        let conflict = output.join("conflict.txt");
+        fs::write(&conflict, b"prior").unwrap();
+        let opts = EngineOptions { overwrite: "skip".into(), ..Default::default() };
+        let mut session = start(t.path(), &[&archive], opts);
+        let paused = session.drive(&JobControl::new()).unwrap();
+        assert!(!paused.finished && paused.partial && paused.publish_error.is_some());
+        let recovery = session.recovery_location().unwrap().to_owned();
+        let saved = output.join("saved.txt");
+        let moved = output.join("user-copy.txt");
+        assert_eq!(fs::read(&saved).unwrap(), b"data");
+        if change == "edited" {
+            fs::write(&saved, b"edit").unwrap();
+        } else {
+            fs::rename(&saved, &moved).unwrap();
+            if change == "replaced" {
+                // Identical bytes under a different file identity.
+                fs::write(&saved, b"data").unwrap();
+            }
+        }
+        for _ in 0..2 {
+            session.retry_publication("rename".into()).unwrap();
+            let retry = session.drive(&JobControl::new()).unwrap();
+            assert!(retry.partial && !retry.finished);
+            let error = retry.publish_error.as_deref().unwrap();
+            assert!(error.contains("saved.txt") && error.contains("恢复结果已保留"), "{error}");
+            assert!(session.for_each_recyclable_root(|_, _| panic!("incomplete")).is_err());
+            assert!(recovery.is_dir());
+            assert_eq!(session.recovery_location(), Some(recovery.as_path()));
+            assert_eq!(fs::read(&archive).unwrap(), original);
+            assert_eq!(fs::read(&conflict).unwrap(), b"prior");
+            assert!(!output.join("saved (1).txt").exists());
+            assert!(!output.join("saved (2).txt").exists());
+            match change {
+                "edited" => assert_eq!(fs::read(&saved).unwrap(), b"edit"),
+                "replaced" => assert_eq!(fs::read(&saved).unwrap(), b"data"),
+                _ => assert!(!saved.exists()),
+            }
+            if change != "edited" {
+                assert_eq!(fs::read(&moved).unwrap(), b"data");
+            }
+        }
+    }
+}
+
+#[test]
 fn directory_merge_retry_preserves_mapping_without_duplicate_folders() {
     let t = tempfile::tempdir().unwrap();
     let source = t.path().join("retry.zip");
