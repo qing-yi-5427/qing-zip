@@ -83,7 +83,12 @@ mod tests {
 
     #[test]
     fn unrecorded_shortcuts_must_point_to_the_expected_program_without_arguments() {
-        let temp = tempfile::tempdir().unwrap();
+        // A hosted runner's TEMP may use an 8.3 profile alias. ShellLink
+        // expands that alias, while the installed GUI uses its long path.
+        // Build the fixture under the crate's ignored output directory.
+        let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        std::fs::create_dir_all(&parent).unwrap();
+        let temp = tempfile::tempdir_in(&parent).unwrap();
         let owner = temp.path().join("qing-zip.exe");
         let uninstall = temp.path().join("Uninstall.exe");
         for path in [&owner, &uninstall] {
@@ -110,6 +115,12 @@ mod tests {
             std::fs::read(file).unwrap()
         };
         let ordinary = make(&owner, "");
+        assert!(
+            matches(&owner, "start", &ordinary),
+            "ShellLink flags={:#x}, inspect={:?}",
+            u32::from_le_bytes(ordinary[20..24].try_into().unwrap()),
+            inspect(&owner, temp.path(), &ordinary)
+        );
         let reg = crate::associations::simulated::Memory::default();
         let path = temp.path().join("existing.lnk");
         let template = temp.path().join("template.lnk");
@@ -126,7 +137,6 @@ mod tests {
         std::fs::write(&path, &custom).unwrap();
         assert!(install_checked(&reg, &owner, "start", &path, &template, Policy::Native).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), custom);
-        assert!(matches(&owner, "start", &ordinary));
         assert!(matches(&owner, "desktop", &ordinary));
         assert!(!matches(&owner, "uninstall", &ordinary));
         assert!(!matches(&owner, "start", &make(&owner, "--custom")));
