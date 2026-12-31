@@ -123,6 +123,26 @@ elseif ($Group -eq 'names') {
     updates = 'add update fresh scoped'
   }
 }
+elseif ($Group -eq 'review') {
+  $plan = [ordered]@{
+    sync_protection = 'protection'
+    sync_review = 'source_swap archive_swap change_sources change_mode stale_preview'
+    maintenance_more = 'deletion_pages mixed_zipx'
+    retained_versions = 'versions'
+  }
+}
+elseif ($Group -eq 'methods') {
+  $plan = [ordered]@{
+    options = 'menus invalid volumes zip_deflate zip_deflate64 zip_zstd zip_store zip_bzip2 zip_lzma zip_ppmd zipx_store zipx_xz 7z_copy 7z_lzma2 method_change'
+  }
+}
+elseif ($Group -eq 'startup') {
+  $plan = [ordered]@{
+    startup = 'default_off first_zip first_of_two at_7z_limit past_7z_limit'
+    intake_limits = 'limits recent'
+    artwork = 'light dark'
+  }
+}
 elseif ($Group -eq 'navigation') {
   $plan = [ordered]@{ focus = 'ordinary_keys large_keys' }
 }
