@@ -3,7 +3,13 @@
 Windows Actions only. Copy fixtures to a private profile, never launch extracted
 files, and retain only hashes, counts and exit codes in the workflow artifact.
 """
+import bz2
+import gzip
 import hashlib
+import io
+import lzma
+import struct
+import tarfile
 import json
 import os
 from pathlib import Path
@@ -16,6 +22,7 @@ FIXTURES = ROOT / "qzip-rs/tests/fixtures"
 CANDIDATE = ROOT / "dist/candidate"
 OUT = ROOT / "evidence/compatibility"
 SAMPLES = {
+    "generated": "tiny.cab tiny.wim tiny.deb tiny.asar sample.txt.gz sample.txt.bz2 sample.txt.xz",
     "original-bandizip": "created.zipx created.lzh libarchive.iso split.zip created.iso",
     "disc": "deflate.daa method1.isz method2.isz method3.isz",
     "envelopes": "payload.txt.lz payload.uue payload.xxe",
@@ -65,12 +72,66 @@ def verify_pma(archive, output):
     return f"{crc:04x}"
 
 
+def generated(path, work, row):
+    """Independent writers. No mounting, installing or launching archive members."""
+    payload = b"plain qing-zip fixture\n" * 31
+    expected = {"sample.txt": payload}
+    if path.suffix in (".gz", ".bz2", ".xz"):
+        writer = {".gz": gzip, ".bz2": bz2, ".xz": lzma}[path.suffix]
+        path.write_bytes(writer.compress(payload))
+    elif path.suffix in (".cab", ".wim"):
+        source = work / "sample.txt"
+        source.write_bytes(payload)
+        if path.suffix == ".cab":
+            tool = Path(os.environ["SystemRoot"]) / "System32/makecab.exe"
+            args = [source.name, path]
+        else:
+            tool = Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe"
+            args = ["a", "-twim", path, source.name]
+        row["writer"] = [tool.name, sha(tool)]
+        subprocess.run([tool, *args], cwd=work, check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        require(source.read_bytes() == payload, "Writer changed input")
+    elif path.suffix == ".asar":
+        expected["章节/详情.txt"] = b"nested"
+        header = {"files": {"sample.txt": {"offset": "0", "size": len(payload)},
+                            "章节": {"files": {"详情.txt": {"offset": str(len(payload)), "size": 6}}}}}
+        text = json.dumps(header, ensure_ascii=False).encode()
+        body = text + bytes(-len(text) % 4)
+        path.write_bytes(struct.pack("<4I", 4, len(body)+8, len(body)+4, len(text))
+                         + body + payload + b"nested")
+    elif path.suffix == ".deb":
+        def packed(name, data):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as archive:
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+            return gzip.compress(buf.getvalue(), mtime=0)
+
+        control = b"Package: qing-fixture\nVersion: 1\nArchitecture: all\nDescription: inert text\n"
+        expected = {"debian-binary": b"2.0\n", "control.tar.gz": packed("control", control),
+                    "data.tar.gz": packed("sample.txt", payload)}
+        with path.open("xb") as archive:
+            archive.write(b"!<arch>\n")
+            for name, data in expected.items():
+                fields = f"{name+'/':16}{0:<12}{0:<6}{0:<6}{'100644':8}{len(data):<10}`\n"
+                require(len(fields) == 60, "Invalid ar member header")
+                archive.write(fields.encode("ascii") + data + b"\n"*(len(data) % 2))
+    else:
+        raise ValueError("Unknown generated fixture")
+    return {k: (len(v), hashlib.sha256(v).hexdigest()) for k, v in expected.items()}
+
+
 def trial(exe, folder, name, work, row):
     inputs = work / "输入 样本"
     inputs.mkdir()
-    for leaf in [name, *PARTS.get(name, [])]:
-        shutil.copyfile(FIXTURES/folder/leaf, inputs/leaf)
     archive = inputs / name
+    if folder == "generated":
+        row["reference"] = generated(archive, work, row)
+    else:
+        for leaf in [name, *PARTS.get(name, [])]:
+            shutil.copyfile(FIXTURES/folder/leaf, inputs/leaf)
     before = inventory(inputs)
     row.update(inputs=before, calls=[])
     env = {**os.environ, **{k: str(work) for k in
@@ -101,6 +162,8 @@ def trial(exe, folder, name, work, row):
         files = inventory(full)
         require({k: v[0] for k, v in files.items()} == listing, "Size or name mismatch")
         row.update(outputs=files)
+        if folder == "generated":
+            require(files == row["reference"], "Generated fixture names or bytes differ")
         reference = None
         if folder in ("original-bandizip", "disc"):
             reference = FIXTURES/"original-bandizip"/("noise.bin" if name == "split.zip" else "hello.txt")
@@ -153,7 +216,7 @@ def main():
                 try:
                     trial(exe, folder, name, Path(tmp), row)
                     row["passed"] = True
-                except (OSError, subprocess.TimeoutExpired, KeyError, ValueError) as error:
+                except (OSError, subprocess.SubprocessError, KeyError, ValueError) as error:
                     failed.append(name)
                     row.update(passed=False, error=str(error)[:350])
                     print(name, row["error"], flush=True)
