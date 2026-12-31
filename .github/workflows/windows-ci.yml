@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      package:
+        description: Build an x64 candidate with sources and checksums
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,8 +23,8 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       CARGO_BUILD_JOBS: '3'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Check for generated files tracked by Git
@@ -61,13 +66,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $config = python -c "import sys; sys.path.insert(0,'scripts'); import native_gpui as g; g.prepare(); print(g.CONFIG)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo --config "$config" check --locked --manifest-path native/Cargo.toml --bin qing-zip
+          $env:CARGO_PROFILE_TEST_DEBUG = '0'
+          cargo --config "$config" test --locked --manifest-path native/Cargo.toml --lib --bin qing-zip -- files::commands::tests:: files::navigation::tests:: files::receipt::tests:: files::render::transfer_progress_ app::shell_queue:: app::startup::tests:: app::jobs::retry::tests:: --test-threads=1
       - name: Verify native installer ownership, rollback and ordinary recycle decisions
         shell: pwsh
         run: |
           cargo test --locked --manifest-path scripts/native-deploy/Cargo.toml --bin qing-deploy -- --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path qzip-gui/Cargo.toml --lib -- associations::shortcuts::existing::tests:: associations::shortcuts::ownership::tests:: jobs::recycle_formats:: jobs::recycle::tests:: jobs::tests::recycle_ jobs::tests::cancelled_or_incomplete_extraction_cannot_commit_recycle jobs::tests::pinned_zip_proof_rejects_ambiguous_and_split_end_records desktop::recycle::tests:: desktop::tests::stale_manual_recycle_is_rejected_before_shell_preparation deep_extract::quick_tests:: deep_extract::recycle::tests:: --test-threads=1
+          cargo test --locked --manifest-path qzip-gui/Cargo.toml --lib -- associations::shortcuts::existing::tests:: associations::shortcuts::ownership::tests:: jobs::recycle_formats:: jobs::recycle::tests:: jobs::tests::recycle_ jobs::tests::cancelled_or_incomplete_extraction_cannot_commit_recycle jobs::tests::pinned_zip_proof_rejects_ambiguous_and_split_end_records desktop::recycle::tests:: desktop::tests::stale_manual_recycle_is_rejected_before_shell_preparation instance::tests::shell_extraction_queue_ deep_extract::review::tests:: deep_extract::quick_tests:: deep_extract::recycle::tests:: --test-threads=1
       - name: Exercise ordinary ZIP and 7z creation, cancellation, conflicts and repair
         shell: pwsh
         run: |
@@ -178,3 +184,69 @@ jobs:
             if ($code) { exit $code }
             if ($result -notmatch 'test result: ok\. 1 passed; 0 failed;') { throw "Expected exactly one passing archive lifecycle test: $testName" }
           }
+
+
+  x64-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.package
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QING_ZIP_ISOLATED: '1'
+    steps:
+      - name: Preserve source bytes for provenance checks
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Hosted Windows x64 runner required' }
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build and package hardened product from this checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python scripts/verify-runtime.py
+          if ($LASTEXITCODE) { throw 'Runtime provenance failed' }
+          . ./scripts/native-env.ps1
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis.zip'
+          $reviewed = (Get-Content -Raw scripts/native-nsis.json | ConvertFrom-Json).'v3.13'
+          curl.exe --fail --location --retry 3 --output $nsis $reviewed.source
+          if ($LASTEXITCODE -or (Get-FileHash $nsis).Hash -ne $reviewed.sha256) { throw 'Unexpected NSIS package' }
+          python scripts/native_nsis.py $nsis
+          if ($LASTEXITCODE) { throw 'NSIS verification failed' }
+          Expand-Archive -LiteralPath $nsis -DestinationPath (Join-Path $env:RUNNER_TEMP 'compiler')
+          $compiler = Join-Path $env:RUNNER_TEMP 'compiler/nsis-3.13'
+          python scripts/build-native.py --nsis $compiler --output-directory dist/candidate
+          if ($LASTEXITCODE) { throw 'Native packaging failed' }
+      - name: Verify the snapshot and export matching source
+        shell: pwsh
+        run: |
+          $build = 'dist/candidate/build.json'
+          $record = Get-Content $build -Raw | ConvertFrom-Json
+          if ($record.start_commit -ne $env:GITHUB_SHA -or $record.end_commit -ne $env:GITHUB_SHA -or
+              $record.dirty -or $record.reused_existing_binaries -or $record.target -ne 'x86_64-pc-windows-msvc') {
+            throw 'Unexpected native build provenance'
+          }
+          $pin = (Get-FileHash $build).Hash.ToLowerInvariant()
+          python scripts/native_source.py --build $build --pin $pin --create
+          if ($LASTEXITCODE) { throw 'Source export failed' }
+          Write-Output "Build manifest SHA-256 $pin"
+      - name: Store verified x64 candidate without publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qing-zip-x64-candidate
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            dist/candidate/build.json
+            dist/candidate/qing-zip-*.zip
+            dist/candidate/qing-zip-*.exe
+            dist/candidate/qing-zip-*.sha256
