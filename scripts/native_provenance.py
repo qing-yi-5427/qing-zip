@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 import native_gpui as gpui
-from native_build import BIN, IMAGES, ROOT, TARGET, TARGET_ROOT, audit_images, check_hardening, sha
+from native_build import BIN, IMAGES, ROOT, TARGET, TARGET_ROOT, audit_images, check_build_paths, distribution_env, check_hardening, sha
 
 
 RECEIPTS = TARGET_ROOT / "provenance"
@@ -114,9 +114,11 @@ def compile_or_reuse(commands, *, reuse):
     source, override = source_snapshot(), gpui.verify()
     observed = {}
     for command in commands:
-        output = subprocess.check_output(command, cwd=ROOT)
+        output = subprocess.check_output(command, cwd=ROOT, env=distribution_env())
         observed.update(check_artifacts(output, gui="native/Cargo.toml" in command))
     audit_images(BIN)
+    for name in IMAGES:
+        check_build_paths(BIN / name)
     current = identity()
     if current["manifests"] != observed:
         raise ValueError("Compiler messages did not identify all required Cargo artifacts")

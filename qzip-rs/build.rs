@@ -1,6 +1,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=native/nana");
     println!("cargo:rustc-check-cfg=cfg(nana_selected_worker)");
+    println!("cargo:rustc-check-cfg=cfg(qing_packaged)");
     if !matches!(std::env::var("TARGET").as_deref(), Ok("x86_64-pc-windows-msvc" | "aarch64-pc-windows-msvc")) {
         return;
     }

@@ -16,7 +16,8 @@ from unittest.mock import patch
 import zipfile
 
 from native_build import (BIN, DOCUMENT_TYPES, IMAGES, ROOT, TARGET, audit_images, build_commands,
-                          check_hardening, dependency_graph, document_icons, icon_images, native_version,
+                          check_hardening, check_build_paths, distribution_env, dependency_graph,
+                          document_icons, icon_images, native_version,
                           notice_inventory, numeric_version, sha)
 from native_icons import icons_from_group, image_icons
 from native_installer import (compile_installer, compiler, deploy_graph, expected_commands,
@@ -97,6 +98,31 @@ class Configuration(unittest.TestCase):
         with patch.object(os, "environ", {**os.environ, "RUSTFLAGS": "unsafe-override"}):
             with self.assertRaisesRegex(ValueError, "override"):
                 check_hardening()
+
+    def test_packaged_build_remaps_paths_and_keeps_reviewed_flags(self):
+        home = ROOT / "本地 缓存"
+        with patch.dict(os.environ, {"CARGO_HOME": str(home)}):
+            env = distribution_env()
+            flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+            expected = check_hardening()
+            self.assertEqual(flags[:len(expected)], expected)
+            self.assertIn("--cfg=qing_packaged", flags)
+            self.assertLess(flags.index(f"--remap-path-prefix={ROOT}=/qing-zip"),
+                            flags.index(f"--remap-path-prefix={home}=/cargo"))
+            with patch.dict(os.environ, {"CARGO_ENCODED_RUSTFLAGS": "override"}):
+                with self.assertRaisesRegex(ValueError, "override"):
+                    distribution_env()
+
+    def test_path_check_covers_utf8_and_wide_strings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "sample.exe"
+            image.write_bytes(b"/cargo/registry/src/lib.rs\x00/qing-zip/src/app.rs")
+            check_build_paths(image)
+            for codec in ("utf-8", "utf-16-le"):
+                for path in (str(ROOT), Path.home().as_posix()):
+                    image.write_bytes(b"MZ" + path.encode(codec) + b"\0")
+                    with self.assertRaisesRegex(ValueError, "Local build path"):
+                        check_build_paths(image)
 
     def test_active_icon_group_requires_the_exact_png_references(self):
         # NSIS may reverse image IDs. Only the group associates each ID to its size.

@@ -11,7 +11,8 @@ import tomllib
 
 from audit_pe_security import hardened_issues, imports, inspect, needs_private_runtime
 from native_build import (BANNED_DLLS, ROOT, IMAGES, MANIFESTS, TARGET, package_images,
-                          check_hardening, dependency_graph, icon_images, numeric_version, sha)
+                          check_hardening, check_build_paths, distribution_env, dependency_graph,
+                          icon_images, numeric_version, sha)
 from native_icons import verify_icons
 from native_nsis import EMBEDDED, check_embedded, checked_version
 from x64_runtime import x64_runtime_files
@@ -306,9 +307,10 @@ def build_deploy(lines, version, work, cargo, offline, packages):
             "--target-dir", work]
     if offline:
         args.append("--offline")
-    env = {**os.environ, "QING_INSTALL_FILES": lines, "QING_INSTALL_VERSION": version}
+    env = {**distribution_env(), "QING_INSTALL_FILES": lines, "QING_INSTALL_VERSION": version}
     subprocess.run(args, env=env, cwd=ROOT, check=True, timeout=300)
     image = work / TARGET / "release/qing-deploy.exe"
+    check_build_paths(image)
     info = inspect(image)
     issues = hardened_issues(info, expected_machine="0x8664")
     modules = imports(image)

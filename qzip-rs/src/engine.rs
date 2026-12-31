@@ -519,6 +519,7 @@ pub fn executable() -> Result<PathBuf, String> {
     unrestricted_executable()
 }
 
+#[cfg(any(test, not(qing_packaged)))]
 fn runtime_root(app: &Path, workspace: &Path, debug_build: bool) -> PathBuf {
     let adjacent = app.join("runtime");
     // A staged release is still a distributable even when the packager
@@ -538,10 +539,16 @@ fn runtime_root(app: &Path, workspace: &Path, debug_build: bool) -> PathBuf {
 pub(crate) fn bundled_runtime() -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let app = executable.parent().ok_or("application directory unavailable")?;
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or("build source directory unavailable")?;
-    Ok(runtime_root(app, workspace, cfg!(debug_assertions)))
+    // Packaged applications must never consult or embed the builder's checkout.
+    #[cfg(qing_packaged)]
+    { Ok(app.join("runtime")) }
+    #[cfg(not(qing_packaged))]
+    {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .ok_or("build source directory unavailable")?;
+        Ok(runtime_root(app, workspace, cfg!(debug_assertions)))
+    }
 }
 
 pub(crate) fn nana_in_runtime(runtime: &Path) -> PathBuf {

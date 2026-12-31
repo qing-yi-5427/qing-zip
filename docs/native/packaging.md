@@ -4,7 +4,7 @@
 
 ## 构建工具
 
-需要 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 `fxc.exe`、Git、Python 3.11 以上和完整的 NSIS 官方 ZIP 解压目录。脚本从 `native/Cargo.toml` 读取版本，并核对 `qzip-gui`、`qzip-rs`、`native-model` 三份清单中的名称与版本。从 `native/release.toml` 读取 x64 硬化配置。构建进程不能通过环境变量另行覆盖 Rust 编译标志。
+需要 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 与 `fxc.exe`、Git、Python 3.11 以上和完整的 NSIS 官方 ZIP 解压目录。脚本从 `native/Cargo.toml` 读取版本，并核对 `qzip-gui`、`qzip-rs`、`native-model` 三份清单中的名称与版本。从 `native/release.toml` 读取 x64 硬化配置。不能在启动构建前通过环境变量覆盖 Rust 编译标志。自 0.20.3 起，打包脚本核对全部目标编译标志后，仅在构建子进程中用 Cargo 的编码参数传入这些标志、分发模式和路径映射。源码目录、Cargo 缓存和用户目录分别映射为 `/qing-zip`、`/cargo` 和 `/user`。链接器使用 `/Brepro` 和 `/PDBALTPATH:%_PDB%`。构建时检查主程序、命令行、工作进程和安装助手是否包含这些本机目录的完整路径。该检查不能替代两份独立构建的逐字节比对。
 
 `scripts/native-nsis.json` 保存普通发行 ZIP 和其中十个文件的 SHA-256。可在解压前用 `python -X utf8 scripts/native_nsis.py .\tools\nsis-3.11.zip` 离线核对。换用其他版本前，先复核对应许可、引导程序、插件及脚本展开结果。
 
@@ -71,7 +71,7 @@ python -B -X utf8 scripts/build-native.py --offline --package-only --source-cach
 
 `build.json` 中 `runtime.images` 记录 PE 的普通和延迟导入表。`adjacent` 列出在同目录可找到的导入名，不能证明 Windows 最后加载了哪份 DLL。`nsis.bootstrap` 分别列出安装器、卸载器和三个插件的机器类型及导入表，五者必须一致。当前 NSIS 3.11 的引导程序和插件为 x86，嵌入的文件检查程序为 x64。Python 的精简标准库逐个成员核对上游字节，验证两个适配器和经审核的 acefile 修改。ZPAQ 源码 ZIP 的每个成员也按原文件校验。未执行第三方 SFX 模板或更改其编译选项。
 
-常规 x64 引擎优先顺序为程序同目录的 `runtime/nanazip/NanaZip.Universal.Console.exe`、`runtime/7zip/7z.exe`，再到现有的系统 7-Zip 后备路径。受机器策略限制时只使用经过固定摘要校验的同一套 NanaZip。SFX 模板只从同一 runtime 根目录取得。只有开发构建或源码树内明确的 Cargo 编译输出会在缺少相邻目录时查找源码运行时。`dist` 下的正式构建不得借用源码目录补齐缺失引擎。
+常规 x64 引擎优先顺序为程序同目录的 `runtime/nanazip/NanaZip.Universal.Console.exe`、`runtime/7zip/7z.exe`，再到现有的系统 7-Zip 后备路径。受机器策略限制时只使用经过固定摘要校验的同一套 NanaZip。SFX 模板只从同一 runtime 根目录取得。由打包脚本编译的分发版只查找程序旁的捆绑运行时，不包含源码目录回退逻辑。普通开发构建仍可在缺少相邻目录时查找源码运行时。`dist` 下的正式构建不得借用源码目录补齐缺失引擎。
 
 许可脚本按锁定图筛选当前 x64 的普通和构建依赖，核验 Cargo 压缩包与来源文件。可用 `python -X utf8 scripts/native_notices.py` 离线复查。另核对安装包内的两份摘要清单、依赖声明、合并许可索引和逐段原文，拒绝重复成员、未索引文本、摘要错误或多余文件。补充许可来源和需要审阅的差异见源码的 `docs/native/notices.md`。
 

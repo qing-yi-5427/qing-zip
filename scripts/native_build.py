@@ -95,10 +95,41 @@ def check_hardening():
     config = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     flags = config["target"][TARGET]["rustflags"]
     expected = ("target-feature=+crt-static", "control-flow-guard=yes", "link-arg=/CETCOMPAT",
-                "link-arg=/DYNAMICBASE", "link-arg=/HIGHENTROPYVA", "link-arg=/NXCOMPAT")
+                "link-arg=/DYNAMICBASE", "link-arg=/HIGHENTROPYVA", "link-arg=/NXCOMPAT",
+                "link-arg=/Brepro", "link-arg=/PDBALTPATH:%_PDB%")
     if flags != [token for option in expected for token in ("-C", option)]:
         raise ValueError("Review changes to the x64 mitigation flags before packaging")
     return flags
+
+
+def build_roots():
+    """Rust applies the last matching remap, so put the most specific root last."""
+    home = Path.home()
+    cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
+    if not cargo.is_absolute():
+        cargo = ROOT / cargo
+    paths = {home: "/user", cargo: "/cargo", ROOT: "/qing-zip"}
+    return sorted(paths.items(), key=lambda pair: len(str(pair[0])))
+
+
+def distribution_env():
+    # Only the child Cargo build gets these machine-specific arguments. Preserve
+    # every reviewed target flag, and never put local path values in receipts.
+    flags = check_hardening()
+    flags.append("--cfg=qing_packaged")
+    for path, alias in build_roots():
+        if "\x1f" in str(path):
+            raise ValueError("Invalid build directory")
+        flags.append(f"--remap-path-prefix={path}={alias}")
+    return {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
+
+
+def check_build_paths(image):
+    data = image.read_bytes().lower()
+    for path, alias in build_roots():
+        for spelling in {str(path), path.as_posix()}:
+            if any(spelling.encode(codec).lower() in data for codec in ("utf-8", "utf-16-le")):
+                raise ValueError(f"Local build path in {image.name} ({alias})")
 
 
 def dependency_graph(cargo="cargo", *, offline=False, patched=False):
