@@ -162,6 +162,14 @@ impl Files {
                         false,
                     );
                 }
+                // Tab switches panes. Offer the receipt actions in the keyboard
+                // menu as well, without moving focus when a transfer completes.
+                if self.notice.is_some() {
+                    push(Action::Details, "操作详情", "info", "", false);
+                    if let Some((id, _)) = self.output_here() {
+                        push(Action::LocateOutput(id), "定位结果", "search", "", false);
+                    }
+                }
             }
             Menu::Conflict => unreachable!(),
         }

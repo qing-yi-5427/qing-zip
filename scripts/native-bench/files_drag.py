@@ -272,6 +272,28 @@ def copy_conflict(gui, folder, before):
 
     until(gui.app, selected, "Locate the actual renamed copy")
     gui.snap("03-located")
+    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    gui.key(wc.VK_TAB)
+    gui.key(wc.VK_APPS)
+    gui.access.find("定位结果", Access.MENU)
+    gui.key(wc.VK_END)
+    def focused_in_left():
+        return any(item.role == Access.MENU and item.name == "定位结果" and item.focus
+                   and 0 < item.rect[2] <= gui.size()[0]*gui.scale/2
+                   for item in gui.access.snapshot())
+
+    until(gui.app, focused_in_left, "Keyboard menu missed the active left pane", timeout=4)
+    gui.snap("03-keyboard")
+    gui.key(wc.VK_UP)
+    gui.key(wc.VK_RETURN)
+    gui.access.find(f"保存到  {saved}")
+    gui.key(wc.VK_ESCAPE)
+    gui.key(wc.VK_APPS)
+    gui.access.find("定位结果", Access.MENU)
+    gui.key(wc.VK_END)
+    gui.key(wc.VK_RETURN)
+    until(gui.app, selected, "Keyboard location of the actual result")
+    gui.info["keyboard_location"] = True
     # Preserve the original bytes, then give its old name to an unrelated
     # file of the same size. The receipt must not highlight the new object.
     gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))

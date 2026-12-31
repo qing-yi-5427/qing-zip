@@ -188,7 +188,14 @@ impl Files {
                     return;
                 }
             };
-            self.act(action, w, cx);
+            if let Action::Menu(menu @ Menu::Pane(_)) = action {
+                // A keyboard invocation belongs to the active pane even if the
+                // pointer is still over the opposite list or outside the app.
+                let x = self.width * 0.5 * i as f32 + 12.;
+                self.popup(menu, point(px(x), px(92.)), w, cx);
+            } else {
+                self.act(action, w, cx);
+            }
         }
         cx.stop_propagation();
         w.prevent_default();
