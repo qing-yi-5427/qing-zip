@@ -16,7 +16,12 @@ enum Unit {
 fn amount(p: &Progress) -> Option<(Unit, u64, u64)> {
     if matches!(
         p.phase.as_str(),
-        "complete" | "recycling" | REPAIR_PUBLISHING
+        "complete"
+            | "recycling"
+            | REPAIR_PUBLISHING
+            | "iso-staging"
+            | "iso-image"
+            | "iso-finalizing"
     ) {
         return None;
     }
