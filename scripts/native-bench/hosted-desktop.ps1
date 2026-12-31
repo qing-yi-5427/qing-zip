@@ -11,6 +11,11 @@ $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
 $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
 $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+if ($Group -eq 'localcopy') {
+  python scripts/native-bench/files_local.py --candidate $exe --out evidence/compatibility/local-copy
+  if ($LASTEXITCODE) { throw 'Local copy and location verification failed' }
+  return
+}
 if ($Group -eq 'threads') {
   $cli = "dist/candidate/qing-zip-$($record.version)-portable/qzip.exe"
   if ((Get-FileHash -LiteralPath $cli).Hash -ne $record.files.'qzip.exe') { throw 'Unexpected CLI' }
