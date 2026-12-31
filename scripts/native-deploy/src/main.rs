@@ -3,6 +3,7 @@
 mod catalog;
 mod files;
 mod registration;
+mod retired_python;
 mod update;
 
 use std::{
@@ -127,7 +128,7 @@ fn deploy(
 ) -> Result<(u8, String)> {
     let install = mode == Mode::Install;
     let root = Path::new(root_text);
-    let old = registration::owner(before, root_text, &new, version, install)?;
+    let mut old = registration::owner(before, root_text, &new, version, install)?;
     let exists = files::directory(root, false)?;
     if exists
         && root
@@ -157,6 +158,13 @@ fn deploy(
         new.insert(catalog::REMOVE.into(), digest);
     } else {
         new.clear();
+    }
+    if install
+        && exists
+        && old == catalog::legacy()?
+        && files::observed(&root.join(catalog::GUI))?.as_ref() == old.get(catalog::GUI)
+    {
+        retired_python::include_verified(root, &mut old, &new)?;
     }
     let seen = observed(root, &old, &new)?;
     let changes = catalog::plan(&old, &new, &seen)?;

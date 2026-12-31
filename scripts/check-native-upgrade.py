@@ -27,7 +27,7 @@ LEGACY = "scripts/native-deploy/legacy-0.18.0.sha256"
 INPUTS = ("scripts/installer.nsi", "scripts/native_installer.py", "scripts/native-payload.txt",
           "scripts/native-deploy/Cargo.toml", "scripts/native-deploy/Cargo.lock", LEGACY,
           *(f"scripts/native-deploy/src/{name}.rs"
-            for name in ("main", "catalog", "files", "registration", "update")))
+            for name in ("main", "catalog", "files", "registration", "retired_python", "update")))
 
 
 def require(ok, message):

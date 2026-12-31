@@ -254,3 +254,33 @@ fn repair_missing_file_but_preserve_local_edits_and_unexpected_components() {
     );
     assert!(!root.join(PENDING).exists());
 }
+
+#[test]
+fn retired_python_upgrade_is_exact_and_reversible() {
+    let temp = Scratch::new();
+    let root = temp.target();
+    let (source, new) = temp.payload(NEW);
+    let mut old = legacy().unwrap();
+    let name = "runtime/python/libcrypto-3.dll";
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    let digest = files::observed(&fixture).unwrap().unwrap();
+    files::copy(&fixture, &root.join(name), &digest).unwrap();
+    let before = observed(&root, &old, &new).unwrap();
+    let error = check_modules(&root, &before, &old).unwrap_err();
+    assert!(error.contains(name), "{error}");
+    retired_python::include_verified(&root, &mut old, &new).unwrap();
+    assert_eq!(old.get(name), Some(&digest));
+    let err = apply(&root, &source, &old, &new, || Err("rollback".into())).unwrap_err();
+    assert!(err.contains("rollback"), "{err}");
+    assert_eq!(files::observed(&root.join(name)).unwrap(), Some(digest));
+    apply(&root, &source, &old, &new, || Ok(())).unwrap();
+    assert!(!root.join(name).exists());
+    write(&root, name, "user copy");
+    let mut other = legacy().unwrap();
+    retired_python::include_verified(&root, &mut other, &new).unwrap();
+    assert!(!other.contains_key(name));
+    assert!(check_modules(&root, &new, &new).unwrap_err().contains(name));
+    assert_eq!(fs::read(root.join(name)).unwrap(), b"user copy");
+}

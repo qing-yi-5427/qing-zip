@@ -135,6 +135,12 @@ fn pinned_release() {
     assert_eq!(state, absent);
     check(&old);
     writeln!(report, "unowned_refused=1").unwrap();
+    let crypto = "runtime/python/libcrypto-3.dll";
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(crypto);
+    let digest = files::observed(&fixture).unwrap().unwrap();
+    files::copy(&fixture, &root.join(crypto), &digest).unwrap();
     state = duplicate_entries(&before);
     let error = package
         .invoke(Mode::Install, &root, &mut state, 2)
@@ -142,6 +148,7 @@ fn pinned_release() {
     assert!(error.contains("injected test failure"), "{error}");
     assert_eq!(state, before);
     check(&old);
+    assert_eq!(files::observed(&root.join(crypto)).unwrap(), Some(digest));
     writeln!(report, "upgrade_restored={}", old.len()).unwrap();
     let success = (0, String::new());
     assert_eq!(
@@ -150,6 +157,7 @@ fn pinned_release() {
     );
     assert_eq!(state, after);
     check(new);
+    assert!(!root.join(crypto).exists());
     writeln!(report, "upgraded={}", new.len()).unwrap();
     // If the entry point is missing, optional integration commands cannot run.
     let moved = temp.path.join("held-copy.bin");
