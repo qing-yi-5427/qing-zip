@@ -1,6 +1,23 @@
 """Bounded paired ZIP/7z soak on ordinary files; no system configuration changes."""
 import argparse, concurrent.futures, datetime, hashlib, json, os, random, shutil, subprocess, tempfile, threading, time
 from pathlib import Path
+from statistics import median
+
+
+def latency_summary(samples):
+    """Wall-clock CLI seconds including startup and JSON parsing, per successful paired round."""
+    report = {}
+    for (fmt, operation), values in sorted(samples.items()):
+        ordered = sorted(values)
+        n = len(ordered)
+        # Upper percentiles use nearest rank, including when n is small.
+        report.setdefault(fmt, {})[operation] = {
+            'count': n,
+            'median': round(median(ordered), 5),
+            'p95': ordered[(95*n - 1)//100],
+            'p99': ordered[(99*n - 1)//100],
+        }
+    return report
 
 
 def file_hash(path):
@@ -110,6 +127,7 @@ def main():
                 seeds[fmt]=(seed,file_hash(seed))
             summary['source_sha256_by_relative_path']=expected
             summary['seed_sha256']={fmt:item[1] for fmt,item in seeds.items()};summary['status']='running';save()
+            samples = {}
             start=time.monotonic()
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
                 while time.monotonic()-start<args.duration_seconds:
@@ -131,9 +149,13 @@ def main():
                     summary['overlapping_rounds']+=int(overlap);summary['elapsed_seconds']=record['elapsed_seconds'];save()
                     if not valid:
                         raise RuntimeError('task, overlap, source, seed or cleanup check failed; inspect last round')
+                    for result in results:
+                        for operation, seconds in result['operation_seconds'].items():
+                            samples.setdefault((result['format'], operation), []).append(seconds)
                     remaining=args.duration_seconds-(time.monotonic()-start)
                     if remaining>0: time.sleep(min(args.interval_seconds,remaining))
             summary['elapsed_seconds']=round(time.monotonic()-start,4)
+            summary['paired_cli_seconds'] = latency_summary(samples)
             summary['status']='passed' if summary['elapsed_seconds']>=args.duration_seconds and summary['rounds']>0 else 'incomplete'
         except Exception as error:
             summary['status']='failed';summary['error']=(f'{type(error).__name__}: {error}').replace(str(root),'<owned-root>')[:2500] if root else str(error)
