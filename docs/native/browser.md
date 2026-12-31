@@ -301,7 +301,7 @@ python -B -X utf8 scripts/native-bench/browser.py --exe native/target/debug/qing
 
 `2cca5ed` 将待完成的目录跳转、重读、平铺、排序和搜索保存在每个标签页。新查询可以替换旧查询，同时保留尚未完成的切换。定位按发出动作时的行顺序处理。重读通过新清单恢复原目录与显示偏好，旧选择不会跨版本保留。隐藏正在请求的排序列时，所有相关标签均重置为按名称升序。`evidence/browser-model/resume4-projection.log` 记录 `app::navigation::projection::tests` 四项定向测试通过，包括中途取消和重读时追加查询。
 
-`af87d05` 为 15 类文件与目录绘制了两套尺寸、明暗各一套的图形，统一用于归档列表、平铺、大图标、来源选择、最近记录、双栏文件和批处理条目。小图标减少文字横线和拉链齿数。预览可用时仍优先显示真实缩略图。`native/build.rs` 使用现有 resvg 生成 PNG，输入位于 `native/src/ui/assets/file_icon`，纳入 `scripts/native_provenance.py` 现有源码目录核对。运行时从末级名称识别后缀，不访问系统图标、文件内容或网络。缓存按类型、主题、大小首次加载，同类文件共享纹理，列表滚动不会按文件积累图片。
+`af87d05` 为 15 类文件与目录绘制了两套尺寸、明暗各一套的图形，统一用于归档列表、平铺、大图标、来源选择、最近记录、双栏文件和批处理条目。小图标简化文字横线。压缩包文档图标使用格式色带和圆角 Q，通用格式的色带已带 Q，纸面改用文件夹轮廓。预览可用时仍优先显示真实缩略图。`native/build.rs` 使用现有 resvg 生成 PNG，输入位于 `native/src/ui/assets/file_icon`，纳入 `scripts/native_provenance.py` 现有源码目录核对。运行时从末级名称识别后缀，不访问系统图标、文件内容或网络。缓存按类型、主题、大小首次加载，同类文件共享纹理，列表滚动不会按文件积累图片。
 
 本轮构建的 60 张 PNG 共 445,996 字节，逐张读回检查外围一圈完全透明。解码后 36 和 176 两种边长的像素负载即使全部加载也为 3,872,640 字节，这是由尺寸与数量推算的上限，不含 GPUI、GPU 图集和分配器开销。文件类型及尺寸的两项离线测试通过，见 `resume4-icon-test2.log`。`resume4-icon-clippy.log` 记录 native 库与主程序 Clippy `--no-deps -- -D warnings` 通过。依赖 qzip-rs 仍有未使用代码警告，proc-macro-error2 有未来兼容提示。
 
