@@ -141,7 +141,7 @@ def main():
                   cargo_commands=[] if args.package_only else commands,
                   runtime_inputs=len(x64_runtime_files(ROOT)),
                   inputs={relative: sha(ROOT / relative) for relative in
-                          ("native/release.toml", "native/Cargo.toml", "native/Cargo.lock",
+                          ("native/release.toml", "native/Cargo.toml", "Cargo.toml", "Cargo.lock",
                            *(p.path.relative_to(ROOT).as_posix() for p in gpui.PATCHES),
                            "scripts/native_gpui.py",
                            "scripts/native_provenance.py",

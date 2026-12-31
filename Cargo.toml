@@ -1,0 +1,20 @@
+# Keep native's local path dependencies under the workspace root so Cargo
+# derives the same package identities in checkouts with different paths.
+# Other tools and libraries retain their independent lockfiles and profiles.
+[workspace]
+resolver = "3"
+members = ["native"]
+exclude = [
+    "native-model", "qzip-gui", "qzip-rs", "scripts", "licenses",
+    "native/target", "target", "evidence", "dist",
+]
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+strip = "debuginfo"

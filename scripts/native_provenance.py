@@ -11,12 +11,13 @@ from native_build import BIN, IMAGES, ROOT, TARGET, TARGET_ROOT, audit_images, c
 
 
 RECEIPTS = TARGET_ROOT / "provenance"
-SOURCES = ("native/src", "native/artwork", "native/release.toml", "native/build.rs",
+SOURCES = ("Cargo.toml", "Cargo.lock", "native/Cargo.toml",
+           "native/src", "native/artwork", "native/release.toml", "native/build.rs",
            "native/resources.rs", "native/windows.manifest", "native-model/src",
            "qzip-gui/src", "qzip-rs/src", "qzip-rs/native", "qzip-rs/vendor", "qzip-rs/build.rs",
            "scripts/native_gpui.py", "scripts/native_provenance.py", "scripts/native_build.py",
            "scripts/build-native.py",
-           *(f"{directory}/{file}" for directory in ("native", "native-model", "qzip-gui", "qzip-rs")
+           *(f"{directory}/{file}" for directory in ("native-model", "qzip-gui", "qzip-rs")
              for file in ("Cargo.toml", "Cargo.lock")))
 ARTIFACTS = {
     "qzip": ("qzip-rs/Cargo.toml", "src/main.rs"),

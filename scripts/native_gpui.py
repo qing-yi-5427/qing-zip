@@ -201,7 +201,7 @@ def locked_archive():
     from native_notices import crate_path
 
     manifest = tomllib.loads((ROOT / "native/Cargo.toml").read_text("utf-8"))
-    lock = tomllib.loads((ROOT / "native/Cargo.lock").read_text("utf-8"))
+    lock = tomllib.loads((ROOT / "Cargo.lock").read_text("utf-8"))
     crates = [p for p in lock["package"] if p["name"] == "gpui"]
     check(manifest["dependencies"]["gpui"]["version"] == "=" + VERSION and len(crates) == 1
           and crates[0].get("version") == VERSION and crates[0].get("checksum") == CRATE_SHA

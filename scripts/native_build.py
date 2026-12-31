@@ -21,6 +21,7 @@ BIN = TARGET_ROOT / TARGET / "release"
 IMAGES = ("qing-zip.exe", "qzip.exe", "qzip-worker.exe")
 ARCHIVED_IMAGES = ("qing-zip.exe", "obz.exe", "obz-worker.exe")
 MANIFESTS = {"qzip-rs/Cargo.toml": ["--bins"], "native/Cargo.toml": ["--bin", "qing-zip"]}
+LOCKFILES = ("Cargo.lock", "qzip-rs/Cargo.lock")
 CONFIG = ROOT / "native/release.toml"
 BANNED_CRATES = re.compile(r"(?:tauri|webview2|wry|deno_core|v8|nodejs|quickjs|rquickjs)(?:$|[-_])")
 BANNED_DLLS = {"qing_zip_app.dll", "webview2loader.dll", "msedgewebview2.dll",

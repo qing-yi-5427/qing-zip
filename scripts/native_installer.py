@@ -10,7 +10,7 @@ import tempfile
 import tomllib
 
 from audit_pe_security import hardened_issues, imports, inspect, needs_private_runtime
-from native_build import (BANNED_DLLS, ROOT, IMAGES, MANIFESTS, TARGET, package_images,
+from native_build import (BANNED_DLLS, ROOT, IMAGES, LOCKFILES, TARGET, package_images,
                           check_hardening, check_build_paths, distribution_env, dependency_graph,
                           icon_images, numeric_version, sha)
 from native_icons import verify_icons
@@ -271,8 +271,8 @@ def manifests(stage, files):
 def deploy_graph(packages, cargo="cargo", offline=True):
     """Refuse a new installer dependency or a source differing from the licensed graph."""
     approved = set()
-    for relative in MANIFESTS:
-        lock = ROOT / Path(relative).with_name("Cargo.lock")
+    for relative in LOCKFILES:
+        lock = ROOT / relative
         for item in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]:
             key = item["name"], item["version"]
             if key in packages and "checksum" in item:

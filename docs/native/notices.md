@@ -1,6 +1,6 @@
 # Windows x64 原生依赖与许可核对
 
-2026-12-29 按 `native/Cargo.lock` 和 `qzip-rs/Cargo.lock` 分别检查 `x86_64-pc-windows-msvc` 的普通依赖与构建依赖。排除仅供开发的边及本项目的四个包。`cargo tree` 用于确定版本范围，不能代替对二进制中实际链接代码的审阅。
+桌面程序使用仓库根目录的 Cargo 工作区。按 `Cargo.lock` 和 `qzip-rs/Cargo.lock` 分别检查 `x86_64-pc-windows-msvc` 的普通依赖与构建依赖。排除仅供开发的边及本项目的四个包。`cargo tree` 用于确定版本范围，不能代替对二进制中实际链接代码的审阅。
 
 两棵图合并后有 504 个第三方包名和版本组合。503 个 crates.io 压缩包均在本机 Cargo 缓存中找到，SHA-256 与锁文件相符。另有本地 `unarc-rs 0.8.0` 和 `lzma-rust2 0.23.0`。后者同时存在同版本的 crates.io 原件和本地修改版，两者分别保留来源。修改版额外附带许可、修改说明和来源记录，源码进入单独的引擎源码 ZIP。
 

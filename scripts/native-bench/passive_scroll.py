@@ -37,7 +37,8 @@ def build(candidate, debug):
     require(path.name == "qing-zip.exe" and not (path.parent / "qing_zip_app.dll").exists(),
             "This check is native-only")
     if debug:
-        require(path == ROOT / "native/target/debug/qing-zip.exe", "Expected local debug output")
+        require(path in (ROOT / "target/debug/qing-zip.exe", ROOT / "native/target/debug/qing-zip.exe"),
+                "Expected local debug output")
         return dict(debug=True, package={name: digest(path.parent / name) for name in IMAGES})
     require(path.is_relative_to(ROOT / "dist"), "Use a local, audited release output")
     require(b"QING_ZIP_BENCH_NOACTIVATE" in path.read_bytes(),
