@@ -11,6 +11,11 @@ $record = Get-Content dist/candidate/build.json -Raw | ConvertFrom-Json
 $exe = "dist/candidate/qing-zip-$($record.version)-portable/qing-zip.exe"
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $record.files.'qing-zip.exe') { throw 'Unexpected application' }
 $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path evidence/scratch).Path
+if ($Group -eq 'edits') {
+  python scripts/native-bench/cli_edits.py
+  if ($LASTEXITCODE) { throw 'Unexpected archive edit' }
+  return
+}
 if ($Group -eq 'scope') {
   python scripts/native-bench/cli_scope.py
   if ($LASTEXITCODE) { throw 'Unexpected command scope' }
