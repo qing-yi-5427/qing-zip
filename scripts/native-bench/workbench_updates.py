@@ -123,6 +123,9 @@ def scoped(exe, root, out, result):
         w.button("添加", Access.BUTTON)
         source(w, path)
         w.button("添加并替换", Access.BUTTON)
+        # The old directory also contains B/draft.txt. Editing is available
+        # again only after the app has reopened the committed archive.
+        w.wait_for("添加", Access.BUTTON)
         w.wait_for("B/draft.txt", Access.ENTRY)
         same_archive(sample, expected)
         w.shot("02-updated")
