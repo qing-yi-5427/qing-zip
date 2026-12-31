@@ -299,7 +299,7 @@ jobs:
           @{tag=$tag;sha256=$env:PORTABLE_PIN;source=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID} |
             ConvertTo-Json | Set-Content evidence/package.json
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'published')
-          python -m pip install --only-binary=:all: pywin32==312 Pillow==12.2.0 websockets==15.0.1
+          python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing UI test dependencies' }
       - name: Test ordinary ZIP transfers, conflicts, returning to local, and cancellation
         shell: pwsh
