@@ -1,6 +1,6 @@
 [package]
 name = "qing-zip"
-version = "0.20.13"
+version = "0.20.14"
 edition = "2024"
 license = "MIT"
 description = "qing-zip native Windows archive manager"
