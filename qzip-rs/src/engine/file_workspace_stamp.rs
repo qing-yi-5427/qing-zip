@@ -8,6 +8,29 @@ pub struct DirectoryStamp {pub revision:String,pub entries:Vec<EntryStamp>}
 pub struct EntryStamp {pub name:String,pub revision:Option<String>}
 pub(super) fn entry_revision(meta:&fs::Metadata)->String {format!("{}:{}:{}",meta.file_attributes(),meta.len(),meta.last_write_time())}
 pub(super) fn directory_revision(file:&File)->Result<String,String>{let (volume,id)=directory_identity(file)?;let meta=file.metadata().map_err(|e|e.to_string())?;Ok(format!("{volume}:{id}:{}",meta.last_write_time()))}
+// Only use with a pinned leaf. The same stamp as conflict review includes
+// volume, file identity and ChangeTime, including same-size replacements.
+pub(super) fn publication(path: &Path) -> Option<(fs::Metadata, String)> {
+    let mut hash = Sha256::new();
+    let metadata = operation_preview::stamp(path, &mut hash).ok()?;
+    metadata.is_file().then(|| {
+        let id = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        (metadata, id)
+    })
+}
+
+/// Read-only, on the navigation worker. Keep the name pinned through row
+/// matching, but never keep the file open between user gestures.
+pub fn inspect_publication<T>(
+    path: &Path,
+    expected: &str,
+    inspect: impl FnOnce(u64, String) -> T,
+) -> Option<T> {
+    let _pin = crate::engine_stream::pin(path).ok()?;
+    let (metadata, actual) = publication(path)?;
+    (actual == expected).then(|| inspect(metadata.len(), entry_revision(&metadata)))
+}
+
 pub fn directory_stamp(path:&str,names:&[String])->Result<DirectoryStamp,String>{
     use std::path::{Component,Prefix};
     if path.is_empty(){return Err("请选择一个文件夹".into());}

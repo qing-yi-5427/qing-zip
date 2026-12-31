@@ -72,6 +72,7 @@ use tasks::{Intent, Running};
 
 #[derive(Default)]
 struct Notice {
+    output: Option<(u64, Arc<receipt::Published>)>,
     text: String,
     warning: bool,
     lost: [usize; 2],

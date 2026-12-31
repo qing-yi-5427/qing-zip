@@ -261,8 +261,34 @@ def copy_conflict(gui, folder, before):
     gui.access.find("项目  索引.txt")
     gui.snap("02-path")
     gui.key(wc.VK_ESCAPE)
-    gui.info.update(saved_name=saved.name, originals_unchanged=True)
-    return after
+    gui.click(*gui.access.point("定位结果", Access.BUTTON))
+    row = f"右侧 {saved.name} 5 B"
+
+    def selected():
+        snapshot = gui.access.snapshot()
+        return (any(r.name == row and r.role == Access.ENTRY and r.focus for r in snapshot)
+                and any(r.name.startswith("右侧，") and r.name.endswith("已选 1 项") for r in snapshot))
+
+    until(gui.app, selected, "Locate the actual renamed copy")
+    gui.snap("03-located")
+    # Preserve the original bytes, then give its old name to an unrelated
+    # file of the same size. The receipt must not highlight the new object.
+    gui.click(*gui.access.point("右侧 新增.txt 8 B", Access.ENTRY))
+    previous = folder / "之前的结果.txt"
+    saved.rename(previous)
+    with saved.open("xb") as stream:
+        stream.write(b"other")
+    gui.click(*gui.access.point("定位结果", Access.BUTTON))
+    gui.access.find("右侧 结果文件已更改或无法确认，未定位。请核对目标文件夹。")
+    require(not selected(), "Location selected a different file")
+    gui.snap("04-replaced")
+    current = inventory(folder)
+    require(saved.read_bytes() == b"other" and previous.read_bytes() == b"index"
+            and all(current.get(k) == v for k, v in before.items())
+            and len(current) == len(before) + 2, "Location changed the files")
+    gui.info.update(saved_name=saved.name, originals_unchanged=True,
+                    renamed_copy_located=True, replacement_refused=True)
+    return current
 
 
 def run(exe, out, info, archive_pair=False, interrupt=False, keep_both=False):

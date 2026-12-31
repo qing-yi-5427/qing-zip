@@ -398,6 +398,9 @@ impl Files {
                     .flex_auto()
                     .child(self.ax.text(text, role)),
             )
+            .when_some(self.output_here(), |bar, (id, _)| {
+                bar.child(self.button(cx, Action::LocateOutput(id), "", "定位结果", Kind::Plain))
+            })
             .child(self.button(cx, Action::Details, "", "详情", Kind::Plain))
             .child(self.button(cx, Action::HideNotice, "close", "", Kind::Plain))
     }

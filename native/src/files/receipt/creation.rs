@@ -14,12 +14,14 @@ pub(in crate::files) enum Creation {
 pub(in crate::files) enum Reveal {
     Item { pane: usize, entry: Arc<LocalEntry> },
     Link(String),
+    Published(Arc<super::Published>),
 }
 
 impl Reveal {
     pub(in crate::files) fn for_pane(&self, index: usize) -> Option<Self> {
         match self {
             Self::Item { pane, .. } if *pane != index => None,
+            Self::Published(_) => None, // Only on explicit request, never on refresh.
             // A link can be created in a different, explicitly chosen folder.
             _ => Some(self.clone()),
         }
@@ -91,6 +93,7 @@ mod tests {
                 let path = match &reveal {
                     Reveal::Item { entry, .. } => &entry.path,
                     Reveal::Link(path) => path,
+                    Reveal::Published(_) => panic!("unexpected transfer receipt"),
                 };
                 assert_eq!(path, "target/创建");
                 Ok(())

@@ -11,6 +11,7 @@ pub(super) enum Action {
     Preserve,
     Details,
     HideNotice,
+    LocateOutput(u64),
     Cancel(u64),
     Dismiss,
     Form(FormCmd),
@@ -131,6 +132,13 @@ impl Action {
 }
 
 impl Files {
+    pub(super) fn output_here(&self) -> Option<(u64, &Arc<receipt::Published>)> {
+        let (id, item) = self.notice.as_ref()?.output.as_ref()?;
+        let pane = self.panes.get(item.pane)?;
+        let folder = pane.location.as_ref()?.local()?;
+        (!pane.pending && item.in_folder(folder.path())).then_some((*id, item))
+    }
+
     pub(super) fn act(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         if let Action::Cancel(id) = action {
@@ -162,6 +170,24 @@ impl Files {
                 }
             }
             Action::HideNotice => self.notice = None,
+            Action::LocateOutput(requested) => {
+                if let Some((id, item)) = self.output_here()
+                    && id == requested
+                {
+                    let i = item.pane;
+                    let reveal = Some(receipt::Reveal::Published(item.clone()));
+                    self.focus_pane(i, w, cx);
+                    self.navigate(
+                        i,
+                        Nav::Refresh {
+                            automatic: false,
+                            reveal,
+                        },
+                        w,
+                        cx,
+                    );
+                }
+            }
             _ => {}
         }
         cx.notify();

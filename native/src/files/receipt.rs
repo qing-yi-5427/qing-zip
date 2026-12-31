@@ -2,6 +2,8 @@
 use super::*;
 
 mod creation;
+mod published;
+pub(super) use published::Published;
 pub(super) use creation::{Creation, Reveal};
 
 const NAME_CONFLICT: &str = "同名项目已存在，请换一个名称。";
@@ -140,15 +142,7 @@ fn completion_message(value: &serde_json::Value, label: &str) -> (String, bool) 
 
 // Presentation only. Preserve volume GUIDs and device namespaces verbatim.
 fn published_path(raw: &str) -> String {
-    use std::path::{Component, Path, Prefix};
-    match Path::new(raw).components().next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            Prefix::VerbatimDisk(_) => caption(&raw[4..]),
-            Prefix::VerbatimUNC(..) => caption(&format!(r"\\{}", &raw[8..])),
-            _ => caption(raw),
-        },
-        _ => caption(raw),
-    }
+    caption(&published::readable_path(raw))
 }
 
 fn completion_summary(value: &serde_json::Value, label: &str) -> String {
@@ -261,6 +255,8 @@ pub(super) fn summarize(
                     ));
                 };
                 Some(reveal)
+            } else if !warning {
+                Published::confirmed(intent, label, &value).map(Reveal::Published)
             } else {
                 None
             };
@@ -379,6 +375,31 @@ mod tests {
         for path in [r"\\nas\share\a.txt", r"\\?\Volume{abc}\a.txt", r"D:\a.txt"] {
             assert_eq!(published_path(path), path);
         }
+    }
+
+    #[test]
+    fn output_locator_requires_a_single_verified_copy_to_the_opposite_pane() {
+        let mut request = Intent::Transfer {
+            source: 1,
+            description: String::new(),
+            moving: false,
+            edited: None,
+        };
+        let receipt = json!({"copied":1,"copied_directories":0,"moved":0,"skipped":0,
+            "published_file":r"\\?\D:\目标\旅行 (2).txt","published_revision":"a".repeat(64)});
+        let hint = super::Published::confirmed(&request, "解压到另一侧", &receipt).unwrap();
+        assert_eq!(hint.pane, 0);
+        assert!(hint.in_folder(r"D:\目标"));
+        assert!(!hint.in_folder(r"D:\其他"));
+        for key in ["copied_directories", "skipped", "moved", "copied", "published_revision"] {
+            let mut changed = receipt.clone();
+            changed[key] = json!(2);
+            assert!(super::Published::confirmed(&request, "复制文件", &changed).is_none());
+        }
+        if let Intent::Transfer { moving, .. } = &mut request {
+            *moving = true;
+        }
+        assert!(super::Published::confirmed(&request, "复制文件", &receipt).is_none());
     }
 
     #[test]

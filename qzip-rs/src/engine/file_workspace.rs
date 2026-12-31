@@ -16,7 +16,7 @@ pub(super) use review::PublishProof;
 #[path = "file_workspace_streams.rs"]
 mod stream_inventory;
 pub use stream_inventory::{list_streams, StreamInventory,StreamInfo,export_streams,StreamExportItem,StreamExportReport};
-pub use stamp::{directory_stamp, DirectoryStamp, MANUAL_REFRESH_ONLY};
+pub use stamp::{directory_stamp, inspect_publication, DirectoryStamp, MANUAL_REFRESH_ONLY};
 use sha2::{Digest, Sha256};
 #[path = "file_workspace_preserved.rs"]
 mod preserved;
@@ -715,6 +715,10 @@ pub struct Transfer {
     /// Do not infer a path for partial, multi-item or internal staging work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published_file: Option<String>,
+    /// Metadata at publication, for locating this specific result in the UI.
+    /// Never an authorization to replace, move or delete a path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published_revision: Option<String>,
     pub copied: usize,
     pub copied_directories: usize,
     pub moved: usize,
@@ -868,6 +872,7 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
     }
     let mut result = Transfer {
         published_file: None,
+        published_revision: None,
         copied: 0,
         copied_directories: 0,
         moved: 0,
@@ -1340,6 +1345,13 @@ fn transfer_inner(inputs:&[String],destination:&str,moving:bool,opts:&EngineOpti
     {
         if let [copy] = copies.as_slice() {
             result.published_file = copy.path.to_str().map(str::to_owned);
+            // The verified output and its ancestors are still pinned here.
+            // An unavailable optional UI hint cannot undo a successful copy.
+            if let [pin] = published.as_slice() {
+                if directory_identity(pin).ok() == Some(copy.target_id) {
+                    result.published_revision = stamp::publication(&copy.path).map(|(_, id)| id);
+                }
+            }
         }
     }
     Ok(result)

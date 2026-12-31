@@ -259,7 +259,7 @@ impl Files {
                 .await;
             let _ = this.update_in(cx, |v, w, cx| {
                 if Running::finish(&mut v.running, id).is_some() {
-                    v.finished(intent, outcome, w, cx);
+                    v.finished(id, intent, outcome, w, cx);
                 }
             });
         })
@@ -269,6 +269,7 @@ impl Files {
 
     fn finished(
         &mut self,
+        id: u64,
         intent: Intent,
         result: Result<Outcome, String>,
         w: &mut Window,
@@ -293,6 +294,10 @@ impl Files {
             message.push_str("\n本次请求\n");
             message.push_str(description);
         }
+        let output = match &reveal {
+            Some(receipt::Reveal::Published(item)) => Some((id, item.clone())),
+            _ => None,
+        };
         let close = success || matches!(intent, Intent::Transfer { .. });
         if close && self.form.is_some() {
             self.form = None;
@@ -356,6 +361,9 @@ impl Files {
         }
         if close {
             self.message(message, warn, cx);
+            if let Some(notice) = &mut self.notice {
+                notice.output = output;
+            }
         } else {
             self.error(message, cx);
         }

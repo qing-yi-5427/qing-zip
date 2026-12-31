@@ -147,6 +147,9 @@ impl Update {
                                 Reveal::Item { entry, .. } => {
                                     self.warning = b.reveal_created_while(&entry, current).err();
                                 }
+                                Reveal::Published(item) => {
+                                    self.warning = item.locate(b, current).err();
+                                }
                                 Reveal::Link(path) => {
                                     b.search("", Scope::Folder);
                                     if let Some(i) = b.position(&path) {
