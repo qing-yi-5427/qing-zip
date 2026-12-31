@@ -6,6 +6,7 @@ sandbox. Only launch trusted portable builds with ordinary disposable inputs.
 from __future__ import annotations
 
 import ctypes as c
+import hashlib
 from ctypes import wintypes as w
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -68,6 +69,22 @@ def display_modes():
                               physical=[mode.PelsWidth, mode.PelsHeight],
                               rotation=mode.DisplayOrientation))
     return modes
+
+
+def functional_capture(app, hwnd):
+    """Check only settled UI screenshots. Never retry or filter timed samples."""
+    rejected = []
+    for attempt in range(3):
+        image = app.capture(hwnd)
+        width, height = image.size
+        # PrintWindow can succeed with most of the title bar still zeroed.
+        # Ignore the nonclient edge. Dark themes have nonzero channels too.
+        if width < 96 or height < 96 or image.crop((12, 10, width - 12, 36)).getbbox():
+            return image, rejected
+        rejected.append(hashlib.sha256(image.tobytes()).hexdigest())
+        if attempt < 2:
+            time.sleep(.15)
+    raise RuntimeError(f"Three captures with black header bands: {rejected}")
 
 
 def environment(profile: Path, webview: bool, extra_env):

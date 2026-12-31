@@ -18,7 +18,7 @@ import win32con as wc
 import win32gui
 
 from benchmark import MARKER, SIZES, binding, fixture
-from host import digest, private_app, require, temporary_data
+from host import digest, functional_capture, private_app, require, temporary_data
 from inputs import WindowInput
 from metrics import job_memory, platform_info
 from native_access import Access
@@ -40,11 +40,13 @@ def until(app, condition, message, timeout=45):
 
 def capture(app, hwnd, out, name, record):
     """Capture only the verified window, independent of the active desktop."""
-    image = app.capture(hwnd)
+    image, rejected = functional_capture(app, hwnd)
     require(max(ImageStat.Stat(image).stddev) > 4, "Blank window at " + name)
     path = out / f"{name}.png"
     image.save(path)
     record["captures"][path.name] = {"sha256": digest(path), "size": image.size}
+    if rejected:
+        record["captures"][path.name]["black_band_frames"] = rejected
 
 
 def check_inventory(folder, expected, directories):

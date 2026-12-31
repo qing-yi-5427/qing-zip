@@ -22,7 +22,7 @@ import win32api
 import win32con as wc
 import win32gui
 
-from host import private_app, require, temporary_data, display_modes
+from host import functional_capture, private_app, require, temporary_data, display_modes
 from inputs import WindowInput
 from native_access import Access
 from workbench_record import Checkpoints, save_image
@@ -81,9 +81,12 @@ def until(check, detail, timeout=10):
 
 def capture(app, hwnd, path, report, access=None):
     """Bind every capture, including auxiliary and baseline windows, to its owning run."""
-    save_image(path, app.capture(hwnd))
+    image, rejected = functional_capture(app, hwnd)
+    save_image(path, image)
     shot = dict(image=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 client=app.info(hwnd)["client"])
+    if rejected:
+        shot["black_band_frames"] = rejected
     if access is not None:
         items = access.snapshot()
         shot.update(controls=len(items), focused=[i.name for i in items if i.focus])
