@@ -27,6 +27,8 @@ python -X utf8 scripts/build-native.py --nsis .\tools\nsis-3.11
 python -X utf8 scripts/build-native.py --offline --source-cache .\tools --nsis .\tools\nsis-3.11
 ```
 
+桌面程序的 Cargo 工作区位于仓库根目录，使用根目录的 `Cargo.lock`。这样 Cargo 可以相对工作区记录本地依赖，减少检出路径影响。普通调试默认输出到 `target/debug`。沿用 `native/target/debug` 时显式指定 `--target-dir native/target`。命令行、模型库、桌面服务和安装助手各自的独立构建继续使用各自的锁文件。
+
 ## GPUI 构建输入
 
 `scripts/native_gpui.py` 从本机 Cargo 缓存读取锁定的 [gpui 0.2.2](https://static.crates.io/crates/gpui/gpui-0.2.2.crate)。它在 `native/target` 下按有序补丁摘要创建短路径的独立副本，按顺序应用九份补丁。`native/patches/gpui-0.2.2-d3d.patch` 复用经过特性检查的 Direct3D 设备和即时上下文。`native/patches/gpui-0.2.2-drop.patch` 改进 Windows 文件拖入、数据释放和取消处理。`native/patches/gpui-0.2.2-cjk.patch` 让常见中文标点跟随相邻文字换行。极窄区域仍允许强制折行，不改变上游文本、字形索引和省略行数。`native/patches/gpui-0.2.2-directwrite.patch` 按 [DirectWrite 字体集合约定](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory3-getsystemfontcollection)先读取系统字体集合，读取失败或没有所需字族时仍强制更新。字体缓存服务的变更通知可能存在延迟。
@@ -92,6 +94,17 @@ python -B -X utf8 scripts/test-native-source.py
 ~~~
 
 首次生成后请把输出的 `sha256` 记录到受信任的位置。核验已有交付物时直接用第二条命令。对早期本地包，可用较新的导出脚本对照旧提交。Git 需要保留对应的提交对象。在本机离线复导出第 23 轮与第 25 轮，源码 ZIP 分别与各自的原始文件相同。此项只说明源码包一致，不保证另一台机器重编的 EXE 具有相同摘要。
+
+### 独立重建便携包
+
+只对可信源码执行这一步，构建会运行项目和依赖的构建脚本。从干净的工作树重新构建，不复用旧二进制。将生成的构建清单和原始便携 ZIP 放在同一目录。先准备匹配的离线依赖缓存及已核对的 NSIS。将可信源码 ZIP 的路径赋给 `$sourceZip`，已核对的 NSIS 目录赋给 `$nsisDirectory`，回执目录赋给 `$out`。沿用上文的 `$sourcePin`、`$build` 和 `$pin`。回执目录应尚未创建，其父目录须已存在且可写。
+
+```powershell
+python -B -X utf8 scripts/rebuild-native-source.py --source $sourceZip --source-sha256 $sourcePin --build $build --pin $pin --nsis $nsisDirectory --out $out --require-identical
+if ($LASTEXITCODE) { throw "独立重建未通过" }
+```
+
+`--require-identical` 要求三个可执行文件和整个便携 ZIP 的 SHA-256 都相同。省略该参数可比较旧构建，摘要差异仍写入 `receipt.json`。`complete` 表示检查执行完毕，逐字节一致需要同时核对 `images_identical` 和 `portable_identical`。各 PE 节的长度、地址和摘要可用于定位差异。该检查不重建安装器，也不能说明其他编译器版本或机器一定产生相同文件。
 
 ## 安装、更新与卸载保护
 

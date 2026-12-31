@@ -45,6 +45,16 @@ def placeholder(stage):
 
 
 class RebuildEvidence(unittest.TestCase):
+    def test_exact_rebuild_checks_images_and_zip_independently(self):
+        check = runpy.run_path(str(ROOT / "scripts/rebuild-native-source.py"))["check_identity"]
+        match = dict(images_identical=True, changed=[], portable_identical=True,
+                     portable_sha256="a" * 64, expected_portable_sha256="a" * 64)
+        check(match)
+        with self.assertRaisesRegex(ValueError, "executable"):
+            check(dict(match, images_identical=False, changed=["qing-zip.exe"]))
+        with self.assertRaisesRegex(ValueError, "portable ZIP"):
+            check(dict(match, portable_identical=False, portable_sha256="b" * 64))
+
     def test_image_sections_do_not_replace_file_identity(self):
         facts = runpy.run_path(str(ROOT / "scripts/rebuild-native-source.py"))["image_facts"]
         data = bytearray(256)

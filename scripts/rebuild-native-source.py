@@ -172,6 +172,13 @@ def examine(folder, build, nsis, reference):
                 portable_sha256=actual, expected_portable_sha256=expected, packages=len(graph), nsis=version)
 
 
+def check_identity(info):
+    require(info["images_identical"] and not info["changed"],
+            f"Different executable images: {info['changed']}")
+    require(info["portable_identical"] and info["portable_sha256"] == info["expected_portable_sha256"],
+            "Different portable ZIP")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
@@ -180,6 +187,8 @@ def main():
     parser.add_argument("--pin", required=True)
     parser.add_argument("--nsis", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--require-identical", action="store_true",
+                        help="Fail on any executable or portable ZIP difference, preserving the report")
     args = parser.parse_args()
     require(os.name == "nt" and not sys.flags.optimize, "Use standard Windows Python")
     require(digest(args.build) == args.pin and digest(args.source) == args.source_sha256, "Pins")
@@ -192,7 +201,7 @@ def main():
     parent = args.out.resolve().parent
     require(parent.is_dir() and not args.out.exists(), "Use a new output directory")
     args.out.mkdir()
-    info = dict(complete=False, started=datetime.now(timezone.utc).isoformat(),
+    info = dict(complete=False, require_identical=args.require_identical, started=datetime.now(timezone.utc).isoformat(),
                 archive=args.source_sha256, manifest=args.pin, commit=build["start_commit"],
                 script=digest(Path(__file__)))
     try:
@@ -221,7 +230,10 @@ def main():
         info["finished"] = datetime.now(timezone.utc).isoformat()
         with (args.out / "receipt.json").open("x", encoding="utf-8") as out:
             json.dump(info, out, indent=2, ensure_ascii=False)
-    print(info["source_files"], "files. Different SHA-256:", info["changed"])
+    print(info["source_files"], "files. Different executable hashes:", info["changed"])
+    print("Portable ZIP identical:", info["portable_identical"])
+    if args.require_identical:
+        check_identity(info)
 
 
 if __name__ == "__main__":
