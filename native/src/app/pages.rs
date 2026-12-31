@@ -325,10 +325,12 @@ impl Work {
             );
         // The search bar stays fixed. Only the results scroll with focus.
         let (list, count) = if self.scope_active(0) {
-            self.ax
-                .form_body(&self.tools_scroll.handle, w.focused(cx), || {
-                    self.tool_list(&query, cx)
-                })
+            self.ax.form_body(
+                &self.tools_scroll.handle,
+                w.focused(cx),
+                w.viewport_size(),
+                || self.tool_list(&query, cx),
+            )
         } else {
             self.tool_list(&query, cx)
         };

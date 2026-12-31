@@ -511,9 +511,12 @@ impl Render for Work {
                 Page::Tools => self.tools(w, cx).into_any_element(),
                 Page::Settings if self.scope_active(0) => self
                     .ax
-                    .form_body(&self.settings_scroll.handle, w.focused(cx), || {
-                        self.settings(cx)
-                    })
+                    .form_body(
+                        &self.settings_scroll.handle,
+                        w.focused(cx),
+                        w.viewport_size(),
+                        || self.settings(cx),
+                    )
                     .into_any_element(),
                 Page::Settings => self.settings(cx).into_any_element(),
                 Page::Recent => self.recent(w, cx).into_any_element(),

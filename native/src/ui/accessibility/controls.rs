@@ -7,6 +7,7 @@ use super::*;
 pub(super) struct Controls {
     handles: HashMap<(u64, ElementId, usize), Slot>,
     previous: Option<WeakFocusHandle>,
+    viewport: Option<Size<Pixels>>,
     body: Option<ScrollHandle>,
 }
 
@@ -100,19 +101,21 @@ impl<T: Clone + std::fmt::Debug + 'static> Accessibility<T> {
         })
     }
 
-    /// Only follow a change of focus. Wheel scrolling, progress updates and
-    /// redraws with the same focus must leave a manual offset alone.
+    /// A resize can hide a focused control behind a fixed footer. Follow it
+    /// once per viewport change, leaving wheel scrolling and redraws alone.
     pub fn form_body<E>(
         &self,
         scroll: &ScrollHandle,
         focus: Option<FocusHandle>,
+        viewport: Size<Pixels>,
         build: impl FnOnce() -> E,
     ) -> E {
         {
             let mut frame = self.frame.borrow_mut();
             let controls = &mut frame.controls;
             let focus = focus.as_ref().map(FocusHandle::downgrade);
-            if controls.previous != focus {
+            if controls.previous != focus || controls.viewport != Some(viewport) {
+                controls.viewport = Some(viewport);
                 controls.previous = focus;
                 controls.body = Some(scroll.clone());
             }

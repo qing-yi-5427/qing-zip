@@ -6,12 +6,14 @@ stale exit confirmation. Capture no populated credential control.
 """
 from functools import partial
 import json
+import time
 
 import win32con as wc
 import win32gui
 
 from host import private_app
 from workbench import Access, ROOT, TEXT, Window, archive, main, require, until
+from workbench_compact_sizes import resize
 from workbench_quick_handoff import KEEP, another, cancel, fixtures, pending, proof
 from workbench_vault import checked, protected, type_known
 
@@ -22,6 +24,35 @@ def send(w, sample, out, result):
     w.app.check(w.hwnd)
     require(w.app.windows() == [w.hwnd], "Primary lost ownership")
     require(not list(sample.parent.rglob("*.txt")), "Waiting item was released too early")
+
+
+def resize_prompt(w, result):
+    """Capture only the empty, focused editor. The footer is fixed."""
+    def visible():
+        items = {i.name: i for i in w.ax.snapshot()
+                 if i.name in ("密码", "继续或重新保存", "关闭对话框")}
+        if len(items) != 3 or not items["密码"].focus:
+            return None
+        field = items["密码"].rect
+        header = items["关闭对话框"].rect
+        footer = items["继续或重新保存"].rect
+        scale = w.input.scale
+        if (field[1] >= header[3] + 15 * scale and field[3] <= footer[1] - 14 * scale
+                and 0 <= field[0] < field[2] <= 480 * scale):
+            return field
+
+    result["prompt_views"] = []
+    for height in (440, 332, 260, 236):
+        resize(w, (480, height))
+        until(visible, "Focused password editor hidden by the heading or footer", timeout=4)
+        w.shot(f"02-empty-{height}")
+        result["prompt_views"].append([height, visible()])
+    w.wheel(-8, x=64, y=138)
+    time.sleep(.35)
+    require(not visible(), "Manual scroll snapped back to the password editor")
+    resize(w, (480, 332))
+    until(visible, "Password editor not restored on resize")
+    result["manual_scroll"] = True
 
 
 def exercise(case, exe, root, out, result):
@@ -67,6 +98,7 @@ def exercise(case, exe, root, out, result):
             result["manual_password_submissions"] = 1
             expected = {"private.txt": TEXT, **legacy}
         elif case == "resume":
+            resize_prompt(w, result)
             type_known(w, "密码", known)
             w.button("继续或重新保存", Access.BUTTON)
             until(lambda: len(list(samples.rglob("plain.txt"))) == 1, "Waiting ZIP did not run")

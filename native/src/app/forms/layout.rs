@@ -34,14 +34,16 @@ impl Work {
             .pt(px(4.))
             .pb(px(12.))
             .gap(px(10.));
-        let body = self.ax.form_body(&f.scroll.handle, w.focused(cx), || {
-            f.lines
-                .iter()
-                .filter(|line| f.visible(line))
-                .fold(body, |body, line| {
-                    body.child(self.part(f, &line.part, width, w, cx))
-                })
-        });
+        let body = self
+            .ax
+            .form_body(&f.scroll.handle, w.focused(cx), w.viewport_size(), || {
+                f.lines
+                    .iter()
+                    .filter(|line| f.visible(line))
+                    .fold(body, |body, line| {
+                        body.child(self.part(f, &line.part, width, w, cx))
+                    })
+            });
         // Keep later Explorer selections visible while a password or
         // conflict is waiting. Do not replace the sheet or its input focus.
         let queued = (flat && self.deliveries.is_some() && !self.shell_queue.is_empty())
