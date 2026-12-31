@@ -20,11 +20,12 @@ from verify import validate_package
 
 
 # P06 is absent in the native version. Compare the complete help of each
-# pinned package, allowing only the reviewed removal, rename and stdin limit note.
+# pinned package. Reconstruct each approved change independently of the digest.
 USAGE_SHA256 = {
     "baseline": "ae36a7350f006e85342e958543735204d32fe8e6f3ee79ab91697d28e50d6c55",
     "ab25": "39d4cd98a7a4047dfddc4a5755da0ed1aba8cac4014ada6f20701ed979a7886a",
-    "candidate": "cc9078ec073621089d34edbbc985448b0406514cb20d61782e631b5bec243976",
+    "candidate": "a87893f72914ad89a70267d06058b91ae38af586e4c3b70d0a1b0db22764fd77",
+    "before_scope_note": "cc9078ec073621089d34edbbc985448b0406514cb20d61782e631b5bec243976",
     "before_limit_note": "1268e53908d4e1d049919130e6067e1c6308b4d2564fdb4252f4e3631dd33bd0",
 }
 HELP_CASES = ("default", "help-long", "help-short", "unknown")
@@ -34,11 +35,11 @@ CASES = HELP_CASES + (
 )
 
 
-def reviewed_help(usage, command, limit_note):
+def reviewed_help(usage, command, version):
     for role, text in usage.items():
         key = "ab25" if role == "candidate" and command == "obz" else role
-        if key == "candidate" and not limit_note:
-            key = "before_limit_note"
+        if key == "candidate" and version < (0, 20, 14):
+            key = "before_scope_note" if version >= (0, 20, 11) else "before_limit_note"
         require(hashlib.sha256(text.encode()).hexdigest() == USAGE_SHA256[key],
                 f"Unreviewed {role} usage text")
     old = usage["baseline"].splitlines(keepends=True)
@@ -47,9 +48,18 @@ def reviewed_help(usage, command, limit_note):
             == "08356e8d236c0007b89cd32772f74d039414308579f024f240e06270f80b31aa",
             "Unexpected help entry changed")
     expected = "".join(old).replace("obz ", command + " ")
-    if command == "qzip" and limit_note:
+    if command == "qzip" and version >= (0, 20, 11):
         expected = expected.replace("(otherwise read JSON from stdin)",
                                     "(otherwise read JSON from stdin, up to 16 MiB)")
+    if command == "qzip" and version >= (0, 20, 14):
+        old_options = ("         --volume BYTES, --codepage N, --overwrite error|skip|rename|overwrite,\n"
+                       "         --store, --include ENTRY (repeatable); -- ends option parsing.\n")
+        require(expected.endswith(old_options), "Unexpected old switches")
+        expected = (expected.removesuffix(old_options)
+                    + "  --volume BYTES, --codepage N, --store. Use -- to end option parsing.\n"
+                    + "  extract: --smart, --overwrite error|skip|rename|overwrite (once, default error)\n"
+                    + "  extract and salvage-zip: --include ENTRY (repeatable)\n"
+                    + "  add updates matching entries. It does not accept --overwrite or --include.\n")
     require(expected == usage["candidate"], "Further help differences")
 
 
@@ -121,7 +131,7 @@ def verify(proc, expected, usage, command):
             require(out.endswith("\n") and json.loads(out) == expected, "Wrong JSON result")
 
 
-def compare(root, tools, report, *, limit_note=True):
+def compare(root, tools, report, *, version):
     work = root / "普通 校验"
     work.mkdir()
     cases = fixtures(work)
@@ -156,7 +166,7 @@ def compare(root, tools, report, *, limit_note=True):
                 )
         row["identical"] = row["baseline"] == row["candidate"]
         if name == "default":
-            reviewed_help(usage, tools["candidate"].stem, limit_note)
+            reviewed_help(usage, tools["candidate"].stem, version)
         # verify() checks the entire output against that package's help,
         # including the exact diagnostic and separator on the error path.
         row["expected_help_difference"] = name in HELP_CASES
@@ -204,7 +214,7 @@ def main():
             require(root.parent == scratch, "Unexpected test directory")
             record = json.loads((candidate.parent.parent / "build.json").read_bytes())
             version = tuple(map(int, record["version"].split("-")[0].split("+")[0].split(".")))
-            passed = compare(root, tools, report, limit_note=version >= (0, 20, 11))
+            passed = compare(root, tools, report, version=version)
         require(bindings() == report["bindings"], "Build or driver changed during comparison")
         report["complete"] = passed
     finally:
