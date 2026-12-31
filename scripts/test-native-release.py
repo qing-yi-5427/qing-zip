@@ -64,6 +64,13 @@ class RebuildEvidence(unittest.TestCase):
         for index in (0, 1):
             struct.pack_into("<8sIIII", data, 120 + index * 40, b".text", 3,
                              (index + 1) * 4096, 4, 200 + index * 4)
+        compare = runpy.run_path(str(ROOT / "scripts/rebuild-native-source.py"))["compare_images"]
+        self.assertNotIn("difference", compare(data, bytes(data)))
+        changed = data + b"extra"
+        changed[205] ^= 1
+        changed[249] ^= 1
+        self.assertEqual(compare(data, changed)["difference"],
+                         dict(common_size=256, differing_bytes=2, affected_4k_blocks=1, unmatched_tail=5))
         first = facts(data)
         self.assertEqual(first["coff_timestamp"], 42)
         self.assertEqual([r["name"] for r in first["sections"]], [".text", ".text"])

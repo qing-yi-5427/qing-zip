@@ -112,6 +112,26 @@ def image_facts(data):
                 sections=sections)
 
 
+def compare_images(original, rebuilt):
+    """Report the scope of drift without including executable contents in logs."""
+    facts = dict(original=image_facts(original), rebuilt=image_facts(rebuilt))
+    if original == rebuilt:
+        return facts
+    # Compare equal offsets only. Alignment changes can shift everything
+    # following a single changed byte. Do not use this for acceptance.
+    common = min(len(original), len(rebuilt))
+    changed, affected = 0, 0
+    for i in range(0, common, 4096):
+        end = min(common, i + 4096)
+        a, b = original[i:end], rebuilt[i:end]
+        if a != b:
+            affected += 1
+            changed += sum(x != y for x, y in zip(a, b))
+    facts["difference"] = dict(common_size=common, differing_bytes=changed,
+                               affected_4k_blocks=affected, unmatched_tail=abs(len(original)-len(rebuilt)))
+    return facts
+
+
 def examine(folder, build, nsis, reference):
     sys.path.insert(0, str(folder / "scripts"))
     from native_build import (BIN, ROOT, audit_images, dependency_graph, document_icons,
@@ -161,8 +181,7 @@ def examine(folder, build, nsis, reference):
     expected = build["artifacts"][archive.name]["sha256"]
     require(digest(reference) == expected, "Reference portable ZIP changed")
     with zipfile.ZipFile(reference) as original, zipfile.ZipFile(archive) as rebuilt:
-        comparison = {k: dict(original=image_facts(original.read(k)),
-                              rebuilt=image_facts(rebuilt.read(k))) for k in compiled}
+        comparison = {k: compare_images(original.read(k), rebuilt.read(k)) for k in compiled}
     for key, facts in comparison.items():
         require(facts["original"]["sha256"] == build["files"][key]
                 and facts["rebuilt"]["sha256"] == files[key], f"Wrong image: {key}")
