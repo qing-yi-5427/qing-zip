@@ -260,6 +260,73 @@ def deep_names(exe, root, out, result):
                   keyboard_return=True, cancelled_without_write=True)
 
 
+def endpoints(exe, root, out, result, count):
+    """Message-to-accessible-focus time, including the UIA observer cost."""
+    import math
+    import statistics
+    import zipfile
+    from host import digest
+    from metrics import job_memory
+    from workbench_compact_sizes import resize
+
+    sample = root / "endpoints.zip"
+    def member(i):
+        return f"row-{i:06}.txt"
+
+    with zipfile.ZipFile(sample, "x", compression=zipfile.ZIP_STORED) as z:
+        for i in range(count):
+            z.writestr(member(i), b"row")
+    original = digest(sample)
+    with launch(exe, [sample], root/"profile", out, result) as w:
+        first, last = member(0), member(count - 1)
+        w.wait_for(first, Access.ENTRY)
+        resize(w, (880, 560))
+        w.button(first, Access.ENTRY)
+        until(lambda: focus(w) == [first], "Missing first selection")
+        w.shot("01-first")
+        rows = result["observations"] = []
+        before = job_memory(w.app)
+        for i in range(124):
+            key, wanted = (wc.VK_END, last) if i % 2 == 0 else (wc.VK_HOME, first)
+            time.sleep(.2 if i < 4 else .05)
+            start = w.input.key(key)
+            polls = 0
+            while True:
+                read = time.perf_counter()
+                items = w.ax.snapshot()
+                end = time.perf_counter()
+                polls += 1
+                require(end - start < 5, f"Keyboard focus stuck before {wanted}")
+                focused = [item for item in items if item.focus and item.role == Access.ENTRY]
+                if len(focused) == 1 and focused[0].name == wanted:
+                    left, top, right, bottom = focused[0].rect
+                    if (0 <= left < right <= 880*w.input.scale and
+                            0 <= top < bottom <= 560*w.input.scale):
+                        break
+                time.sleep(.004)
+            rows.append(dict(index=i, target=wanted, polls=polls,
+                             elapsed_ms=round(1000*(end-start), 3),
+                             read_ms=round(1000*(end-read), 3)))
+            if i >= 122:
+                w.shot(f"02-{i}")
+        after = job_memory(w.app)
+        values = sorted(r["elapsed_ms"] for r in rows[4:])
+        result.update(entries=count, before=before, after=after, warmups=4,
+                      p50_ms=statistics.median(values),
+                      p95_ms=values[math.ceil(len(values)*.95)-1],
+                      p99_ms=values[math.ceil(len(values)*.99)-1])
+    require(digest(sample) == original, "Browsing changed the source")
+    result["unchanged"] = True
+
+
+def ordinary_keys(exe, root, out, result):
+    endpoints(exe, root, out, result, 1200)
+
+
+def large_keys(exe, root, out, result):
+    endpoints(exe, root, out, result, 100_000)
+
+
 def scrolling(exe, root, out, result):
     """A keyboard user must be able to see every stop in a short dialog."""
     path, _, original = sample(root)
@@ -377,4 +444,4 @@ def confirmation(exe, root, out, result):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, rename_draft, deep_names, confirmation, automation, scrolling)}))
+    raise SystemExit(main({fn.__name__: fn for fn in (checkbox, tabs, fields, typing, rename_draft, deep_names, ordinary_keys, large_keys, confirmation, automation, scrolling)}))

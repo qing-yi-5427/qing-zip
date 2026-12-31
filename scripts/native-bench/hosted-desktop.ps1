@@ -119,6 +119,9 @@ elseif ($Group -eq 'names') {
     updates = 'add update fresh scoped'
   }
 }
+elseif ($Group -eq 'navigation') {
+  $plan = [ordered]@{ focus = 'ordinary_keys large_keys' }
+}
 elseif ($Group -eq 'rename') {
   $plan = [ordered]@{
     focus = 'typing rename_draft fields deep_names'
