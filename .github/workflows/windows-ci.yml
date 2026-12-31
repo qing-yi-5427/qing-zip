@@ -8,7 +8,7 @@ on:
       candidate_checks:
         description: Suite to run on the pinned candidate artifact
         type: choice
-        options: [compatibility, deep, desktop, rename, migration, files, rebuild, soak]
+        options: [compatibility, deep, desktop, rename, migration, files, formats, names, rebuild, soak]
         default: compatibility
       compatibility_artifact:
         description: x64 candidate artifact ID for the 27-case compatibility suite
@@ -404,7 +404,7 @@ jobs:
           python -m pip install --only-binary=:all: pywin32==312 comtypes==1.5.0 Pillow==12.2.0 websockets==15.0.1
           if ($LASTEXITCODE) { throw 'Missing dependencies' }
       - name: Exercise batch and recovery flows in an isolated desktop
-        if: contains(fromJSON('["deep","desktop","rename","migration","files"]'), inputs.candidate_checks)
+        if: contains(fromJSON('["deep","desktop","rename","migration","files","formats","names"]'), inputs.candidate_checks)
         env:
           GROUP: ${{ inputs.candidate_checks }}
         shell: pwsh
@@ -422,6 +422,21 @@ jobs:
             deep_root_limit = 'root_limit volume_family occupied'
             deep_tail = 'tail'
             deep_attention = 'search'
+          }
+          if ($env:GROUP -eq 'formats') {
+            $plan = [ordered]@{
+              formats = 'zip 7z zipx tar tgz tbz2 txz tzst gzip bzip2 xz zstd brotli lz4 lz5 lizard wim iso lzh 7z_lzma 7z_zstd 7z_brotli 7z_lz4 7z_lz5 7z_lizard 7z_kanzi 7z_ppmd 7z_bzip2 multiple folder'
+              format_controls = 'archives tar streams raw other method_rules word_format word_valid preset_iso empty_password write_tgz write_zipx legacy_iso'
+            }
+          }
+          if ($env:GROUP -eq 'names') {
+            $plan = [ordered]@{
+              encodings = 'utf8 gbk big5 korean japanese oem cyrillic wide edge'
+              encoding_edit = 'utf8 gbk big5 korean japanese oem cyrillic big5_rename_guard big5_delete_guard'
+              properties = 'archive_and_history changed_source changed_before_test changed_after_test shared offset dismiss'
+              changes = 'comment binary long_comment directory large_tree replaced'
+              updates = 'add update fresh scoped'
+            }
           }
           if ($env:GROUP -eq 'rename') {
             $plan = [ordered]@{ focus = 'typing rename_draft fields' }
